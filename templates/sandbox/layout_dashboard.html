@@ -374,7 +374,7 @@
   {% block shell_overlays %}{% endblock %}
   <script src="{{ url_for('static', filename='js/boo-select.js') }}?v={{ asset_ver('js/boo-select.js') }}"></script>
   <script src="{{ url_for('static', filename='js/mobile-app-shell.js') }}?v={{ asset_ver('js/mobile-app-shell.js') }}"></script>
-  {% include 'sandbox/components/_qa_widget.html' ignore missing %}
+  {% include 'sandbox/components/_qa_dock.html' ignore missing %}
   {% include 'sandbox/components/_feedback_system.html' %}
   {% include 'sandbox/components/_impersonation_modal.html' %}
   {% include 'sandbox/components/_sandbox_tools_drawer.html' ignore missing %}

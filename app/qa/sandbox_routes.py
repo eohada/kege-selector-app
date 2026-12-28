@@ -22,7 +22,7 @@ from flask_login import current_user, login_required, login_user
 from werkzeug.security import generate_password_hash
 
 from app import csrf
-from core.db_models import BugReport, TestCase, User, db
+from core.db_models import BugReport, BugReportComment, QATestRun, QATestRunResult, TestCase, User, db
 from app.qa.sandbox_mode import (
     bridge_call,
     clear_sandbox_tg_messages,
@@ -49,6 +49,17 @@ from app.qa.sandbox_scenarios import (
     seed_sandbox_baseline,
     shift_sandbox_dates,
     verify_second_session_token,
+)
+from app.qa.schema import ensure_qa_v333_schema, get_git_sha
+from app.qa.platform_service import (
+    build_fix_prompt_markdown,
+    create_rich_bug_report,
+    create_test_run,
+    record_run_result,
+    serialize_bug_report,
+    serialize_test_case,
+    serialize_test_run,
+    update_bug_lifecycle,
 )
 
 logger = logging.getLogger(__name__)
@@ -109,36 +120,42 @@ def _group_quick_login_users(users: list[Any], *, sandbox: bool) -> dict[str, li
 
 def build_qa_dashboard_context() -> dict[str, Any]:
     """Load QA Center context using live QA bridge on sandbox (with local DB fallback)."""
+    ensure_qa_v333_schema()
     sandbox = is_sandbox_mode()
     stats = {"total_tests": 0, "passed_tests": 0, "open_bugs": 0, "active_testers": 0, "bugs_critical": 0, "bugs_major": 0}
     test_cases: list[Any] = []
     bug_reports: list[Any] = []
+    test_runs: list[Any] = []
     testers: list[Any] = []
     bridge_active = False
 
     if sandbox:
-        remote = bridge_call("GET", "/internal/qa-bridge/data")
+        remote = bridge_call("GET", "/internal/qa-bridge/data", timeout=10)
         if remote and remote.get("success"):
             bridge_active = True
             stats = remote.get("stats", stats)
             test_cases = remote.get("test_cases", [])
             bug_reports = remote.get("bug_reports", [])
+            test_runs = remote.get("test_runs", [])
 
     if not bridge_active:
         try:
             tc_rows = TestCase.query.order_by(TestCase.id.desc()).all()
             br_rows = BugReport.query.order_by(BugReport.id.desc()).all()
-            test_cases = tc_rows
-            bug_reports = br_rows
+            run_rows = QATestRun.query.order_by(QATestRun.id.desc()).all()
+            test_cases = [serialize_test_case(t) for t in tc_rows]
+            bug_reports = [serialize_bug_report(b, include_screenshot=False) for b in br_rows]
+            test_runs = [serialize_test_run(r, include_results=True) for r in run_rows]
             passed = sum(1 for t in tc_rows if str(t.status or "").upper() == "PASSED")
-            open_b = [b for b in br_rows if str(b.status or "").upper() in {"NEW", "IN_PROGRESS", "RETEST", "OPEN"}]
+            open_b = [b for b in br_rows if str(b.status or "").upper() in {"NEW", "IN_PROGRESS", "RETEST", "REOPENED", "OPEN"}]
             stats = {
                 "total_tests": len(tc_rows),
                 "passed_tests": passed,
                 "open_bugs": len(open_b),
-                "bugs_critical": sum(1 for b in open_b if str(getattr(b, "severity", "") or "").lower() in {"critical", "blocker", "high"}),
-                "bugs_major": sum(1 for b in open_b if str(getattr(b, "severity", "") or "").lower() in {"major", "medium"}),
+                "bugs_critical": sum(1 for b in open_b if str(getattr(b, "severity", "") or "").lower() in {"critical", "blocker", "high", "major"}),
+                "bugs_major": sum(1 for b in open_b if str(getattr(b, "severity", "") or "").lower() in {"medium", "normal"}),
                 "active_testers": User.query.filter(User.role.in_(["tester", "chief_tester"])).count(),
+                "total_runs": len(run_rows),
             }
         except Exception as exc:
             logger.error("build_qa_dashboard_context DB error: %s", exc)
@@ -161,17 +178,21 @@ def build_qa_dashboard_context() -> dict[str, Any]:
 
     tg_messages = list_sandbox_tg_messages(limit=50) if sandbox else []
     tg_unread = count_unread_sandbox_tg() if sandbox else 0
+    qa_modules = sorted({str((t.get("area") if isinstance(t, dict) else t.area) or "Общее") for t in test_cases})
 
     return {
         "stats": stats,
         "test_cases": test_cases,
         "bug_reports": bug_reports,
+        "test_runs": test_runs,
+        "qa_modules": qa_modules,
         "testers": testers,
         "quick_login_groups": _group_quick_login_users(testers, sandbox=sandbox),
         "is_sandbox_mode": sandbox,
         "qa_bridge_active": bridge_active,
         "app_env_mode": get_env_mode(),
         "app_version": get_app_version(),
+        "git_sha": get_git_sha(),
         "sandbox_url": (os.environ.get("SANDBOX_PUBLIC_URL") or "https://sandbox.boostudy.ru").rstrip("/"),
         "prod_url": (os.environ.get("PROD_PUBLIC_URL") or "https://boostudy.ru").rstrip("/"),
         "tg_outbox": tg_messages,
@@ -536,44 +557,26 @@ def _require_bridge_sig() -> None:
 @qa_sandbox_bp.route("/internal/qa-bridge/data", methods=["GET"])
 def qa_bridge_data():
     _require_bridge_sig()
+    ensure_qa_v333_schema()
     tc_rows = TestCase.query.order_by(TestCase.id.desc()).all()
     br_rows = BugReport.query.order_by(BugReport.id.desc()).all()
+    run_rows = QATestRun.query.order_by(QATestRun.id.desc()).all()
     passed = sum(1 for t in tc_rows if str(t.status or "").upper() == "PASSED")
-    open_b = [b for b in br_rows if str(b.status or "").upper() in {"NEW", "IN_PROGRESS", "RETEST", "OPEN"}]
+    open_b = [b for b in br_rows if str(b.status or "").upper() in {"NEW", "IN_PROGRESS", "RETEST", "REOPENED", "OPEN"}]
     return jsonify({
         "success": True,
         "stats": {
             "total_tests": len(tc_rows),
             "passed_tests": passed,
             "open_bugs": len(open_b),
-            "bugs_critical": sum(1 for b in open_b if str(getattr(b, "severity", "") or "").lower() in {"critical", "blocker", "high"}),
-            "bugs_major": sum(1 for b in open_b if str(getattr(b, "severity", "") or "").lower() in {"major", "medium"}),
+            "bugs_critical": sum(1 for b in open_b if str(getattr(b, "severity", "") or "").lower() in {"critical", "blocker", "high", "major"}),
+            "bugs_major": sum(1 for b in open_b if str(getattr(b, "severity", "") or "").lower() in {"medium", "normal"}),
             "active_testers": User.query.filter(User.role.in_(["tester", "chief_tester"])).count(),
+            "total_runs": len(run_rows),
         },
-        "test_cases": [
-            {
-                "id": t.id,
-                "title": t.title,
-                "description": t.description,
-                "area": t.area,
-                "status": t.status,
-                "created_at": t.created_at.isoformat() if t.created_at else None,
-            }
-            for t in tc_rows
-        ],
-        "bug_reports": [
-            {
-                "id": b.id,
-                "test_case_id": b.test_case_id,
-                "title": b.title,
-                "description": b.description,
-                "page_url": b.page_url,
-                "severity": b.severity,
-                "status": b.status,
-                "created_at": b.created_at.isoformat() if b.created_at else None,
-            }
-            for b in br_rows
-        ],
+        "test_cases": [serialize_test_case(t) for t in tc_rows],
+        "bug_reports": [serialize_bug_report(b, include_screenshot=False) for b in br_rows],
+        "test_runs": [serialize_test_run(r, include_results=True) for r in run_rows],
     })
 
 
@@ -581,6 +584,7 @@ def qa_bridge_data():
 @csrf.exempt
 def qa_bridge_mutate():
     _require_bridge_sig()
+    ensure_qa_v333_schema()
     data = request.get_json(silent=True) or {}
     op = str(data.get("op") or "").strip()
     if op == "create_test_case":
@@ -591,30 +595,350 @@ def qa_bridge_mutate():
             title=title,
             description=str(data.get("description") or "").strip(),
             area=str(data.get("area") or "general").strip(),
+            priority=str(data.get("priority") or "P2").upper()[:8],
+            target_url=str(data.get("target_url") or "")[:500] or None,
+            required_role=str(data.get("required_role") or "")[:32] or None,
             status="ACTIVE",
         )
         db.session.add(tc)
         db.session.commit()
-        return jsonify({"success": True, "id": tc.id})
+        return jsonify({"success": True, "id": tc.id, "test_case": serialize_test_case(tc)})
     if op == "create_bug_report":
-        title = str(data.get("title") or "").strip()
-        if not title:
-            return jsonify({"success": False, "error": "title required"}), 400
-        br = BugReport(
-            title=title,
-            description=str(data.get("description") or "").strip(),
-            severity=str(data.get("severity") or "medium").lower(),
-            status="NEW",
-            page_url=str(data.get("page_url") or ""),
-        )
-        db.session.add(br)
-        db.session.commit()
-        return jsonify({"success": True, "id": br.id})
-    if op == "update_bug_status":
+        try:
+            br = create_rich_bug_report(data)
+            return jsonify({"success": True, "id": br.id, "bug": serialize_bug_report(br, include_screenshot=False)})
+        except ValueError as exc:
+            return jsonify({"success": False, "error": str(exc)}), 400
+    if op == "get_bug_detail":
         br = db.session.get(BugReport, int(data.get("id") or 0))
         if not br:
             return jsonify({"success": False, "error": "not found"}), 404
-        br.status = str(data.get("status") or br.status)
+        return jsonify({"success": True, "bug": serialize_bug_report(br, include_screenshot=True)})
+    if op == "update_bug_status":
+        try:
+            br = update_bug_lifecycle(
+                int(data.get("id") or 0),
+                status=str(data.get("status") or "NEW"),
+                fix_version=data.get("fix_version"),
+                fix_commit=data.get("fix_commit"),
+                comment_text=data.get("comment"),
+            )
+            return jsonify({"success": True, "id": br.id, "status": br.status, "bug": serialize_bug_report(br, include_screenshot=False)})
+        except LookupError:
+            return jsonify({"success": False, "error": "not found"}), 404
+    if op == "add_bug_comment":
+        br = db.session.get(BugReport, int(data.get("id") or 0))
+        if not br:
+            return jsonify({"success": False, "error": "not found"}), 404
+        txt = str(data.get("text") or "").strip()
+        if not txt:
+            return jsonify({"success": False, "error": "text required"}), 400
+        db.session.add(BugReportComment(bug_report_id=br.id, text=txt[:4000]))
         db.session.commit()
-        return jsonify({"success": True, "id": br.id, "status": br.status})
+        return jsonify({"success": True, "bug": serialize_bug_report(br, include_screenshot=False)})
+    if op == "list_runs":
+        runs = QATestRun.query.order_by(QATestRun.id.desc()).all()
+        return jsonify({"success": True, "test_runs": [serialize_test_run(r, include_results=True) for r in runs]})
+    if op == "get_run":
+        run = db.session.get(QATestRun, int(data.get("id") or 0))
+        if not run:
+            return jsonify({"success": False, "error": "not found"}), 404
+        return jsonify({"success": True, "run": serialize_test_run(run, include_results=True)})
+    if op == "create_run":
+        run = create_test_run(
+            title=data.get("title"),
+            app_version=data.get("app_version"),
+            git_sha=data.get("git_sha"),
+            scope=str(data.get("scope") or "all"),
+            modules=data.get("modules") if isinstance(data.get("modules"), list) else None,
+        )
+        return jsonify({"success": True, "run": serialize_test_run(run, include_results=True)})
+    if op == "record_run_result":
+        try:
+            run_data = record_run_result(
+                run_id=int(data.get("run_id") or 0),
+                test_case_id=int(data.get("test_case_id") or 0),
+                verdict=str(data.get("verdict") or "PENDING"),
+                checked_steps=data.get("checked_steps"),
+                notes=data.get("notes"),
+                bug_report_id=data.get("bug_report_id"),
+                duration_sec=data.get("duration_sec"),
+            )
+            return jsonify({"success": True, "run": run_data})
+        except (LookupError, ValueError) as exc:
+            return jsonify({"success": False, "error": str(exc)}), 400
+    if op == "build_fix_prompt":
+        ids = [int(x) for x in (data.get("ids") or []) if str(x).isdigit()]
+        q = BugReport.query.filter(BugReport.id.in_(ids)).order_by(BugReport.id.desc()) if ids else BugReport.query.filter(BugReport.status.in_(["NEW", "IN_PROGRESS", "REOPENED"])).order_by(BugReport.id.desc())
+        serialized = [serialize_bug_report(b, include_screenshot=False) for b in q.all()]
+        return jsonify({"success": True, "count": len(serialized), "markdown": build_fix_prompt_markdown(serialized)})
     return jsonify({"success": False, "error": f"unknown op: {op}"}), 400
+
+
+# ---------------------------------------------------------------------------
+# Public-to-QA-roles APIs: Test Runs, Rich Bugs, Fix Prompt, HUD Role Switch
+# (Bridge-transparent on sandbox -> always lands in unified QA store!)
+# ---------------------------------------------------------------------------
+
+def _require_qa_api():
+    if not current_user or not current_user.is_authenticated:
+        abort(401)
+    if not (_has_qa_access() or session.get("impersonator_id")):
+        abort(403, description="QA access required")
+
+
+def _bridge_or_local(op: str, payload: dict[str, Any]):
+    if is_sandbox_mode():
+        remote = bridge_call("POST", "/internal/qa-bridge/mutate", {"op": op, **payload}, timeout=12)
+        if remote is not None:
+            return remote, True
+    return None, False
+
+
+@qa_sandbox_bp.route("/api/qa/runs", methods=["GET"])
+@login_required
+def qa_runs_list():
+    _require_qa_api()
+    remote, bridged = _bridge_or_local("list_runs", {})
+    if bridged:
+        return jsonify(remote)
+    ensure_qa_v333_schema()
+    runs = QATestRun.query.order_by(QATestRun.id.desc()).all()
+    return jsonify({"success": True, "test_runs": [serialize_test_run(r, include_results=True) for r in runs]})
+
+
+@qa_sandbox_bp.route("/api/qa/runs", methods=["POST"])
+@csrf.exempt
+@login_required
+def qa_runs_create():
+    _require_qa_api()
+    data = request.get_json(silent=True) or {}
+    payload = {
+        "title": data.get("title"),
+        "app_version": data.get("app_version") or get_app_version(),
+        "git_sha": data.get("git_sha") or get_git_sha(),
+        "scope": data.get("scope") or "all",
+        "modules": data.get("modules") if isinstance(data.get("modules"), list) else [],
+    }
+    remote, bridged = _bridge_or_local("create_run", payload)
+    if bridged:
+        return jsonify(remote)
+    try:
+        run = create_test_run(
+            title=payload["title"],
+            app_version=payload["app_version"],
+            git_sha=payload["git_sha"],
+            scope=str(payload["scope"]),
+            modules=payload["modules"],
+            created_by_id=current_user.id,
+        )
+        return jsonify({"success": True, "run": serialize_test_run(run, include_results=True)})
+    except Exception as exc:
+        db.session.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
+@qa_sandbox_bp.route("/api/qa/runs/<int:run_id>", methods=["GET"])
+@login_required
+def qa_runs_detail(run_id: int):
+    _require_qa_api()
+    remote, bridged = _bridge_or_local("get_run", {"id": run_id})
+    if bridged:
+        return jsonify(remote)
+    ensure_qa_v333_schema()
+    run = db.session.get(QATestRun, run_id)
+    if not run:
+        return jsonify({"success": False, "error": "Прогон не найден"}), 404
+    return jsonify({"success": True, "run": serialize_test_run(run, include_results=True)})
+
+
+@qa_sandbox_bp.route("/api/qa/runs/<int:run_id>/result", methods=["POST"])
+@csrf.exempt
+@login_required
+def qa_runs_record_result(run_id: int):
+    _require_qa_api()
+    data = request.get_json(silent=True) or {}
+    payload = {
+        "run_id": run_id,
+        "test_case_id": data.get("test_case_id"),
+        "verdict": data.get("verdict") or "PENDING",
+        "checked_steps": data.get("checked_steps"),
+        "notes": data.get("notes"),
+        "bug_report_id": data.get("bug_report_id"),
+        "duration_sec": data.get("duration_sec"),
+    }
+    remote, bridged = _bridge_or_local("record_run_result", payload)
+    if bridged:
+        return jsonify(remote)
+    try:
+        run_data = record_run_result(
+            run_id=run_id,
+            test_case_id=int(data.get("test_case_id") or 0),
+            verdict=str(data.get("verdict") or "PENDING"),
+            checked_steps=data.get("checked_steps"),
+            notes=data.get("notes"),
+            bug_report_id=data.get("bug_report_id"),
+            tested_by_id=current_user.id,
+            duration_sec=data.get("duration_sec"),
+        )
+        return jsonify({"success": True, "run": run_data})
+    except (LookupError, ValueError) as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+
+
+@qa_sandbox_bp.route("/api/qa/bugs", methods=["POST"])
+@csrf.exempt
+@login_required
+def qa_bugs_create_rich():
+    _require_qa_api()
+    data = request.get_json(silent=True) or {}
+    if not data.get("actor_role"):
+        data["actor_role"] = str(getattr(current_user, "role", "") or "")
+    remote, bridged = _bridge_or_local("create_bug_report", data)
+    if bridged:
+        if remote.get("success"):
+            return jsonify({"success": True, "bug_id": remote.get("id"), "bug": remote.get("bug"), "bridged": True})
+        return jsonify(remote), 400
+    try:
+        br = create_rich_bug_report(data, reporter_id=current_user.id)
+        return jsonify({"success": True, "bug_id": br.id, "bug": serialize_bug_report(br, include_screenshot=False), "bridged": False})
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except Exception as exc:
+        db.session.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
+@qa_sandbox_bp.route("/api/qa/bugs/<int:bug_id>", methods=["GET"])
+@login_required
+def qa_bugs_detail(bug_id: int):
+    _require_qa_api()
+    remote, bridged = _bridge_or_local("get_bug_detail", {"id": bug_id})
+    if bridged:
+        return jsonify(remote)
+    ensure_qa_v333_schema()
+    br = db.session.get(BugReport, bug_id)
+    if not br:
+        return jsonify({"success": False, "error": "Баг-репорт не найден"}), 404
+    return jsonify({"success": True, "bug": serialize_bug_report(br, include_screenshot=True)})
+
+
+@qa_sandbox_bp.route("/api/qa/bugs/<int:bug_id>/status", methods=["POST"])
+@csrf.exempt
+@login_required
+def qa_bugs_update_status(bug_id: int):
+    _require_qa_api()
+    data = request.get_json(silent=True) or {}
+    payload = {
+        "id": bug_id,
+        "status": data.get("status") or "NEW",
+        "fix_version": data.get("fix_version"),
+        "fix_commit": data.get("fix_commit"),
+        "comment": data.get("comment"),
+    }
+    remote, bridged = _bridge_or_local("update_bug_status", payload)
+    if bridged:
+        return jsonify(remote)
+    try:
+        br = update_bug_lifecycle(
+            bug_id,
+            status=str(payload["status"]),
+            fix_version=payload["fix_version"],
+            fix_commit=payload["fix_commit"],
+            comment_text=payload["comment"],
+            author_id=current_user.id,
+        )
+        return jsonify({"success": True, "bug": serialize_bug_report(br, include_screenshot=False)})
+    except LookupError:
+        return jsonify({"success": False, "error": "Баг-репорт не найден"}), 404
+
+
+@qa_sandbox_bp.route("/api/qa/bugs/<int:bug_id>/comment", methods=["POST"])
+@csrf.exempt
+@login_required
+def qa_bugs_add_comment(bug_id: int):
+    _require_qa_api()
+    data = request.get_json(silent=True) or {}
+    text = str(data.get("text") or "").strip()
+    if not text:
+        return jsonify({"success": False, "error": "Комментарий не может быть пустым"}), 400
+    remote, bridged = _bridge_or_local("add_bug_comment", {"id": bug_id, "text": text})
+    if bridged:
+        return jsonify(remote)
+    ensure_qa_v333_schema()
+    br = db.session.get(BugReport, bug_id)
+    if not br:
+        return jsonify({"success": False, "error": "Баг-репорт не найден"}), 404
+    db.session.add(BugReportComment(bug_report_id=br.id, author_id=current_user.id, text=text[:4000]))
+    db.session.commit()
+    return jsonify({"success": True, "bug": serialize_bug_report(br, include_screenshot=False)})
+
+
+@qa_sandbox_bp.route("/api/qa/bugs/prompt", methods=["POST"])
+@csrf.exempt
+@login_required
+def qa_bugs_fix_prompt():
+    _require_qa_api()
+    data = request.get_json(silent=True) or {}
+    raw_ids = data.get("ids") or []
+    ids = [int(x) for x in raw_ids if str(x).isdigit()]
+    remote, bridged = _bridge_or_local("build_fix_prompt", {"ids": ids})
+    if bridged:
+        return jsonify(remote)
+    ensure_qa_v333_schema()
+    if ids:
+        rows = BugReport.query.filter(BugReport.id.in_(ids)).order_by(BugReport.id.desc()).all()
+    else:
+        rows = BugReport.query.filter(BugReport.status.in_(["NEW", "IN_PROGRESS", "REOPENED"])).order_by(BugReport.id.desc()).all()
+    serialized = [serialize_bug_report(b, include_screenshot=False) for b in rows]
+    return jsonify({"success": True, "count": len(serialized), "markdown": build_fix_prompt_markdown(serialized)})
+
+
+@qa_sandbox_bp.route("/api/qa/hud/switch-role", methods=["POST"])
+@csrf.exempt
+@login_required
+def qa_hud_switch_role():
+    """1-click role switch directly from QA Runner HUD (Sandbox only)."""
+    _require_sandbox_god()
+    data = request.get_json(silent=True) or {}
+    role = str(data.get("role") or "").strip().lower()
+    next_url = str(data.get("next") or "/").strip()
+    if not next_url.startswith("/"):
+        next_url = "/"
+    role_map = {
+        "student": "sb_student_1",
+        "tutor": "sb_teacher_1",
+        "teacher": "sb_teacher_1",
+        "parent": "sb_parent_1",
+        "admin": "sb_admin_1",
+        "creator": "creator",
+    }
+    target_uname = role_map.get(role)
+    target = User.query.filter_by(username=target_uname).first() if target_uname else None
+    if not target:
+        target = User.query.filter_by(role=role).order_by(User.id.asc()).first()
+    if not target:
+        return jsonify({"success": False, "error": f"Пользователь с ролью {role} не найден"}), 404
+    if not session.get("impersonator_id"):
+        session["impersonator_id"] = current_user.id
+    session["is_impersonating"] = True
+    session["admin_impersonation_target_id"] = target.id
+    login_user(target, remember=False)
+    return jsonify({"success": True, "username": target.username, "role": target.role, "redirect": next_url})
+
+
+@qa_sandbox_bp.route("/api/qa/hud/test-case/<int:tc_id>", methods=["GET"])
+@login_required
+def qa_hud_test_case(tc_id: int):
+    _require_qa_api()
+    if is_sandbox_mode():
+        remote = bridge_call("GET", "/internal/qa-bridge/data", timeout=8)
+        if remote and remote.get("success"):
+            for tc in remote.get("test_cases", []):
+                if int(tc.get("id") or 0) == tc_id:
+                    return jsonify({"success": True, "test_case": tc})
+    ensure_qa_v333_schema()
+    tc = db.session.get(TestCase, tc_id)
+    if not tc:
+        return jsonify({"success": False, "error": "Тест-кейс не найден"}), 404
+    return jsonify({"success": True, "test_case": serialize_test_case(tc)})

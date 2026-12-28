@@ -1,23 +1,6 @@
 {% if current_user.is_authenticated and (current_user.is_admin() or current_user.is_creator() or current_user.role in ['tester', 'chief_tester']) %}
-<!-- FLOATING QA COMPANION BUTTON -->
-<div id="qa-widget-trigger-btn" class="fixed bottom-6 right-6 z-[9999]">
-    <button onclick="if(!window.qaWidgetWasDragged) toggleQaWidgetModal()" type="button" aria-label="Сообщить об ошибке" class="qa-widget-fab px-4 py-3 text-white font-black text-xs rounded-2xl flex items-center gap-2 cursor-pointer border-0" style="background:#e11d48 !important;color:#ffffff !important;border:1px solid #be123c !important;border-bottom:4px solid #9f1239 !important;box-shadow:0 10px 25px rgba(225,29,72,0.38) !important;">
-        <i class="ph-bold ph-bug text-lg" style="color:#ffffff !important;"></i>
-        <span style="color:#ffffff !important;">QA Bug Report</span>
-    </button>
-</div>
-<style>
-@media (max-width: 1023px) {
-    #qa-widget-trigger-btn { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); right: 12px; }
-}
-@media (max-width: 640px) {
-    #qa-widget-trigger-btn { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); right: 12px; }
-    #qa-widget-trigger-btn button { width: 44px; height: 44px; padding: 0; justify-content: center; border-radius: 50%; }
-    #qa-widget-trigger-btn button span { display: none; }
-}
-</style>
-
-<!-- QA COMPANION MODAL OVERLAY -->
+{# v3.33.0: Floating red FAB replaced by unified dock (_qa_dock.html) + Blackbox modal (qa-blackbox.js). #}
+<!-- QA COMPANION MODAL OVERLAY (legacy fallback) -->
 <div id="qa-companion-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[10000] flex items-center justify-center hidden p-4">
     <div class="bg-white border-2 border-slate-200 rounded-[2rem] p-6 sm:p-8 max-w-lg w-full shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
         

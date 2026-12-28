@@ -319,11 +319,15 @@ def ensure_tg_outbox_table() -> None:
                     text TEXT NOT NULL DEFAULT '',
                     parse_mode VARCHAR(32),
                     reply_markup JSONB,
+                    raw_payload JSONB,
+                    event_kind VARCHAR(64),
                     is_read BOOLEAN NOT NULL DEFAULT FALSE,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 )
                 """
             )
+            conn.exec_driver_sql("ALTER TABLE sandbox_tg_outbox ADD COLUMN IF NOT EXISTS raw_payload JSONB")
+            conn.exec_driver_sql("ALTER TABLE sandbox_tg_outbox ADD COLUMN IF NOT EXISTS event_kind VARCHAR(64)")
     except Exception:
         # SQLite fallback for unit tests
         try:
@@ -341,11 +345,21 @@ def ensure_tg_outbox_table() -> None:
                         text TEXT NOT NULL DEFAULT '',
                         parse_mode VARCHAR(32),
                         reply_markup TEXT,
+                        raw_payload TEXT,
+                        event_kind VARCHAR(64),
                         is_read BOOLEAN NOT NULL DEFAULT 0,
                         created_at TEXT NOT NULL
                     )
                     """
                 )
+                for col_ddl in (
+                    "ALTER TABLE sandbox_tg_outbox ADD COLUMN raw_payload TEXT",
+                    "ALTER TABLE sandbox_tg_outbox ADD COLUMN event_kind VARCHAR(64)",
+                ):
+                    try:
+                        conn.exec_driver_sql(col_ddl)
+                    except Exception:
+                        pass
         except Exception as inner:
             logger.debug("sandbox_tg_outbox table init fallback: %s", inner)
 
@@ -375,20 +389,37 @@ def record_sandbox_tg_message(
     reply_markup: Any = None,
     bot_type: str = "main",
     method: str = "sendMessage",
-    parse_mode: str | None = "HTML",
+    parse_mode: str | None = None,
+    raw_payload: dict[str, Any] | None = None,
+    event_kind: str | None = None,
 ) -> dict[str, Any]:
-    """Intercept and store a Telegram message in sandbox_tg_outbox instead of sending."""
+    """Intercept and store a Telegram Bot API payload 1-to-1 in sandbox_tg_outbox."""
     now_iso = datetime.now(timezone.utc).isoformat()
     recipient_name, recipient_role = _resolve_recipient_meta(chat_id)
+    effective_raw = dict(raw_payload) if isinstance(raw_payload, dict) else {
+        "chat_id": chat_id,
+        "text": str(text or ""),
+        **({"parse_mode": parse_mode} if parse_mode else {}),
+        **({"reply_markup": reply_markup} if reply_markup else {}),
+    }
+    effective_text = str(
+        effective_raw.get("text")
+        if "text" in effective_raw and effective_raw.get("text") is not None
+        else (effective_raw.get("caption") if effective_raw.get("caption") is not None else (text or ""))
+    )
+    effective_pm = effective_raw.get("parse_mode") if "parse_mode" in effective_raw else parse_mode
+    effective_markup = effective_raw.get("reply_markup") if "reply_markup" in effective_raw else reply_markup
     entry = {
-        "chat_id": str(chat_id or ""),
+        "chat_id": str(chat_id or effective_raw.get("chat_id") or ""),
         "recipient_name": recipient_name or f"TG #{chat_id}",
         "recipient_role": recipient_role or "user",
         "bot_type": str(bot_type or "main"),
         "method": str(method or "sendMessage"),
-        "text": str(text or ""),
-        "parse_mode": parse_mode or "HTML",
-        "reply_markup": reply_markup,
+        "text": effective_text,
+        "parse_mode": effective_pm or "",
+        "reply_markup": effective_markup,
+        "raw_payload": effective_raw,
+        "event_kind": str(event_kind or ""),
         "is_read": False,
         "created_at": now_iso,
     }
@@ -400,16 +431,17 @@ def record_sandbox_tg_message(
             from sqlalchemy import text as sql_text
             from core.db_models import db
             dialect = db.engine.dialect.name
-            markup_val = json.dumps(reply_markup, ensure_ascii=False) if reply_markup else None
+            markup_val = json.dumps(effective_markup, ensure_ascii=False) if effective_markup else None
+            raw_val = json.dumps(effective_raw, ensure_ascii=False, default=str)
             with db.engine.begin() as conn:
                 if dialect == "postgresql":
                     res = conn.execute(
                         sql_text(
                             """
                             INSERT INTO sandbox_tg_outbox
-                                (chat_id, recipient_name, recipient_role, bot_type, method, text, parse_mode, reply_markup, is_read)
+                                (chat_id, recipient_name, recipient_role, bot_type, method, text, parse_mode, reply_markup, raw_payload, event_kind, is_read)
                             VALUES
-                                (:chat_id, :recipient_name, :recipient_role, :bot_type, :method, :text, :parse_mode, CAST(:reply_markup AS jsonb), FALSE)
+                                (:chat_id, :recipient_name, :recipient_role, :bot_type, :method, :text, :parse_mode, CAST(:reply_markup AS jsonb), CAST(:raw_payload AS jsonb), :event_kind, FALSE)
                             RETURNING id
                             """
                         ),
@@ -422,6 +454,8 @@ def record_sandbox_tg_message(
                             "text": entry["text"],
                             "parse_mode": entry["parse_mode"],
                             "reply_markup": markup_val,
+                            "raw_payload": raw_val,
+                            "event_kind": entry["event_kind"],
                         },
                     )
                     entry["id"] = res.scalar()
@@ -430,9 +464,9 @@ def record_sandbox_tg_message(
                         sql_text(
                             """
                             INSERT INTO sandbox_tg_outbox
-                                (chat_id, recipient_name, recipient_role, bot_type, method, text, parse_mode, reply_markup, is_read, created_at)
+                                (chat_id, recipient_name, recipient_role, bot_type, method, text, parse_mode, reply_markup, raw_payload, event_kind, is_read, created_at)
                             VALUES
-                                (:chat_id, :recipient_name, :recipient_role, :bot_type, :method, :text, :parse_mode, :reply_markup, 0, :created_at)
+                                (:chat_id, :recipient_name, :recipient_role, :bot_type, :method, :text, :parse_mode, :reply_markup, :raw_payload, :event_kind, 0, :created_at)
                             """
                         ),
                         {
@@ -444,6 +478,8 @@ def record_sandbox_tg_message(
                             "text": entry["text"],
                             "parse_mode": entry["parse_mode"],
                             "reply_markup": markup_val,
+                            "raw_payload": raw_val,
+                            "event_kind": entry["event_kind"],
                             "created_at": now_iso,
                         },
                     )
@@ -456,7 +492,7 @@ def record_sandbox_tg_message(
         entry["id"] = len(_MEM_TG_OUTBOX) + 1
         _MEM_TG_OUTBOX.insert(0, entry)
 
-    logger.info("[SANDBOX TG INTERCEPT] method=%s chat_id=%s len=%d", method, chat_id, len(entry["text"]))
+    logger.info("[SANDBOX TG INTERCEPT] method=%s kind=%s chat_id=%s len=%d", method, entry["event_kind"], chat_id, len(entry["text"]))
     return {"ok": True, "sandbox_intercepted": True, "result": {"message_id": entry.get("id") or 1}}
 
 
@@ -470,7 +506,7 @@ def list_sandbox_tg_messages(limit: int = 100) -> list[dict[str, Any]]:
             with db.engine.connect() as conn:
                 rows = conn.execute(
                     sql_text(
-                        "SELECT id, chat_id, recipient_name, recipient_role, bot_type, method, text, parse_mode, reply_markup, is_read, created_at "
+                        "SELECT id, chat_id, recipient_name, recipient_role, bot_type, method, text, parse_mode, reply_markup, raw_payload, event_kind, is_read, created_at "
                         "FROM sandbox_tg_outbox ORDER BY id DESC LIMIT :lim"
                     ),
                     {"lim": int(limit)},
@@ -483,6 +519,19 @@ def list_sandbox_tg_messages(limit: int = 100) -> list[dict[str, Any]]:
                         rm = json.loads(rm)
                     except Exception:
                         rm = None
+                rp = r["raw_payload"]
+                if isinstance(rp, str):
+                    try:
+                        rp = json.loads(rp)
+                    except Exception:
+                        rp = None
+                if not rp:
+                    rp = {
+                        "chat_id": r["chat_id"],
+                        "text": r["text"],
+                        **({"parse_mode": r["parse_mode"]} if r["parse_mode"] else {}),
+                        **({"reply_markup": rm} if rm else {}),
+                    }
                 ca = r["created_at"]
                 out.append({
                     "id": r["id"],
@@ -492,8 +541,10 @@ def list_sandbox_tg_messages(limit: int = 100) -> list[dict[str, Any]]:
                     "bot_type": r["bot_type"],
                     "method": r["method"],
                     "text": r["text"],
-                    "parse_mode": r["parse_mode"],
+                    "parse_mode": r["parse_mode"] or "",
                     "reply_markup": rm,
+                    "raw_payload": rp,
+                    "event_kind": r["event_kind"] or "",
                     "is_read": bool(r["is_read"]),
                     "created_at": ca.isoformat() if hasattr(ca, "isoformat") else str(ca),
                 })

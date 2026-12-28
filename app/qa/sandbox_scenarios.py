@@ -485,7 +485,7 @@ def create_homework_edge_cases_scenario() -> dict[str, Any]:
         {"title": "[SB] ДЗ #1: Обычная активная работа", "description": "Стандартная работа с 3 заданиями.", "deadline": now + timedelta(days=2), "hide_before_start": False, "hard_deadline": False, "sub_status": "ASSIGNED"},
         {"title": "[SB] ДЗ #2: Без дедлайна", "description": "Крайний случай: deadline = NULL.", "deadline": None, "hide_before_start": False, "hard_deadline": False, "sub_status": "ASSIGNED"},
         {"title": "[SB] ДЗ #3: Скрыто до «Начать»", "description": "Условие скрыто до нажатия кнопки старта.", "deadline": now + timedelta(days=1), "hide_before_start": True, "hard_deadline": True, "sub_status": "ASSIGNED"},
-        {"title": "[SB] ДЗ #4: Просроченный дедлайн", "description": "Дедлайн уже в прошлом.", "deadline": now - timedelta(days=1), "hide_before_start": False, "hard_deadline": True, "sub_status": "ASSIGNED"},
+        {"title": "[SB] ДЗ #4: Просроченный дедлайн", "description": "Дедлайн уже в прошлом (просрочено на 2 дня).", "deadline": now - timedelta(days=2), "hide_before_start": False, "hard_deadline": True, "sub_status": "ASSIGNED", "force_late": True},
         {"title": "[SB] ДЗ #5: На проверке с ответами", "description": "Сданная работа для проверки в BooStudy OS v3.", "deadline": now + timedelta(hours=12), "hide_before_start": False, "hard_deadline": False, "sub_status": "SUBMITTED"},
     ]
 
@@ -510,9 +510,9 @@ def create_homework_edge_cases_scenario() -> dict[str, Any]:
                 assignment_id=a.assignment_id,
                 student_id=student.student_id,
                 status=sp["sub_status"],
-                assigned_at=now,
+                assigned_at=now - timedelta(days=3) if sp.get("force_late") else now,
                 submitted_at=now if sp["sub_status"] == "SUBMITTED" else None,
-                is_late=(sp["deadline"] is not None and sp["deadline"] < now),
+                is_late=bool(sp.get("force_late") or (sp["deadline"] is not None and sp["deadline"] < now)),
             )
             db.session.add(sub)
             db.session.flush()

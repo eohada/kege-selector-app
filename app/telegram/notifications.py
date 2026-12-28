@@ -34,13 +34,18 @@ def _tg_post(method: str, payload: dict, timeout: int = 10) -> Optional[dict]:
     """Generic Telegram Bot API POST."""
     from app.qa.sandbox_mode import is_sandbox_mode, record_sandbox_tg_message
     if is_sandbox_mode():
+        # Intercept the exact final Bot API payload right before HTTP dispatch (1-to-1 parity).
+        final_payload = dict(payload or {})
+        meta_kind = str(final_payload.pop('_sandbox_event_kind', '') or '')
         return record_sandbox_tg_message(
-            chat_id=payload.get('chat_id'),
-            text=payload.get('text') or payload.get('caption') or '',
-            reply_markup=payload.get('reply_markup'),
+            chat_id=final_payload.get('chat_id'),
+            text=final_payload.get('text') if final_payload.get('text') is not None else (final_payload.get('caption') or ''),
+            reply_markup=final_payload.get('reply_markup'),
             bot_type='main',
             method=method,
-            parse_mode=payload.get('parse_mode') or 'HTML',
+            parse_mode=final_payload.get('parse_mode'),
+            raw_payload=final_payload,
+            event_kind=meta_kind or method,
         )
     if os.environ.get('TELEGRAM_DELIVERY_DISABLED', '').strip().lower() in {'1', 'true', 'yes', 'on'}:
         return {'ok': False, 'error_code': 403, 'description': 'Telegram delivery disabled'}

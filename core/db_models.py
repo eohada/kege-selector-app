@@ -103,6 +103,9 @@ class TestCase(db.Model):
     title = db.Column(db.String(300), nullable=False)
     description = db.Column(db.Text, nullable=True)
     area = db.Column(db.String(100), nullable=False, default='general', index=True)
+    priority = db.Column(db.String(8), nullable=True, default='P2')
+    target_url = db.Column(db.String(500), nullable=True)
+    required_role = db.Column(db.String(32), nullable=True)
     assigned_to_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='SET NULL'), nullable=True, index=True)
     created_by_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='SET NULL'), nullable=True)
     status = db.Column(db.String(50), default='DRAFT', nullable=False, index=True)  # DRAFT, ACTIVE, PASSED, FAILED
@@ -139,8 +142,18 @@ class BugReport(db.Model):
     page_url = db.Column(db.String(500), nullable=True)
     step_failed = db.Column(db.String(255), nullable=True)
     expected_vs_actual = db.Column(db.Text, nullable=True)
-    severity = db.Column(db.String(50), default='MAJOR', nullable=False, index=True)  # CRITICAL, MAJOR, MINOR
-    status = db.Column(db.String(50), default='NEW', nullable=False, index=True)        # NEW, IN_PROGRESS, RESOLVED, REJECTED
+    severity = db.Column(db.String(50), default='MAJOR', nullable=False, index=True)  # CRITICAL, MAJOR, MINOR, LOW
+    status = db.Column(db.String(50), default='NEW', nullable=False, index=True)        # NEW, IN_PROGRESS, RETEST, VERIFIED, REOPENED, RESOLVED, REJECTED
+    module = db.Column(db.String(100), nullable=True)
+    blackbox_json = db.Column(db.Text, nullable=True)
+    screenshot_data = db.Column(db.Text, nullable=True)
+    viewport = db.Column(db.String(32), nullable=True)
+    app_version = db.Column(db.String(32), nullable=True)
+    git_sha = db.Column(db.String(40), nullable=True)
+    actor_role = db.Column(db.String(64), nullable=True)
+    fix_version = db.Column(db.String(64), nullable=True)
+    fix_commit = db.Column(db.String(64), nullable=True)
+    test_run_id = db.Column(db.Integer, nullable=True, index=True)
     created_at = db.Column(db.DateTime, default=moscow_now)
     updated_at = db.Column(db.DateTime, default=moscow_now, onupdate=moscow_now)
 
@@ -159,6 +172,42 @@ class BugReportComment(db.Model):
 
     author = db.relationship('User', foreign_keys=[author_id])
     bug_report = db.relationship('BugReport', backref=db.backref('comments', cascade='all, delete-orphan', order_by='BugReportComment.id.asc()'))
+
+
+class QATestRun(db.Model):
+    """Релизный прогон тест-кейсов (v3.33.0)."""
+    __tablename__ = 'qa_test_runs'
+    id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(240), nullable=False)
+    app_version = db.Column(db.String(32), nullable=False, default='')
+    git_sha = db.Column(db.String(40), nullable=True)
+    scope = db.Column(db.String(64), nullable=False, default='all')  # smoke_p0, modules, all
+    modules_json = db.Column(db.Text, nullable=True)
+    status = db.Column(db.String(32), nullable=False, default='in_progress')  # in_progress, ready, blocked
+    created_by_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='SET NULL'), nullable=True)
+    created_at = db.Column(db.DateTime, default=moscow_now)
+    updated_at = db.Column(db.DateTime, default=moscow_now, onupdate=moscow_now)
+
+    created_by = db.relationship('User', foreign_keys=[created_by_id])
+    results = db.relationship('QATestRunResult', backref='test_run', cascade='all, delete-orphan', order_by='QATestRunResult.id.asc()')
+
+
+class QATestRunResult(db.Model):
+    """Результат прохождения конкретного тест-кейса внутри релизного прогона."""
+    __tablename__ = 'qa_test_run_results'
+    id = db.Column(db.Integer, primary_key=True)
+    test_run_id = db.Column(db.Integer, db.ForeignKey('qa_test_runs.id', ondelete='CASCADE'), nullable=False, index=True)
+    test_case_id = db.Column(db.Integer, db.ForeignKey('test_cases.id', ondelete='CASCADE'), nullable=False, index=True)
+    verdict = db.Column(db.String(20), nullable=False, default='PENDING')  # PENDING, PASSED, FAILED, BLOCKED, SKIPPED
+    checked_steps_json = db.Column(db.Text, nullable=True)
+    notes = db.Column(db.Text, nullable=True)
+    bug_report_id = db.Column(db.Integer, nullable=True)
+    tested_by_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='SET NULL'), nullable=True)
+    duration_sec = db.Column(db.Integer, nullable=False, default=0)
+    updated_at = db.Column(db.DateTime, default=moscow_now, onupdate=moscow_now)
+
+    test_case = db.relationship('TestCase', foreign_keys=[test_case_id])
+    tested_by = db.relationship('User', foreign_keys=[tested_by_id])
 
 task_topics = Table('task_topics',
     db.metadata,

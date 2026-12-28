@@ -15,13 +15,16 @@ ADMIN_TG_ID = (os.environ.get('TELEGRAM_ADMIN_CHAT_ID') or '').strip()
 
 def send_tg_message(chat_id, text):
     from app.qa.sandbox_mode import is_sandbox_mode, record_sandbox_tg_message
+    payload = {"chat_id": chat_id, "text": text}
     if is_sandbox_mode():
         record_sandbox_tg_message(
             chat_id=chat_id,
             text=text,
             bot_type='main',
             method='sendMessage',
-            parse_mode='HTML',
+            parse_mode=None,
+            raw_payload=payload,
+            event_kind='tg_notifier',
         )
         return True
     if not chat_id or not TELEGRAM_BOT_TOKEN:
@@ -29,7 +32,6 @@ def send_tg_message(chat_id, text):
         return False
     from app.telegram.config import telegram_bot_api_url
     url = telegram_bot_api_url(TELEGRAM_BOT_TOKEN, 'sendMessage')
-    payload = {"chat_id": chat_id, "text": text}
     try:
         response = requests.post(url, json=payload, headers={'User-Agent': 'BooStudyBot/1.0'}, timeout=5)
         return response.ok

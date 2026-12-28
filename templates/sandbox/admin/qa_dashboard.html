@@ -13,8 +13,10 @@
 {% set pass_pct = ((passed_tc / (total_tc if total_tc > 0 else 1)) * 100)|round(0)|int %}
 {% set tc_items = test_cases if test_cases is defined else [] %}
 {% set bug_items = bug_reports if bug_reports is defined else [] %}
+{% set run_items = test_runs if test_runs is defined else [] %}
 {% set tg_items = tg_outbox if tg_outbox is defined else [] %}
-{% set tg_unread = tg_unread_count if tg_unread_count is defined else 0 %}
+{% set mod_list = qa_modules if qa_modules is defined else [] %}
+{% set cur_sha = git_sha if git_sha is defined else '' %}
 
 {% set area_stats = {} %}
 {% for tc in tc_items %}
@@ -38,19 +40,14 @@
     padding: 18px 22px; border-radius: 14px;
     background: var(--adm-surface); border: 1px solid var(--adm-border);
   }
-  .qa-env-bar.is-sandbox {
-    border-color: var(--adm-warning-border);
-    box-shadow: inset 3px 0 0 #f59e0b;
-  }
+  .qa-env-bar.is-sandbox { border-color: var(--adm-warning-border); box-shadow: inset 3px 0 0 #f59e0b; }
   .qa-env-badge {
     display: inline-flex; align-items: center; gap: 7px; padding: 3px 10px; border-radius: 999px;
     font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
     background: var(--adm-accent-soft); color: var(--adm-accent); border: 1px solid var(--adm-accent-border);
     margin-bottom: 6px;
   }
-  .qa-env-badge.is-sandbox {
-    background: var(--adm-warning-soft); color: var(--adm-warning); border-color: var(--adm-warning-border);
-  }
+  .qa-env-badge.is-sandbox { background: var(--adm-warning-soft); color: var(--adm-warning); border-color: var(--adm-warning-border); }
   .qa-env-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--adm-success); }
   .qa-env-badge.is-sandbox .qa-env-dot { background: #f59e0b; }
   .qa-title { font-size: 21px; font-weight: 700; color: var(--adm-text); margin: 0; letter-spacing: -0.02em; }
@@ -64,9 +61,11 @@
     transition: background .15s ease, border-color .15s ease;
   }
   .qa-btn:hover { background: var(--adm-surface-hover); }
+  .qa-btn-sm { padding: 5px 10px; font-size: 11.5px; border-radius: 8px; }
   .qa-btn-primary { background: var(--adm-accent); border-color: var(--adm-accent); color: #ffffff; }
   .qa-btn-primary:hover { background: var(--adm-accent-hover); border-color: var(--adm-accent-hover); color: #ffffff; }
   .qa-btn-amber { background: var(--adm-warning-soft); border-color: var(--adm-warning-border); color: var(--adm-warning); }
+  .qa-btn-ok { background: var(--adm-success-soft); border-color: var(--adm-success-border); color: var(--adm-success); }
   .qa-btn-danger { background: var(--adm-danger-soft); border-color: var(--adm-danger-border); color: var(--adm-danger); }
   .qa-badge-count {
     display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px;
@@ -83,22 +82,15 @@
   .qa-kpi-top { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--adm-text-2); font-weight: 600; }
   .qa-kpi-val { font-size: 27px; font-weight: 700; color: var(--adm-text); line-height: 1; font-variant-numeric: tabular-nums; }
   .qa-kpi-meta { font-size: 12px; color: var(--adm-text-3); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .qa-progress { height: 6px; border-radius: 999px; background: var(--adm-surface-hover); overflow: hidden; }
-  .qa-progress > span { display: block; height: 100%; background: linear-gradient(90deg, var(--adm-accent), var(--adm-success)); border-radius: 999px; }
+  .qa-progress { height: 7px; border-radius: 999px; background: var(--adm-surface-hover); overflow: hidden; display: flex; }
+  .qa-seg-pass { background: var(--adm-success); height: 100%; }
+  .qa-seg-fail { background: var(--adm-danger); height: 100%; }
+  .qa-seg-blocked { background: #f59e0b; height: 100%; }
+  .qa-seg-skip { background: var(--adm-text-3); height: 100%; }
 
-  .qa-card {
-    background: var(--adm-surface); border: 1px solid var(--adm-border); border-radius: 14px; padding: 18px;
-  }
+  .qa-card { background: var(--adm-surface); border: 1px solid var(--adm-border); border-radius: 14px; padding: 18px; }
   .qa-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
   .qa-card-title { font-size: 14px; font-weight: 700; color: var(--adm-text); margin: 0; display: flex; align-items: center; gap: 8px; }
-
-  .qa-modules-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
-  .qa-mod-tile {
-    padding: 13px; border-radius: 12px; background: var(--adm-surface-2); border: 1px solid var(--adm-border);
-    display: flex; flex-direction: column; gap: 8px;
-  }
-  .qa-mod-name { font-size: 13px; font-weight: 600; color: var(--adm-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .qa-mod-meta { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--adm-text-2); }
 
   .qa-tabs { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--adm-border); padding-bottom: 10px; flex-wrap: wrap; }
   .qa-tab {
@@ -108,62 +100,102 @@
   }
   .qa-tab:hover { color: var(--adm-text); background: var(--adm-surface-hover); }
   .qa-tab.is-active { color: var(--adm-accent); background: var(--adm-accent-soft); border-color: var(--adm-accent-border); }
-  .qa-panel { display: none; }
+  .qa-panel { display: none; margin-top: 14px; }
   .qa-panel.is-active { display: block; }
 
+  .qa-runs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
+  .qa-run-card {
+    background: var(--adm-surface-2); border: 1px solid var(--adm-border); border-radius: 12px;
+    padding: 15px 16px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .qa-run-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .qa-run-title { font-size: 14px; font-weight: 700; color: var(--adm-text); margin: 0; }
+  .qa-run-legend { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 11.5px; color: var(--adm-text-2); font-variant-numeric: tabular-nums; }
+  .qa-run-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: 1px solid var(--adm-border); }
+
+  .qa-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .qa-filter-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .qa-table-wrap { overflow-x: auto; }
   .qa-table { width: 100%; border-collapse: collapse; font-size: 13px; }
   .qa-table th {
     text-align: left; padding: 10px 12px; font-size: 11px; font-weight: 700; text-transform: uppercase;
     letter-spacing: 0.05em; color: var(--adm-text-3); border-bottom: 1px solid var(--adm-border);
   }
-  .qa-table td { padding: 12px; color: var(--adm-text); border-bottom: 1px solid var(--adm-border); vertical-align: top; }
+  .qa-table td { padding: 11px 12px; color: var(--adm-text); border-bottom: 1px solid var(--adm-border); vertical-align: middle; }
+  .qa-table tr.is-clickable { cursor: pointer; }
   .qa-table tr:hover td { background: var(--adm-surface-2); }
 
   .qa-pill {
     display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px;
     font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em;
     border: 1px solid var(--adm-border); background: var(--adm-surface-2); color: var(--adm-text-2);
+    white-space: nowrap;
   }
   .qa-pill.is-ok { background: var(--adm-success-soft); border-color: var(--adm-success-border); color: var(--adm-success); }
   .qa-pill.is-warn { background: var(--adm-warning-soft); border-color: var(--adm-warning-border); color: var(--adm-warning); }
   .qa-pill.is-err { background: var(--adm-danger-soft); border-color: var(--adm-danger-border); color: var(--adm-danger); }
   .qa-pill.is-indigo { background: var(--adm-accent-soft); border-color: var(--adm-accent-border); color: var(--adm-accent); }
 
+  /* Bug Detail Drawer (above unified dock so footer is never covered) */
+  .qa-drawer-bg {
+    position: fixed; inset: 0; z-index: 9920; background: rgba(15, 23, 42, 0.54);
+    backdrop-filter: blur(3px); display: none;
+  }
+  .qa-drawer-bg.is-open { display: block; }
+  .qa-drawer {
+    position: fixed; top: 0; right: 0; bottom: 0; width: min(680px, 96vw); z-index: 9930;
+    background: var(--adm-surface); color: var(--adm-text); border-left: 1px solid var(--adm-border-strong);
+    box-shadow: -20px 0 60px rgba(15, 23, 42, 0.28);
+    display: flex; flex-direction: column; transform: translateX(100%);
+    transition: transform .22s cubic-bezier(.22,1,.36,1);
+  }
+  .qa-drawer.is-open { transform: translateX(0); }
+  .qa-drawer-head {
+    padding: 15px 18px; border-bottom: 1px solid var(--adm-border); background: var(--adm-surface-2);
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  }
+  .qa-drawer-body { flex: 1; overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+  .qa-shot-box {
+    border-radius: 12px; overflow: hidden; border: 1px solid var(--adm-border-strong);
+    background: var(--adm-surface-2); text-align: center;
+  }
+  .qa-shot-box img { max-width: 100%; max-height: 360px; display: block; margin: 0 auto; }
+  .qa-bb-pre {
+    margin: 0; padding: 10px 12px; border-radius: 10px; font-family: var(--adm-mono); font-size: 11.5px;
+    background: var(--adm-terminal-bg, #0b0e14); color: var(--adm-terminal-text, #d1d9e6);
+    overflow-x: auto; white-space: pre-wrap; max-height: 320px;
+  }
+  .qa-bb-item {
+    padding: 9px 11px; border-radius: 9px; background: var(--adm-surface-2); border: 1px solid var(--adm-border);
+    font-size: 12px; font-family: var(--adm-mono); word-break: break-word;
+  }
+  .qa-bb-item.is-err { border-color: var(--adm-danger-border); background: var(--adm-danger-soft); color: var(--adm-danger); }
+
+  .qa-tg-feed { display: flex; flex-direction: column; gap: 10px; }
+  .qa-tg-card { background: var(--adm-surface-2); border: 1px solid var(--adm-border); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
   .qa-factory-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   @media (max-width: 900px) { .qa-factory-grid { grid-template-columns: 1fr; } }
-  .qa-factory-card {
-    background: var(--adm-surface-2); border: 1px solid var(--adm-border); border-radius: 12px;
-    padding: 16px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px;
-  }
-  .qa-factory-title { font-size: 14.5px; font-weight: 700; color: var(--adm-text); margin: 0; }
-  .qa-factory-desc { font-size: 12.5px; color: var(--adm-text-2); margin: 4px 0 0; line-height: 1.5; }
-  .qa-tg-feed { display: flex; flex-direction: column; gap: 10px; }
-  .qa-tg-msg {
-    background: var(--adm-surface-2); border: 1px solid var(--adm-border); border-radius: 12px; padding: 14px;
-    display: flex; flex-direction: column; gap: 8px;
-  }
-  .qa-tg-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-  .qa-tg-body { font-size: 13px; color: var(--adm-text); line-height: 1.55; white-space: pre-wrap; }
+  .qa-factory-card { background: var(--adm-surface-2); border: 1px solid var(--adm-border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
 
   .qa-modal-backdrop {
-    position: fixed; inset: 0; background: rgba(15,23,42,0.55); backdrop-filter: blur(3px);
-    display: none; align-items: center; justify-content: center; z-index: 1200; padding: 16px;
+    position: fixed; inset: 0; background: rgba(15,23,42,0.58); backdrop-filter: blur(3px);
+    display: none; align-items: center; justify-content: center; z-index: 9950; padding: 16px;
   }
   .qa-modal-backdrop.is-open { display: flex; }
   .qa-modal {
-    width: 100%; max-width: 480px; background: var(--adm-surface); border: 1px solid var(--adm-border-strong);
+    width: 100%; max-width: 560px; background: var(--adm-surface); border: 1px solid var(--adm-border-strong);
     border-radius: 16px; padding: 22px; box-shadow: 0 24px 60px rgba(15,23,42,0.28);
   }
-  .qa-input, .qa-textarea {
-    width: 100%; padding: 10px 12px; border-radius: 10px; font-size: 13px; color: var(--adm-text);
-    background: var(--adm-surface-2); border: 1px solid var(--adm-border-strong); outline: none;
+  .qa-input, .qa-textarea, .qa-select {
+    width: 100%; box-sizing: border-box; padding: 9px 12px; border-radius: 9px; font-size: 13px; color: var(--adm-text);
+    background: var(--adm-surface-2); border: 1px solid var(--adm-border-strong); outline: none; font-family: inherit;
   }
-  .qa-toast-wrap { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 1300; }
+  .qa-label { display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--adm-text-3); margin-bottom: 4px; }
+  .qa-toast-wrap { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 1400; }
   .qa-toast {
     padding: 10px 16px; border-radius: 10px; font-size: 13px; font-weight: 600;
     background: var(--adm-surface); color: var(--adm-text); border: 1px solid var(--adm-border-strong);
-    box-shadow: 0 12px 30px rgba(15,23,42,0.2);
+    box-shadow: 0 12px 30px rgba(15,23,42,0.22);
   }
 </style>
 
@@ -173,18 +205,15 @@
     <div>
       <span class="qa-env-badge {% if is_sandbox_mode %}is-sandbox{% endif %}">
         <span class="qa-env-dot"></span>
-        {% if is_sandbox_mode %}
-          SANDBOX · GOD-MODE · v{{ app_version }}
-        {% else %}
-          PROD · КОНТРОЛЬ QA · v{{ app_version }}
-        {% endif %}
+        {% if is_sandbox_mode %}SANDBOX · GOD-MODE · v{{ app_version }}{% else %}PROD · КОНТРОЛЬ QA · v{{ app_version }}{% endif %}
+        {% if cur_sha %}· {{ cur_sha }}{% endif %}
       </span>
       <h1 class="qa-title">QA Center и тестировщики</h1>
       <p class="qa-sub">
         {% if is_sandbox_mode %}
-          Изолированная база песочницы · перехват Telegram включён{% if qa_bridge_active %} · live-связь с продом активна{% endif %}
+          Изолированная песочница · Virtual Telegram 1-в-1{% if qa_bridge_active %} · live-связь с продом активна{% endif %}
         {% else %}
-          Единый живой центр тест-кейсов, прогонов и баг-репортов
+          Единый центр релизных прогонов, тест-кейсов и баг-репортов с «Чёрным ящиком»
         {% endif %}
       </p>
     </div>
@@ -192,24 +221,17 @@
       <button type="button" class="qa-btn" onclick="if(window.toggleImpersonationModal) window.toggleImpersonationModal(true);">
         <i class="ph ph-user-switch"></i><span>Сменить профиль (Alt + I)</span>
       </button>
+      <button type="button" class="qa-btn qa-btn-primary" onclick="openNewRunModal()">
+        <i class="ph ph-plus"></i><span>Новый прогон</span>
+      </button>
+      <button type="button" class="qa-btn" onclick="if(window.openQaBlackboxModal) window.openQaBlackboxModal();">
+        <i class="ph ph-bug" style="color:var(--adm-danger)"></i><span>Завести баг</span>
+      </button>
       {% if is_sandbox_mode %}
-        <button type="button" class="qa-btn" onclick="if(window.toggleSandboxDrawer){window.toggleSandboxDrawer(true);window.sbSwitchTab('profiles');}">
-          <i class="ph ph-browsers"></i><span>2-е окно (Инкогнито)</span>
-        </button>
-        <button type="button" class="qa-btn" onclick="if(window.toggleSandboxDrawer){window.toggleSandboxDrawer(true);window.sbSwitchTab('tg');}">
-          <i class="ph ph-paper-plane-tilt"></i><span>TG-перехватчик</span>
-          <span class="qa-badge-count">{{ tg_items|length }}</span>
-        </button>
-        <a class="qa-btn qa-btn-amber" href="/qa/handoff/go/prod">
-          <span>В QA Center (Прод)</span><i class="ph ph-arrow-up-right"></i>
-        </a>
+        <a class="qa-btn qa-btn-amber" href="/qa/handoff/go/prod"><span>QA Center (Прод)</span><i class="ph ph-arrow-up-right"></i></a>
       {% else %}
-        <button type="button" class="qa-btn qa-btn-primary" onclick="openCreateTcModal()">
-          <i class="ph ph-plus"></i><span>Создать тест-кейс</span>
-        </button>
-        <a class="qa-btn qa-btn-amber" href="/qa/handoff/go/sandbox">
-          <span>Перейти в Sandbox</span><i class="ph ph-arrow-up-right"></i>
-        </a>
+        <button type="button" class="qa-btn" onclick="openCreateTcModal()"><i class="ph ph-list-plus"></i><span>Новый кейс</span></button>
+        <a class="qa-btn qa-btn-amber" href="/qa/handoff/go/sandbox"><span>Перейти в Sandbox</span><i class="ph ph-arrow-up-right"></i></a>
       {% endif %}
     </div>
   </section>
@@ -217,60 +239,40 @@
   <!-- Bento KPI Cards -->
   <section class="qa-bento" aria-label="Сводка QA">
     <div class="qa-kpi">
-      <div class="qa-kpi-top"><span>Всего кейсов</span><i class="ph ph-list-checks"></i></div>
-      <div class="qa-kpi-val">{{ total_tc }}</div>
-      <div class="qa-kpi-meta"><span>{{ area_stats|length }} модулей</span></div>
+      <div class="qa-kpi-top"><span>Прогоны релизов</span><i class="ph ph-rocket-launch" style="color:var(--adm-accent)"></i></div>
+      <div class="qa-kpi-val">{{ run_items|length }}</div>
+      <div class="qa-kpi-meta"><span>v{{ app_version }}</span></div>
     </div>
     <div class="qa-kpi">
-      <div class="qa-kpi-top"><span>Пройдено</span><i class="ph ph-check-circle" style="color:var(--adm-success)"></i></div>
-      <div class="qa-kpi-val">{{ passed_tc }} <span style="font-size:15px;color:var(--adm-success)">{{ pass_pct }}%</span></div>
-      <div class="qa-progress"><span style="width:{{ pass_pct }}%"></span></div>
+      <div class="qa-kpi-top"><span>Кейсы пройдено</span><i class="ph ph-check-circle" style="color:var(--adm-success)"></i></div>
+      <div class="qa-kpi-val">{{ passed_tc }} / {{ total_tc }} <span style="font-size:15px;color:var(--adm-success)">{{ pass_pct }}%</span></div>
+      <div class="qa-progress"><span class="qa-seg-pass" style="width:{{ pass_pct }}%"></span></div>
     </div>
     <div class="qa-kpi">
       <div class="qa-kpi-top"><span>Открытые баги</span><i class="ph ph-bug" style="color:var(--adm-danger)"></i></div>
       <div class="qa-kpi-val">{{ open_bugs }}</div>
       <div class="qa-kpi-meta">
-        <span class="qa-pill is-err">Крит: {{ bugs_crit }}</span>
+        <span class="qa-pill is-err">Крит/Выс: {{ bugs_crit }}</span>
         <span class="qa-pill is-warn">Сред: {{ bugs_maj }}</span>
       </div>
     </div>
     <div class="qa-kpi">
-      <div class="qa-kpi-top"><span>Песочница и тестеры</span><i class="ph ph-shield-check" style="color:var(--adm-accent)"></i></div>
+      <div class="qa-kpi-top"><span>Тестеры и среда</span><i class="ph ph-shield-check" style="color:var(--adm-accent)"></i></div>
       <div class="qa-kpi-val">{{ active_testers }}</div>
       <div class="qa-kpi-meta">
         <span class="qa-pill is-ok">Online</span>
-        <span>v{{ app_version }}</span>
         {% if is_sandbox_mode %}<span>TG: {{ tg_items|length }}</span>{% endif %}
       </div>
     </div>
   </section>
 
-  <!-- Module Progress Tiles -->
-  {% if area_stats %}
-  <section class="qa-card">
-    <div class="qa-card-head">
-      <h2 class="qa-card-title"><i class="ph ph-squares-four" style="color:var(--adm-accent)"></i>Прогресс по модулям</h2>
-    </div>
-    <div class="qa-modules-grid">
-      {% for ar, info in area_stats.items() %}
-      {% set pct = ((info.passed / (info.total if info.total > 0 else 1)) * 100)|round(0)|int %}
-      <div class="qa-mod-tile">
-        <div class="qa-mod-name" title="{{ ar }}">{{ ar }}</div>
-        <div class="qa-progress"><span style="width:{{ pct }}%"></span></div>
-        <div class="qa-mod-meta">
-          <span>{{ info.passed }}/{{ info.total }} пройдено</span>
-          {% if info.failed > 0 %}<span style="color:var(--adm-danger)">Ошибки: {{ info.failed }}</span>{% else %}<span>{{ pct }}%</span>{% endif %}
-        </div>
-      </div>
-      {% endfor %}
-    </div>
-  </section>
-  {% endif %}
-
   <!-- Main Workspace Tabs -->
   <section class="qa-card">
     <div class="qa-tabs" role="tablist">
-      <button type="button" class="qa-tab is-active" data-qa-tab="cases" onclick="switchQaTab('cases')">
+      <button type="button" class="qa-tab is-active" data-qa-tab="runs" onclick="switchQaTab('runs')">
+        <i class="ph ph-rocket-launch"></i><span>Прогоны релизов ({{ run_items|length }})</span>
+      </button>
+      <button type="button" class="qa-tab" data-qa-tab="cases" onclick="switchQaTab('cases')">
         <i class="ph ph-list-checks"></i><span>Тест-кейсы ({{ tc_items|length }})</span>
       </button>
       <button type="button" class="qa-tab" data-qa-tab="bugs" onclick="switchQaTab('bugs')">
@@ -287,52 +289,173 @@
       {% endif %}
     </div>
 
-    <div class="qa-panel is-active" data-qa-panel="cases" style="margin-top:14px">
+    <!-- TAB: TEST RUNS -->
+    <div class="qa-panel is-active" data-qa-panel="runs">
+      <div class="qa-toolbar">
+        <span style="font-size:12.5px;color:var(--adm-text-2)">Выберите прогон и продолжите проверку прямо поверх страниц в плавающем QA Runner HUD.</span>
+        <button type="button" class="qa-btn qa-btn-primary qa-btn-sm" onclick="openNewRunModal()">
+          <i class="ph ph-plus"></i><span>Новый прогон</span>
+        </button>
+      </div>
+      <div class="qa-runs-grid">
+        {% for run in run_items %}
+        {% set m = run.metrics if run.metrics is defined else run.get('metrics', {}) %}
+        {% set rstatus = run.status if run.status is defined else run.get('status', 'in_progress') %}
+        {% set rurl = run.next_target_url or '/' %}
+        {% set rcid = run.next_case_id %}
+        <div class="qa-run-card">
+          <div class="qa-run-head">
+            <div>
+              <h3 class="qa-run-title">{{ run.title }}</h3>
+              <div style="font-size:11.5px;color:var(--adm-text-3);margin-top:3px">
+                v{{ run.app_version }}{% if run.git_sha %} · <code>{{ run.git_sha }}</code>{% endif %} · {{ m.get('done', 0) }}/{{ m.get('total', 0) }} проверено
+              </div>
+            </div>
+            <span class="qa-pill {% if rstatus == 'ready' %}is-ok{% elif rstatus == 'blocked' %}is-err{% else %}is-indigo{% endif %}">{{ run.status_label }}</span>
+          </div>
+          <div class="qa-progress" title="Pass / Fail / Blocked / Skip">
+            <span class="qa-seg-pass" style="width:{{ m.get('pass_pct', 0) }}%"></span>
+            <span class="qa-seg-fail" style="width:{{ m.get('fail_pct', 0) }}%"></span>
+            <span class="qa-seg-blocked" style="width:{{ m.get('blocked_pct', 0) }}%"></span>
+            <span class="qa-seg-skip" style="width:{{ m.get('skip_pct', 0) }}%"></span>
+          </div>
+          <div class="qa-run-legend">
+            <span style="color:var(--adm-success)">Pass: <strong>{{ m.get('passed', 0) }}</strong></span>
+            <span style="color:var(--adm-danger)">Fail: <strong>{{ m.get('failed', 0) }}</strong></span>
+            <span style="color:var(--adm-warning)">Block: <strong>{{ m.get('blocked', 0) }}</strong></span>
+            <span>Осталось: <strong>{{ m.get('pending', 0) }}</strong></span>
+            <span>Багов: <strong>{{ m.get('bugs_count', 0) }}</strong></span>
+          </div>
+          <div class="qa-run-foot">
+            <span style="font-size:11px;color:var(--adm-text-3)">ID #{{ run.id }}</span>
+            {% if is_sandbox_mode %}
+              <button type="button" class="qa-btn qa-btn-primary qa-btn-sm" onclick="window.QAHud ? window.QAHud.startRun({{ run.id }}, {{ rcid or 'null' }}, true) : (location.href='{{ rurl }}?qa_run={{ run.id }}')">
+                <span>Продолжить в HUD</span><i class="ph ph-arrow-up-right"></i>
+              </button>
+            {% else %}
+              <a class="qa-btn qa-btn-primary qa-btn-sm" href="{{ sandbox_url }}{{ rurl }}?qa_run={{ run.id }}{% if rcid %}&qa_case={{ rcid }}{% endif %}">
+                <span>Продолжить в HUD</span><i class="ph ph-arrow-up-right"></i>
+              </a>
+            {% endif %}
+          </div>
+        </div>
+        {% else %}
+        <div style="grid-column:1/-1;color:var(--adm-text-3);text-align:center;padding:30px;border:1px dashed var(--adm-border);border-radius:12px">
+          Релизных прогонов пока нет. Нажмите <strong>«+ Новый прогон»</strong>, чтобы начать тестирование v{{ app_version }}.
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- TAB: TEST CASES -->
+    <div class="qa-panel" data-qa-panel="cases">
       <div class="qa-table-wrap">
         <table class="qa-table">
           <thead>
-            <tr><th style="width:60px">#</th><th>Сценарий</th><th>Модуль</th><th>Статус</th></tr>
+            <tr><th style="width:60px">#</th><th>Сценарий</th><th>Приоритет</th><th>Модуль</th><th>Роль</th><th>Статус</th><th style="text-align:right">HUD</th></tr>
           </thead>
           <tbody>
             {% for tc in tc_items %}
             {% set tid = tc.id if tc.id is defined else tc.get('id') %}
             {% set ttitle = tc.title if tc.title is defined else tc.get('title') %}
             {% set tarea = (tc.area if tc.area is defined else tc.get('area')) or 'Общее' %}
+            {% set tprio = (tc.priority if tc.priority is defined else tc.get('priority')) or 'P2' %}
+            {% set trole = (tc.required_role if tc.required_role is defined else tc.get('required_role')) or '—' %}
+            {% set turl = (tc.target_url if tc.target_url is defined else tc.get('target_url')) or '/' %}
             {% set tstatus = ((tc.status if tc.status is defined else tc.get('status')) or 'ACTIVE')|upper %}
             <tr>
               <td style="color:var(--adm-text-3)">#{{ tid }}</td>
               <td style="font-weight:600">{{ ttitle }}</td>
-              <td><span class="qa-pill is-indigo">{{ tarea }}</span></td>
+              <td><span class="qa-pill {% if tprio in ['P0','P1'] %}is-err{% else %}is-indigo{% endif %}">{{ tprio }}</span></td>
+              <td><span class="qa-pill">{{ tarea }}</span></td>
+              <td style="font-size:12px;color:var(--adm-text-2)">{{ trole }}</td>
               <td><span class="qa-pill {% if tstatus == 'PASSED' %}is-ok{% elif tstatus == 'FAILED' %}is-err{% else %}is-warn{% endif %}">{{ tstatus }}</span></td>
+              <td style="text-align:right">
+                {% if is_sandbox_mode %}
+                  <button type="button" class="qa-btn qa-btn-sm" onclick="window.QAHud ? window.QAHud.startCase({{ tid }}, true) : (location.href='{{ turl }}?qa_case={{ tid }}')">
+                    <span>Запустить</span><i class="ph ph-arrow-up-right"></i>
+                  </button>
+                {% else %}
+                  <a class="qa-btn qa-btn-sm" href="{{ sandbox_url }}{{ turl }}?qa_case={{ tid }}"><span>Запустить</span><i class="ph ph-arrow-up-right"></i></a>
+                {% endif %}
+              </td>
             </tr>
             {% else %}
-            <tr><td colspan="4" style="color:var(--adm-text-3);text-align:center;padding:24px">Тест-кейсы пока не созданы.</td></tr>
+            <tr><td colspan="7" style="color:var(--adm-text-3);text-align:center;padding:24px">Тест-кейсы пока не созданы.</td></tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
     </div>
 
-    <div class="qa-panel" data-qa-panel="bugs" style="margin-top:14px">
+    <!-- TAB: BUG REPORTS -->
+    <div class="qa-panel" data-qa-panel="bugs">
+      <div class="qa-toolbar">
+        <div class="qa-filter-row">
+          <select id="qa-bug-filter-status" class="qa-select" style="width:160px" onchange="filterBugsTable()">
+            <option value="">Все статусы</option>
+            <option value="NEW">Новый</option>
+            <option value="IN_PROGRESS">В работе</option>
+            <option value="RETEST">На ретест</option>
+            <option value="VERIFIED">Проверено</option>
+            <option value="REOPENED">Переоткрыт</option>
+          </select>
+          <select id="qa-bug-filter-sev" class="qa-select" style="width:160px" onchange="filterBugsTable()">
+            <option value="">Любая критичность</option>
+            <option value="CRITICAL">Критический</option>
+            <option value="HIGH">Высокий</option>
+            <option value="MEDIUM">Средний</option>
+            <option value="LOW">Низкий</option>
+          </select>
+        </div>
+        <div class="qa-filter-row">
+          <button type="button" class="qa-btn qa-btn-primary qa-btn-sm" id="qa-prompt-btn" onclick="openFixPromptModal()">
+            <i class="ph ph-clipboard-text"></i><span>Собрать промпт (<span id="qa-sel-count">0</span>)</span>
+          </button>
+        </div>
+      </div>
+
       <div class="qa-table-wrap">
-        <table class="qa-table">
+        <table class="qa-table" id="qa-bugs-table">
           <thead>
-            <tr><th style="width:60px">#</th><th>Баг-репорт</th><th>Критичность</th><th>Статус</th></tr>
+            <tr>
+              <th style="width:36px"><input type="checkbox" id="qa-bug-chk-all" onchange="toggleAllBugs(this.checked)" aria-label="Выбрать все баги"></th>
+              <th style="width:56px">#</th>
+              <th>Баг-репорт</th>
+              <th>Критичность</th>
+              <th>Чёрный ящик</th>
+              <th>Статус</th>
+              <th>Фикс</th>
+            </tr>
           </thead>
           <tbody>
             {% for br in bug_items %}
             {% set bid = br.id if br.id is defined else br.get('id') %}
             {% set btitle = br.title if br.title is defined else br.get('title') %}
-            {% set bsev = ((br.severity if br.severity is defined else br.get('severity')) or 'medium')|lower %}
+            {% set bsev = ((br.severity if br.severity is defined else br.get('severity')) or 'MEDIUM')|upper %}
             {% set bstatus = ((br.status if br.status is defined else br.get('status')) or 'NEW')|upper %}
-            <tr>
+            {% set blabel = br.status_label if br.status_label is defined else br.get('status_label', bstatus) %}
+            {% set bmod = br.module if br.module is defined else br.get('module', '') %}
+            {% set bfix = br.fix_version if br.fix_version is defined else br.get('fix_version', '') %}
+            {% set bcnt = br.blackbox_counts if br.blackbox_counts is defined else br.get('blackbox_counts', {}) %}
+            {% set bshot = br.has_screenshot if br.has_screenshot is defined else br.get('has_screenshot', False) %}
+            <tr class="is-clickable" data-bug-row data-bug-status="{{ bstatus }}" data-bug-sev="{{ bsev }}" onclick="openBugDrawer({{ bid }})">
+              <td onclick="event.stopPropagation()"><input type="checkbox" class="qa-bug-chk" value="{{ bid }}" onchange="updateSelCount()" aria-label="Выбрать баг #{{ bid }}"></td>
               <td style="color:var(--adm-text-3)">#{{ bid }}</td>
-              <td style="font-weight:600">{{ btitle }}</td>
-              <td><span class="qa-pill {% if bsev in ['critical','blocker','high'] %}is-err{% elif bsev in ['major','medium'] %}is-warn{% endif %}">{{ bsev }}</span></td>
-              <td><span class="qa-pill {% if bstatus in ['RESOLVED','CLOSED'] %}is-ok{% elif bstatus == 'NEW' %}is-err{% else %}is-indigo{% endif %}">{{ bstatus }}</span></td>
+              <td>
+                <div style="font-weight:600">{{ btitle }}</div>
+                <div style="font-size:11.5px;color:var(--adm-text-3)">{{ bmod or br.page_url or '—' }}</div>
+              </td>
+              <td><span class="qa-pill {% if bsev in ['CRITICAL','BLOCKER'] %}is-err{% elif bsev in ['HIGH','MAJOR','MEDIUM'] %}is-warn{% endif %}">{{ bsev }}</span></td>
+              <td style="font-size:11.5px;color:var(--adm-text-2)">
+                {% if bshot %}<span class="qa-pill is-indigo" style="margin-right:4px">Скрин</span>{% endif %}
+                <span>C:{{ bcnt.get('console', 0) }} · N:{{ bcnt.get('network_failed', 0) }} · B:{{ bcnt.get('breadcrumbs', 0) }}</span>
+              </td>
+              <td><span class="qa-pill {% if bstatus in ['VERIFIED','RESOLVED'] %}is-ok{% elif bstatus in ['NEW','REOPENED'] %}is-err{% elif bstatus == 'RETEST' %}is-warn{% else %}is-indigo{% endif %}">{{ blabel }}</span></td>
+              <td style="font-size:11.5px;color:var(--adm-text-3)">{{ bfix or '—' }}</td>
             </tr>
             {% else %}
-            <tr><td colspan="4" style="color:var(--adm-text-3);text-align:center;padding:24px">Открытых баг-репортов нет.</td></tr>
+            <tr><td colspan="7" style="color:var(--adm-text-3);text-align:center;padding:24px">Открытых баг-репортов нет.</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -340,41 +463,60 @@
     </div>
 
     {% if is_sandbox_mode %}
-    <div class="qa-panel" data-qa-panel="factory" style="margin-top:14px">
+    <div class="qa-panel" data-qa-panel="factory">
       <div class="qa-factory-grid">
         <div class="qa-factory-card">
           <div>
-            <h3 class="qa-factory-title">Урок на сейчас</h3>
-            <p class="qa-factory-desc">Активная комната урока между преподавателем и Алексеем с Python-кодом.</p>
+            <h3 style="margin:0;font-size:14.5px;font-weight:700">Урок на сейчас</h3>
+            <p style="margin:4px 0 0;font-size:12.5px;color:var(--adm-text-2)">Активная комната урока между преподавателем и Алексеем с Python-кодом.</p>
           </div>
           <button type="button" class="qa-btn qa-btn-primary" onclick="if(window.sbRunScenario){window.toggleSandboxDrawer(true);window.sbSwitchTab('scenarios');window.sbRunScenario('live_lesson', this);}">Создать урок</button>
         </div>
         <div class="qa-factory-card">
           <div>
-            <h3 class="qa-factory-title">Набор ДЗ (4 крайних случая + 1 на проверке)</h3>
-            <p class="qa-factory-desc">Обычное, без дедлайна, скрытое до старта, просроченное и сданное на проверку.</p>
+            <h3 style="margin:0;font-size:14.5px;font-weight:700">Набор ДЗ (4 крайних случая + 1 на проверке)</h3>
+            <p style="margin:4px 0 0;font-size:12.5px;color:var(--adm-text-2)">Обычное, без дедлайна, скрытое до старта, просроченное (-2 дня) и готовое к проверке.</p>
           </div>
           <button type="button" class="qa-btn qa-btn-primary" onclick="if(window.sbRunScenario){window.toggleSandboxDrawer(true);window.sbSwitchTab('scenarios');window.sbRunScenario('homework_pack', this);}">Создать набор ДЗ</button>
         </div>
       </div>
     </div>
 
-    <div class="qa-panel" data-qa-panel="tg-outbox" style="margin-top:14px">
-      <div class="qa-tg-feed">
+    <div class="qa-panel" data-qa-panel="tg-outbox">
+      <div class="qa-tg-feed" id="qa-center-tg-feed">
         {% for msg in tg_items %}
-        <div class="qa-tg-msg">
-          <div class="qa-tg-head">
-            <div style="display:flex;align-items:center;gap:8px">
+        <div class="qa-tg-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <div style="display:flex;align-items:center;gap:6px">
               <span class="qa-pill is-indigo">{{ msg.recipient_name or ('TG #' ~ msg.chat_id) }}</span>
-              <span class="qa-pill">{{ msg.recipient_role or 'user' }}</span>
+              <span class="qa-pill">{{ msg.event_kind or msg.method }} · {{ msg.parse_mode or 'plain' }}</span>
             </div>
-            <span style="font-size:11px;color:var(--adm-text-3)">{{ msg.created_at }}</span>
+            <div style="display:flex;align-items:center;gap:6px">
+              <button type="button" class="qa-btn qa-btn-sm" onclick="toggleCenterTg({{ loop.index0 }}, 'html')">HTML</button>
+              <button type="button" class="qa-btn qa-btn-sm" onclick="toggleCenterTg({{ loop.index0 }}, 'raw')">Raw payload</button>
+              <span style="font-size:11px;color:var(--adm-text-3)">{{ (msg.created_at or '')[:19] }}</span>
+            </div>
           </div>
-          <div class="qa-tg-body">{{ msg.text|safe }}</div>
+          <div id="qa-ctg-html-{{ loop.index0 }}">
+            <div class="qa-tg-bubble" data-tg-text="{{ msg.text|e }}" data-tg-pm="{{ (msg.parse_mode or '')|e }}">{{ msg.text }}</div>
+            {% if msg.reply_markup and msg.reply_markup.inline_keyboard %}
+            <div class="qa-tg-kb">
+              {% for row in msg.reply_markup.inline_keyboard %}
+              <div class="qa-tg-kb-row">
+                {% for bt in row %}
+                  {% if bt.url %}<a class="qa-tg-kb-btn" href="{{ bt.url }}" target="_blank" rel="noopener">{{ bt.text }}<i class="ph ph-arrow-up-right"></i></a>
+                  {% else %}<span class="qa-tg-kb-btn">{{ bt.text }}{% if bt.callback_data %} <code>{{ bt.callback_data }}</code>{% endif %}</span>{% endif %}
+                {% endfor %}
+              </div>
+              {% endfor %}
+            </div>
+            {% endif %}
+          </div>
+          <pre class="qa-tg-raw" id="qa-ctg-raw-{{ loop.index0 }}" style="display:none">{{ (msg.raw_payload or msg)|tojson(indent=2) }}</pre>
         </div>
         {% else %}
         <div style="color:var(--adm-text-3);font-size:13px;padding:24px;text-align:center;border:1px dashed var(--adm-border);border-radius:12px">
-          Перехваченных сообщений пока нет. Откройте плавающую панель <strong>SANDBOX</strong> справа внизу.
+          Перехваченных сообщений пока нет. Откройте <strong>Sandbox</strong> в нижней панели.
         </div>
         {% endfor %}
       </div>
@@ -383,18 +525,117 @@
   </section>
 </div>
 
-<!-- Create Test Case Modal -->
+<!-- BUG DETAIL DRAWER -->
+<div class="qa-drawer-bg" id="qa-bug-drawer-bg" onclick="closeBugDrawer()"></div>
+<aside class="qa-drawer" id="qa-bug-drawer" aria-label="Карточка баг-репорта">
+  <div class="qa-drawer-head">
+    <div style="min-width:0">
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px" id="qa-bd-badges"></div>
+      <h3 style="margin:0;font-size:16px;font-weight:700" id="qa-bd-title">Баг-репорт</h3>
+    </div>
+    <button type="button" class="qa-btn qa-btn-sm" onclick="closeBugDrawer()" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+  </div>
+  <div class="qa-drawer-body">
+    <div id="qa-bd-lifecycle" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"></div>
+    <div id="qa-bd-retest-box" style="display:none;gap:6px;align-items:center;flex-wrap:wrap;padding:10px;border-radius:10px;background:var(--adm-warning-soft);border:1px solid var(--adm-warning-border)">
+      <input type="text" id="qa-bd-fix-ver" class="qa-input" style="width:130px" placeholder="v3.33.1">
+      <input type="text" id="qa-bd-fix-sha" class="qa-input" style="width:130px" placeholder="git commit">
+      <button type="button" class="qa-btn qa-btn-primary qa-btn-sm" onclick="submitBugStatus('RETEST')">Отправить на ретест</button>
+    </div>
+
+    <div class="qa-tabs" style="padding-bottom:8px">
+      <button type="button" class="qa-tab is-active" data-bd-tab="details" onclick="switchBdTab('details')">Детали</button>
+      <button type="button" class="qa-tab" data-bd-tab="console" onclick="switchBdTab('console')"><span>Консоль (<span id="qa-bd-cnt-con">0</span>)</span></button>
+      <button type="button" class="qa-tab" data-bd-tab="network" onclick="switchBdTab('network')"><span>Сеть (<span id="qa-bd-cnt-net">0</span>)</span></button>
+      <button type="button" class="qa-tab" data-bd-tab="clicks" onclick="switchBdTab('clicks')"><span>Клики (<span id="qa-bd-cnt-clk">0</span>)</span></button>
+      <button type="button" class="qa-tab" data-bd-tab="comments" onclick="switchBdTab('comments')">Комментарии</button>
+    </div>
+
+    <div id="qa-bd-panel-details" data-bd-panel="details" style="display:flex;flex-direction:column;gap:12px">
+      <div class="qa-shot-box" id="qa-bd-shot-box" style="display:none"><img id="qa-bd-shot-img" alt="Скриншот бага"></div>
+      <div id="qa-bd-meta" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12.5px"></div>
+      <div id="qa-bd-desc-box" style="font-size:13px;line-height:1.5;white-space:pre-wrap"></div>
+    </div>
+    <div id="qa-bd-panel-console" data-bd-panel="console" style="display:none;flex-direction:column;gap:6px"></div>
+    <div id="qa-bd-panel-network" data-bd-panel="network" style="display:none;flex-direction:column;gap:6px"></div>
+    <div id="qa-bd-panel-clicks" data-bd-panel="clicks" style="display:none;flex-direction:column;gap:6px"></div>
+    <div id="qa-bd-panel-comments" data-bd-panel="comments" style="display:none;flex-direction:column;gap:8px">
+      <div id="qa-bd-comments-list" style="display:flex;flex-direction:column;gap:6px"></div>
+      <div style="display:flex;gap:8px">
+        <input type="text" id="qa-bd-comment-in" class="qa-input" placeholder="Добавить комментарий...">
+        <button type="button" class="qa-btn qa-btn-primary qa-btn-sm" onclick="submitBugComment()">Отправить</button>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<!-- NEW TEST RUN MODAL -->
+<div class="qa-modal-backdrop" id="qa-new-run-modal">
+  <div class="qa-modal">
+    <h3 style="margin:0 0 14px;font-size:17px">Новый релизный прогон</h3>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div><label class="qa-label">Название</label><input type="text" id="run-title" class="qa-input" value="Релиз v{{ app_version }} — Smoke & Regression"></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div><label class="qa-label">Версия</label><input type="text" id="run-version" class="qa-input" value="{{ app_version }}"></div>
+        <div><label class="qa-label">Git SHA</label><input type="text" id="run-sha" class="qa-input" value="{{ cur_sha }}"></div>
+      </div>
+      <div>
+        <label class="qa-label">Набор тест-кейсов</label>
+        <select id="run-scope" class="qa-select" onchange="document.getElementById('run-mods-wrap').style.display = this.value === 'modules' ? 'block' : 'none'">
+          <option value="all">Все активные кейсы</option>
+          <option value="smoke_p0">Весь Smoke (P0)</option>
+          <option value="modules">Выбранные модули</option>
+        </select>
+      </div>
+      <div id="run-mods-wrap" style="display:none">
+        <label class="qa-label">Модули</label>
+        <div style="display:flex;flex-wrap:wrap;gap:6px">
+          {% for mod in mod_list %}
+          <label style="display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:8px;border:1px solid var(--adm-border);font-size:12px">
+            <input type="checkbox" class="run-mod-chk" value="{{ mod }}"> {{ mod }}
+          </label>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">
+      <button type="button" class="qa-btn" onclick="document.getElementById('qa-new-run-modal').classList.remove('is-open')">Отмена</button>
+      <button type="button" class="qa-btn qa-btn-primary" onclick="submitNewRun()">Создать прогон</button>
+    </div>
+  </div>
+</div>
+
+<!-- CREATE TEST CASE MODAL -->
 <div class="qa-modal-backdrop" id="qa-create-tc-modal">
   <div class="qa-modal">
-    <h3 style="margin:0 0 14px;color:var(--adm-text);font-size:17px">Новый тест-кейс</h3>
+    <h3 style="margin:0 0 14px;font-size:17px">Новый тест-кейс</h3>
     <div style="display:flex;flex-direction:column;gap:10px">
       <input type="text" id="tc-title" class="qa-input" placeholder="Название тест-кейса">
-      <input type="text" id="tc-area" class="qa-input" placeholder="Модуль">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <input type="text" id="tc-area" class="qa-input" placeholder="Модуль">
+        <select id="tc-priority" class="qa-select"><option value="P0">P0</option><option value="P1">P1</option><option value="P2" selected>P2</option><option value="P3">P3</option></select>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <input type="text" id="tc-url" class="qa-input" placeholder="URL (напр. /assignments)">
+        <select id="tc-role" class="qa-select"><option value="">Любая роль</option><option value="student">student</option><option value="tutor">tutor</option><option value="parent">parent</option><option value="admin">admin</option></select>
+      </div>
       <textarea id="tc-desc" class="qa-textarea" rows="3" placeholder="Краткое описание и ожидаемый результат"></textarea>
     </div>
-    <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px">
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">
       <button type="button" class="qa-btn" onclick="document.getElementById('qa-create-tc-modal').classList.remove('is-open')">Отмена</button>
       <button type="button" class="qa-btn qa-btn-primary" onclick="submitCreateTc()">Создать</button>
+    </div>
+  </div>
+</div>
+
+<!-- FIX PROMPT PREVIEW MODAL -->
+<div class="qa-modal-backdrop" id="qa-prompt-modal">
+  <div class="qa-modal" style="max-width:720px">
+    <h3 style="margin:0 0 10px;font-size:17px">Промпт для фикса (Markdown)</h3>
+    <textarea id="qa-prompt-text" class="qa-textarea" rows="16" style="font-family:var(--adm-mono);font-size:11.5px"></textarea>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px">
+      <button type="button" class="qa-btn" onclick="document.getElementById('qa-prompt-modal').classList.remove('is-open')">Закрыть</button>
+      <button type="button" class="qa-btn qa-btn-primary" onclick="copyFixPrompt()"><i class="ph ph-copy"></i><span>Скопировать в буфер</span></button>
     </div>
   </div>
 </div>
@@ -402,6 +643,42 @@
 <div class="qa-toast-wrap" id="qa-toast-wrap"></div>
 
 <script>
+  let activeBugId = null;
+
+  function escHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function sanitizeTg(raw, pm) {
+    if (!pm || String(pm).toUpperCase() !== 'HTML') return escHtml(raw).replace(/\n/g, '<br>');
+    const allowed = new Set(['B','STRONG','I','EM','U','S','DEL','CODE','PRE','A','BLOCKQUOTE']);
+    const t = document.createElement('template');
+    t.innerHTML = String(raw || '');
+    function walk(n) {
+      if (n.nodeType === Node.TEXT_NODE) return escHtml(n.nodeValue);
+      if (n.nodeType !== Node.ELEMENT_NODE) return '';
+      const tag = n.tagName.toUpperCase();
+      const inner = Array.from(n.childNodes).map(walk).join('');
+      if (!allowed.has(tag)) return inner;
+      if (tag === 'A') {
+        const href = String(n.getAttribute('href') || '');
+        const safe = (href.startsWith('http://') || href.startsWith('https://') || href.startsWith('/')) ? escHtml(href) : '#';
+        return `<a href="${safe}" target="_blank" rel="noopener">${inner}</a>`;
+      }
+      return `<${tag.toLowerCase()}>${inner}</${tag.toLowerCase()}>`;
+    }
+    return Array.from(t.content.childNodes).map(walk).join('').replace(/\n/g, '<br>');
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('#qa-center-tg-feed [data-tg-text]').forEach(el => {
+      el.innerHTML = sanitizeTg(el.dataset.tgText, el.dataset.tgPm);
+    });
+  });
+  function toggleCenterTg(idx, mode) {
+    const h = document.getElementById('qa-ctg-html-' + idx);
+    const r = document.getElementById('qa-ctg-raw-' + idx);
+    if (h) h.style.display = mode === 'html' ? 'block' : 'none';
+    if (r) r.style.display = mode === 'raw' ? 'block' : 'none';
+  }
   function qaToast(msg) {
     const wrap = document.getElementById('qa-toast-wrap');
     if (!wrap) return;
@@ -415,24 +692,192 @@
     document.querySelectorAll('[data-qa-tab]').forEach(b => b.classList.toggle('is-active', b.dataset.qaTab === name));
     document.querySelectorAll('[data-qa-panel]').forEach(p => p.classList.toggle('is-active', p.dataset.qaPanel === name));
   }
+  function openNewRunModal() { document.getElementById('qa-new-run-modal')?.classList.add('is-open'); }
   function openCreateTcModal() { document.getElementById('qa-create-tc-modal')?.classList.add('is-open'); }
+
+  async function submitNewRun() {
+    const mods = Array.from(document.querySelectorAll('.run-mod-chk:checked')).map(c => c.value);
+    const res = await fetch('/api/qa/runs', {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: document.getElementById('run-title').value.trim(),
+        app_version: document.getElementById('run-version').value.trim(),
+        git_sha: document.getElementById('run-sha').value.trim(),
+        scope: document.getElementById('run-scope').value,
+        modules: mods,
+      }),
+    });
+    const d = await res.json();
+    if (d.success) {
+      qaToast('Прогон создан');
+      setTimeout(() => location.reload(), 450);
+    } else {
+      qaToast(d.error || 'Ошибка создания прогона');
+    }
+  }
+
   async function submitCreateTc() {
     const title = (document.getElementById('tc-title').value || '').trim();
-    const area = (document.getElementById('tc-area').value || 'general').trim();
-    const description = (document.getElementById('tc-desc').value || '').trim();
     if (!title) { qaToast('Введите название тест-кейса'); return; }
     const res = await fetch('/admin/qa/test-cases/create', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title, area, description })
+      body: JSON.stringify({
+        title,
+        area: document.getElementById('tc-area').value.trim() || 'general',
+        priority: document.getElementById('tc-priority').value,
+        target_url: document.getElementById('tc-url').value.trim(),
+        required_role: document.getElementById('tc-role').value,
+        description: document.getElementById('tc-desc').value.trim(),
+      })
     });
     const data = await res.json();
-    if (data.success) {
-      document.getElementById('qa-create-tc-modal')?.classList.remove('is-open');
-      qaToast(data.message || 'Тест-кейс создан');
-      setTimeout(() => location.reload(), 600);
+    if (data.success) { qaToast(data.message || 'Тест-кейс создан'); setTimeout(() => location.reload(), 500); }
+    else qaToast(data.message || 'Ошибка создания');
+  }
+
+  function filterBugsTable() {
+    const st = document.getElementById('qa-bug-filter-status').value;
+    const sv = document.getElementById('qa-bug-filter-sev').value;
+    document.querySelectorAll('[data-bug-row]').forEach(tr => {
+      const okSt = !st || tr.dataset.bugStatus === st;
+      const okSv = !sv || tr.dataset.bugSev === sv;
+      tr.style.display = (okSt && okSv) ? '' : 'none';
+    });
+  }
+  function toggleAllBugs(checked) {
+    document.querySelectorAll('.qa-bug-chk').forEach(c => {
+      if (c.closest('tr').style.display !== 'none') c.checked = checked;
+    });
+    updateSelCount();
+  }
+  function updateSelCount() {
+    const n = document.querySelectorAll('.qa-bug-chk:checked').length;
+    const el = document.getElementById('qa-sel-count');
+    if (el) el.textContent = String(n);
+  }
+
+  async function openFixPromptModal() {
+    const ids = Array.from(document.querySelectorAll('.qa-bug-chk:checked')).map(c => parseInt(c.value, 10));
+    const r = await fetch('/api/qa/bugs/prompt', {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids }),
+    });
+    const d = await r.json();
+    if (!d.success) { qaToast(d.error || 'Ошибка генерации промпта'); return; }
+    document.getElementById('qa-prompt-text').value = d.markdown || '';
+    document.getElementById('qa-prompt-modal').classList.add('is-open');
+    try { await navigator.clipboard.writeText(d.markdown || ''); qaToast(`Промпт скопирован (${d.count} багов)`); } catch (_) {}
+  }
+  async function copyFixPrompt() {
+    const txt = document.getElementById('qa-prompt-text').value || '';
+    try { await navigator.clipboard.writeText(txt); qaToast('Промпт скопирован в буфер обмена'); } catch (_) { qaToast('Выделите текст и нажмите Ctrl+C'); }
+  }
+
+  function switchBdTab(name) {
+    document.querySelectorAll('[data-bd-tab]').forEach(b => b.classList.toggle('is-active', b.dataset.bdTab === name));
+    document.querySelectorAll('[data-bd-panel]').forEach(p => { p.style.display = p.dataset.bdPanel === name ? 'flex' : 'none'; });
+  }
+  function closeBugDrawer() {
+    document.getElementById('qa-bug-drawer-bg')?.classList.remove('is-open');
+    document.getElementById('qa-bug-drawer')?.classList.remove('is-open');
+    activeBugId = null;
+  }
+  async function openBugDrawer(id) {
+    activeBugId = id;
+    document.getElementById('qa-bug-drawer-bg').classList.add('is-open');
+    document.getElementById('qa-bug-drawer').classList.add('is-open');
+    document.getElementById('qa-bd-title').textContent = `Загрузка бага #${id}...`;
+    const r = await fetch(`/api/qa/bugs/${id}`, { credentials: 'same-origin' });
+    const d = await r.json();
+    if (!d.success || !d.bug) { qaToast(d.error || 'Не удалось загрузить баг'); return; }
+    renderBugDrawer(d.bug);
+  }
+  function renderBugDrawer(b) {
+    const bb = b.blackbox || {};
+    const con = bb.console_errors || [];
+    const net = bb.network_errors || [];
+    const clk = bb.breadcrumbs || [];
+    document.getElementById('qa-bd-title').textContent = `#${b.id} · ${b.title}`;
+    document.getElementById('qa-bd-badges').innerHTML =
+      `<span class="qa-pill is-err">${escHtml(b.severity)}</span>` +
+      `<span class="qa-pill is-indigo">${escHtml(b.status_label || b.status)}</span>` +
+      (b.module ? `<span class="qa-pill">${escHtml(b.module)}</span>` : '') +
+      (b.fix_version ? `<span class="qa-pill is-ok">Fix: ${escHtml(b.fix_version)}</span>` : '');
+
+    document.getElementById('qa-bd-lifecycle').innerHTML = `
+      <button type="button" class="qa-btn qa-btn-sm" onclick="submitBugStatus('IN_PROGRESS')">В работу</button>
+      <button type="button" class="qa-btn qa-btn-amber qa-btn-sm" onclick="document.getElementById('qa-bd-retest-box').style.display='flex'">На ретест</button>
+      <button type="button" class="qa-btn qa-btn-ok qa-btn-sm" onclick="submitBugStatus('VERIFIED')">Проверено</button>
+      <button type="button" class="qa-btn qa-btn-danger qa-btn-sm" onclick="submitBugStatus('REOPENED')">Переоткрыт</button>`;
+    document.getElementById('qa-bd-retest-box').style.display = 'none';
+
+    const shotBox = document.getElementById('qa-bd-shot-box');
+    if (b.screenshot_data) {
+      document.getElementById('qa-bd-shot-img').src = b.screenshot_data;
+      shotBox.style.display = 'block';
     } else {
-      qaToast(data.message || 'Ошибка создания');
+      shotBox.style.display = 'none';
     }
+    document.getElementById('qa-bd-meta').innerHTML = [
+      ['URL', b.page_url || '—'],
+      ['Версия / SHA', `v${b.app_version || '—'} ${b.git_sha ? '(' + b.git_sha + ')' : ''}`],
+      ['Роль', b.actor_role || '—'],
+      ['Viewport', b.viewport || '—'],
+      ['Шаг сбоя', b.step_failed || '—'],
+      ['Кейс / Прогон', `${b.test_case_id ? '#' + b.test_case_id : '—'} / ${b.test_run_id ? '#' + b.test_run_id : '—'}`],
+    ].map(([k, v]) => `<div style="padding:7px 9px;border-radius:8px;background:var(--adm-surface-2);border:1px solid var(--adm-border)"><div style="font-size:10px;color:var(--adm-text-3);text-transform:uppercase;font-weight:700">${escHtml(k)}</div><div style="word-break:break-word">${escHtml(v)}</div></div>`).join('');
+    document.getElementById('qa-bd-desc-box').textContent = [b.description, b.expected_vs_actual ? 'Ожидание / Факт:\n' + b.expected_vs_actual : ''].filter(Boolean).join('\n\n') || 'Описание не указано.';
+
+    document.getElementById('qa-bd-cnt-con').textContent = String(con.length);
+    document.getElementById('qa-bd-cnt-net').textContent = String(net.length);
+    document.getElementById('qa-bd-cnt-clk').textContent = String(clk.length);
+
+    document.getElementById('qa-bd-panel-console').innerHTML = con.length
+      ? con.map(c => `<div class="qa-bb-item is-err">[${escHtml(c.level || 'error')}] ${escHtml(c.message || '')}</div>`).join('')
+      : '<div style="font-size:12.5px;color:var(--adm-text-3)">Ошибок консоли не зафиксировано.</div>';
+    document.getElementById('qa-bd-panel-network').innerHTML = net.length
+      ? net.map(n => `<div class="qa-bb-item ${Number(n.status) >= 400 ? 'is-err' : ''}">${escHtml(n.method)} ${escHtml(n.url)} → HTTP ${escHtml(n.status)} (${escHtml(n.duration_ms || 0)} ms)${n.body_snippet ? '\n' + escHtml(n.body_snippet) : ''}</div>`).join('')
+      : '<div style="font-size:12.5px;color:var(--adm-text-3)">Сетевых запросов нет.</div>';
+    document.getElementById('qa-bd-panel-clicks').innerHTML = clk.length
+      ? clk.map((c, i) => `<div class="qa-bb-item">${i + 1}. <strong>${escHtml(c.type || 'event')}</strong> — ${escHtml(c.label || c.target || '')}</div>`).join('')
+      : '<div style="font-size:12.5px;color:var(--adm-text-3)">Хлебных крошек нет.</div>';
+    renderBugComments(b.comments || []);
+    switchBdTab('details');
+  }
+  function renderBugComments(comments) {
+    const el = document.getElementById('qa-bd-comments-list');
+    el.innerHTML = comments.length
+      ? comments.map(c => `<div class="qa-bb-item" style="font-family:inherit"><strong>${escHtml(c.author_name || 'QA')}</strong> <span style="font-size:11px;color:var(--adm-text-3)">${escHtml((c.created_at || '').slice(0, 19).replace('T', ' '))}</span><div style="margin-top:4px">${escHtml(c.text)}</div></div>`).join('')
+      : '<div style="font-size:12.5px;color:var(--adm-text-3)">Комментариев пока нет.</div>';
+  }
+  async function submitBugStatus(status) {
+    if (!activeBugId) return;
+    const r = await fetch(`/api/qa/bugs/${activeBugId}/status`, {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        status,
+        fix_version: document.getElementById('qa-bd-fix-ver')?.value || undefined,
+        fix_commit: document.getElementById('qa-bd-fix-sha')?.value || undefined,
+      }),
+    });
+    const d = await r.json();
+    if (d.success && d.bug) {
+      qaToast('Статус обновлён: ' + (d.bug.status_label || status));
+      renderBugDrawer({ ...d.bug, screenshot_data: document.getElementById('qa-bd-shot-img')?.src || '' });
+    } else qaToast(d.error || 'Ошибка смены статуса');
+  }
+  async function submitBugComment() {
+    if (!activeBugId) return;
+    const inp = document.getElementById('qa-bd-comment-in');
+    const text = (inp.value || '').trim();
+    if (!text) return;
+    const r = await fetch(`/api/qa/bugs/${activeBugId}/comment`, {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+    const d = await r.json();
+    if (d.success && d.bug) { inp.value = ''; renderBugComments(d.bug.comments || []); }
+    else qaToast(d.error || 'Ошибка комментария');
   }
 </script>
 {% endblock %}

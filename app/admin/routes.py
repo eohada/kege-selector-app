@@ -3976,6 +3976,9 @@ def admin_create_test_case():
             title=title,
             description=description,
             area=area,
+            priority=str(data.get('priority') or 'P2').upper()[:8],
+            target_url=(str(data.get('target_url') or '').strip()[:500] or None),
+            required_role=(str(data.get('required_role') or '').strip()[:32] or None),
             assigned_to_id=assigned_to_id,
             created_by_id=current_user.id,
             status='ACTIVE'

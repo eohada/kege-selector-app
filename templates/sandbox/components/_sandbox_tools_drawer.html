@@ -195,12 +195,7 @@
   }
 </style>
 
-<button type="button" class="sb-fab" id="sb-tools-fab" onclick="window.toggleSandboxDrawer(true)" aria-label="Открыть панель Sandbox Tools">
-  <span class="sb-fab-dot" aria-hidden="true"></span>
-  <span>SANDBOX</span>
-  <span class="sb-fab-force" id="sb-fab-force-badge">FORCE</span>
-  <span class="sb-fab-tg" id="sb-fab-tg-count"><i class="ph ph-paper-plane-tilt"></i> 0</span>
-</button>
+{# v3.33.0: Sandbox FAB merged into unified QA Dock (_qa_dock.html); drawer lives here. #}
 
 <div class="sb-backdrop" id="sb-drawer-backdrop" onclick="window.toggleSandboxDrawer(false)"></div>
 <aside class="sb-drawer" id="sb-tools-drawer" aria-label="Инструменты песочницы">
@@ -208,7 +203,7 @@
     <h3 class="sb-drawer-title">
       <i class="ph ph-flask" style="color:#f59e0b"></i>
       <span>Sandbox Tools</span>
-      <span class="sb-badge">v{{ app_version or '3.32.3' }}</span>
+      <span class="sb-badge">v{{ app_version or '3.33.0' }}</span>
     </h3>
     <div style="display:flex;align-items:center;gap:6px">
       <button type="button" class="sb-force-pill" id="sb-force-toggle-btn" onclick="window.sbClickForceToggle()" title="Включить или выключить обход ограничений песочницы">
@@ -363,12 +358,43 @@
     const el = document.getElementById('sb-status-bar');
     if (el) el.textContent = txt;
   }
+  function sanitizeTgHtml(raw, parseMode) {
+    if (!parseMode || String(parseMode).toUpperCase() !== 'HTML') {
+      return esc(raw).replace(/\n/g, '<br>');
+    }
+    // Strictly allow only Telegram Bot API HTML tags: b, strong, i, em, u, s, del, code, pre, a[href], blockquote, span.tg-spoiler
+    const allowed = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'INS', 'S', 'STRIKE', 'DEL', 'CODE', 'PRE', 'A', 'BLOCKQUOTE']);
+    const tpl = document.createElement('template');
+    tpl.innerHTML = String(raw || '');
+    function walk(node) {
+      if (node.nodeType === Node.TEXT_NODE) return esc(node.nodeValue);
+      if (node.nodeType !== Node.ELEMENT_NODE) return '';
+      const tag = node.tagName.toUpperCase();
+      const inner = Array.from(node.childNodes).map(walk).join('');
+      if (!allowed.has(tag)) return inner;
+      if (tag === 'A') {
+        const href = String(node.getAttribute('href') || '').trim();
+        const safeHref = (href.startsWith('https://') || href.startsWith('http://') || href.startsWith('/')) ? esc(href) : '#';
+        return `<a href="${safeHref}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
+      }
+      const low = tag.toLowerCase();
+      return `<${low}>${inner}</${low}>`;
+    }
+    return Array.from(tpl.content.childNodes).map(walk).join('').replace(/\n/g, '<br>');
+  }
   function updateBadge(n) {
     const fab = document.getElementById('sb-fab-tg-count');
     const tab = document.getElementById('sb-tab-tg-n');
-    if (fab) fab.innerHTML = '<i class="ph ph-paper-plane-tilt"></i> ' + n;
+    if (fab) fab.textContent = String(n);
     if (tab) tab.textContent = String(n);
   }
+  window.sbToggleTgView = function (idx, mode) {
+    const h = document.getElementById('sb-tg-html-' + idx);
+    const r = document.getElementById('sb-tg-raw-' + idx);
+    if (h) h.style.display = mode === 'html' ? 'block' : 'none';
+    if (r) r.style.display = mode === 'raw' ? 'block' : 'none';
+    document.querySelectorAll(`[data-tg-mode-idx="${idx}"]`).forEach(b => b.classList.toggle('is-active', b.dataset.tgMode === mode));
+  };
   function updateForceUi(on) {
     sbState.force_mode = !!on;
     document.getElementById('sb-fab-force-badge')?.classList.toggle('is-on', !!on);
@@ -491,17 +517,38 @@
       const tgEl = document.getElementById('sb-tg-list');
       if (tgEl) {
         const items = data.tg_items || [];
-        tgEl.innerHTML = items.length ? items.map(m => {
-          const btns = (m.reply_markup && m.reply_markup.inline_keyboard)
-            ? m.reply_markup.inline_keyboard.flat().map(bt => `<a class="sb-badge" style="margin-right:4px;text-decoration:none" href="${esc(bt.url || '#')}">${esc(bt.text)}</a>`).join('')
+        tgEl.innerHTML = items.length ? items.map((m, idx) => {
+          const kbRows = (m.reply_markup && Array.isArray(m.reply_markup.inline_keyboard))
+            ? m.reply_markup.inline_keyboard.map(row =>
+                `<div class="qa-tg-kb-row">${(row || []).map(bt => {
+                  const hasUrl = bt.url && (bt.url.startsWith('/') || bt.url.startsWith('http'));
+                  if (hasUrl) {
+                    return `<a class="qa-tg-kb-btn" href="${esc(bt.url)}" target="_blank" rel="noopener">${esc(bt.text || 'Открыть')}<i class="ph ph-arrow-up-right"></i></a>`;
+                  }
+                  const cb = bt.callback_data ? ` · ${bt.callback_data}` : '';
+                  return `<span class="qa-tg-kb-btn" title="${esc(cb)}">${esc(bt.text || 'Кнопка')}${bt.callback_data ? `<code style="font-size:9.5px;opacity:.75">${esc(bt.callback_data)}</code>` : ''}</span>`;
+                }).join('')}</div>`
+              ).join('')
             : '';
+          const rawObj = m.raw_payload || { chat_id: m.chat_id, text: m.text, parse_mode: m.parse_mode || undefined, reply_markup: m.reply_markup || undefined };
+          const pmBadge = m.parse_mode ? esc(m.parse_mode) : 'plain';
           return `<div class="sb-card">
-            <div style="display:flex;justify-content:space-between;font-size:11px;color:#64748b;gap:6px">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#64748b;gap:6px;flex-wrap:wrap">
               <strong>${esc(m.recipient_name || ('TG #' + m.chat_id))} · ${esc(m.recipient_role || 'user')}</strong>
-              <span>${esc((m.created_at || '').slice(11, 19))}</span>
+              <span style="display:inline-flex;align-items:center;gap:5px">
+                <span class="sb-rel-pill">${esc(m.event_kind || m.method || 'sendMessage')} · ${pmBadge}</span>
+                <span>${esc((m.created_at || '').slice(11, 19))}</span>
+              </span>
             </div>
-            <div class="sb-tg-msg-text">${m.text || ''}</div>
-            ${btns ? `<div>${btns}</div>` : ''}
+            <div style="display:flex;gap:4px">
+              <button type="button" class="sb-mini-btn is-active" data-tg-mode-idx="${idx}" data-tg-mode="html" onclick="window.sbToggleTgView(${idx}, 'html')">HTML</button>
+              <button type="button" class="sb-mini-btn" data-tg-mode-idx="${idx}" data-tg-mode="raw" onclick="window.sbToggleTgView(${idx}, 'raw')">Raw payload</button>
+            </div>
+            <div id="sb-tg-html-${idx}">
+              <div class="qa-tg-bubble">${sanitizeTgHtml(m.text || '', m.parse_mode)}</div>
+              ${kbRows ? `<div class="qa-tg-kb">${kbRows}</div>` : ''}
+            </div>
+            <pre class="qa-tg-raw" id="sb-tg-raw-${idx}" style="display:none">${esc(JSON.stringify(rawObj, null, 2))}</pre>
           </div>`;
         }).join('') : '<div class="sb-note" style="padding:16px;text-align:center">Пока пусто. Выполните действие или нажмите «Тест-пинг».</div>';
       }

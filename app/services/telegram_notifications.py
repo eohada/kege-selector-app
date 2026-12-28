@@ -15,6 +15,13 @@ def _get_qa_bot_token():
 
 def send_telegram_message(chat_id: int, text: str, reply_markup: dict = None, bot_type: str = 'main') -> bool:
     from app.qa.sandbox_mode import is_sandbox_mode, record_sandbox_tg_message
+    payload = {
+        'chat_id': chat_id,
+        'text': text,
+        'parse_mode': 'HTML'
+    }
+    if reply_markup:
+        payload['reply_markup'] = reply_markup
     if is_sandbox_mode():
         record_sandbox_tg_message(
             chat_id=chat_id,
@@ -23,6 +30,8 @@ def send_telegram_message(chat_id: int, text: str, reply_markup: dict = None, bo
             bot_type=bot_type,
             method='sendMessage',
             parse_mode='HTML',
+            raw_payload=payload,
+            event_kind=f'service:{bot_type}',
         )
         return True
     token = _get_qa_bot_token() if bot_type == 'qa' else _get_main_bot_token()
@@ -34,13 +43,6 @@ def send_telegram_message(chat_id: int, text: str, reply_markup: dict = None, bo
         return False
     from app.telegram.config import telegram_bot_api_url
     url = telegram_bot_api_url(token, 'sendMessage')
-    payload = {
-        'chat_id': chat_id,
-        'text': text,
-        'parse_mode': 'HTML'
-    }
-    if reply_markup:
-        payload['reply_markup'] = reply_markup
     try:
         resp = requests.post(url, json=payload, headers={'User-Agent': 'BooStudyBot/1.0'}, timeout=10)
         return resp.status_code == 200

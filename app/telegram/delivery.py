@@ -79,14 +79,40 @@ def enqueue_delivery(
     )
     try:
         from app.qa.sandbox_mode import is_sandbox_mode, record_sandbox_tg_message
-        if is_sandbox_mode():
+        if is_sandbox_mode() and not (payload or {}).get('skip_sandbox_intercept'):
+            # Build the EXACT same Bot API payload that _deliver_one passes to send_telegram_message/photo.
+            target_chat = getattr(profile, 'telegram_chat_id', None) or int(user_id)
+            if photo_url:
+                exact_method = 'sendPhoto'
+                exact_payload = {
+                    'chat_id': int(target_chat),
+                    'photo': photo_url,
+                    'caption': caption if caption is not None else str(text or ''),
+                    'parse_mode': 'HTML',
+                }
+                if reply_markup:
+                    exact_payload['reply_markup'] = reply_markup
+            else:
+                exact_method = 'sendMessage'
+                exact_payload = {
+                    'chat_id': int(target_chat),
+                    'text': str(text or ''),
+                    'parse_mode': 'HTML',
+                    'disable_web_page_preview': True,
+                }
+                if disable_notification:
+                    exact_payload['disable_notification'] = True
+                if reply_markup:
+                    exact_payload['reply_markup'] = reply_markup
             record_sandbox_tg_message(
-                chat_id=getattr(profile, 'telegram_chat_id', None) or int(user_id),
-                text=str(text or ''),
+                chat_id=target_chat,
+                text=str(exact_payload.get('text') if 'text' in exact_payload else exact_payload.get('caption') or ''),
                 reply_markup=reply_markup,
                 bot_type='main',
-                method=f'queue:{kind}',
+                method=exact_method,
                 parse_mode='HTML',
+                raw_payload=exact_payload,
+                event_kind=kind,
             )
             row.status = 'sent'
             if hasattr(row, 'sent_at'):
@@ -115,7 +141,14 @@ def enqueue_direct_delivery(user_id, chat_id, text, *, kind='demo_lead', dedupe_
     outage therefore cannot roll back or hide the lead.
     """
     dedupe_key = dedupe_key or make_dedupe_key(user_id, text, kind)
-    row = enqueue_delivery(user_id, text, kind=kind, priority='high', dedupe_key=dedupe_key)
+    row = enqueue_delivery(
+        user_id,
+        text,
+        kind=kind,
+        priority='high',
+        dedupe_key=dedupe_key,
+        reply_markup=reply_markup,
+    )
     row.telegram_chat_id = int(chat_id)
     row.payload = {
         'text': text,

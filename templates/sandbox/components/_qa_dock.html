@@ -1,0 +1,48 @@
+{# Unified QA Dock Controller v3.33.0 — Zero impact on regular prod users #}
+{% set _qa_role = (current_user.role or '')|lower if current_user.is_authenticated else '' %}
+{% if current_user.is_authenticated and (is_sandbox_mode or _qa_role in ['creator', 'admin', 'chief_admin', 'chief_tester', 'tester'] or session.get('impersonator_id')) %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/qa-platform.css') }}?v={{ app_version or '3.33.0' }}">
+<script>
+  window.__QA_META__ = {
+    version: {{ (app_version or '3.33.0')|tojson }},
+    role: {{ _qa_role|tojson }},
+    username: {{ (current_user.username or '')|tojson }},
+    is_sandbox: {{ (true if is_sandbox_mode else false)|tojson }},
+    is_impersonating: {{ (true if session.get('impersonator_id') else false)|tojson }}
+  };
+</script>
+
+<nav class="qa-dock" id="qa-unified-dock" aria-label="Панель инструментов QA">
+  <span class="qa-dock-grip" title="Перетащить панель" aria-hidden="true"><i class="ph ph-dots-six-vertical"></i></span>
+  <button type="button" class="qa-dock-btn" id="qa-dock-hud-btn" onclick="if(window.QAHud) window.QAHud.toggle();" title="Открыть раннер тест-кейсов (HUD)">
+    <i class="ph ph-play-circle"></i>
+    <span class="qa-dock-lbl">HUD / Тесты</span>
+  </button>
+  <button type="button" class="qa-dock-btn is-bug" id="qa-dock-bug-btn" onclick="if(window.openQaBlackboxModal) window.openQaBlackboxModal();" title="Сообщить о баге (Чёрный ящик)">
+    <i class="ph ph-bug"></i>
+    <span class="qa-dock-lbl">Баг</span>
+  </button>
+  <button type="button" class="qa-dock-btn" id="qa-dock-xray-btn" onclick="if(window.QAXRay) window.QAXRay.toggle();" title="X-Ray вёрстки и Viewport Switcher">
+    <i class="ph ph-scan"></i>
+    <span class="qa-dock-lbl">X-Ray</span>
+  </button>
+  {% if is_sandbox_mode %}
+  <button type="button" class="qa-dock-btn is-sandbox" id="qa-dock-sandbox-btn" onclick="if(window.toggleSandboxDrawer) window.toggleSandboxDrawer(true);" title="Инструменты песочницы и Virtual Telegram">
+    <i class="ph ph-flask"></i>
+    <span class="qa-dock-lbl">Sandbox</span>
+    <span class="qa-dock-force-badge" id="sb-fab-force-badge">FORCE</span>
+    <span class="qa-dock-tg-pill" id="sb-fab-tg-count">0</span>
+  </button>
+  {% endif %}
+  <button type="button" class="qa-dock-min-btn" id="qa-dock-collapse" title="Свернуть в точку" aria-label="Свернуть панель QA">
+    <i class="ph ph-minus"></i>
+  </button>
+  <button type="button" class="qa-dock-dot-btn" id="qa-dock-expand" title="Развернуть панель QA" aria-label="Развернуть панель QA">
+    <i class="ph ph-wrench"></i>
+  </button>
+</nav>
+
+<script src="{{ url_for('static', filename='js/qa-blackbox.js') }}?v={{ app_version or '3.33.0' }}"></script>
+<script src="{{ url_for('static', filename='js/qa-xray.js') }}?v={{ app_version or '3.33.0' }}"></script>
+<script src="{{ url_for('static', filename='js/qa-hud.js') }}?v={{ app_version or '3.33.0' }}"></script>
+{% endif %}
