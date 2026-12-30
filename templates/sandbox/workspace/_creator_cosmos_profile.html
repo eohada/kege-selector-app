@@ -1,0 +1,408 @@
+{# Exclusive Snow-Cosmic Creator Edition Profile (v3.36.0)
+   Rendered strictly when creator_showcase is provided (target_user.role == 'creator').
+   Zero raw emoji: all icons are clean inline SVG. Zero native dialogs. #}
+
+{% macro cc_icon(name, size=20) -%}
+  {% if name == 'flame' %}
+    <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c.5 4.2-3 6.2-3 10a5 5 0 0 0 10 0c0-2.7-1.4-5.2-3.2-7-.2 1.8-1 2.9-2.2 3.3C14 6.8 13.4 4.6 12 3z"/><path d="M9.5 14.5c0 1.7 1.1 3 2.5 3s2.5-1.3 2.5-3"/></svg>
+  {% elif name == 'database' %}
+    <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/></svg>
+  {% elif name == 'shield' %}
+    <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+  {% elif name == 'orbit' %}
+    <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><path d="M10.4 21.9a10 10 0 0 0 9.941-15.416"/><path d="M13.5 2.1a10 10 0 0 0-9.841 15.416"/></svg>
+  {% elif name == 'planet' %}
+    <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><ellipse cx="12" cy="12" rx="11" ry="4" transform="rotate(-24 12 12)"/><circle cx="19.5" cy="6.5" r="1.1" fill="currentColor" stroke="none"/></svg>
+  {% elif name == 'terminal' %}
+    <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3"/><path d="M13 15h4"/></svg>
+  {% elif name == 'snowflake' %}
+    <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M2 12h20"/><path d="m4.9 4.9 14.2 14.2M19.1 4.9 4.9 19.1"/><path d="m12 2 2 2-2 2-2-2 2-2ZM12 18l2 2-2 2-2-2 2-2Z"/></svg>
+  {% elif name == 'hourglass' %}
+    <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 2h14M5 22h14"/><path d="M7 2v5a5 5 0 0 0 10 0V2"/><path d="M7 22v-5a5 5 0 0 1 10 0v5"/></svg>
+  {% elif name == 'constellation' %}
+    <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="17" r="2"/><circle cx="12" cy="7" r="2.2"/><circle cx="19" cy="13" r="2"/><circle cx="14" cy="19" r="1.6"/><path d="m6.5 15.4 4-6.8M13.8 8.3l3.7 3.4M17.5 14.4 15.2 17.8M7 17.4l5.4 1.2"/></svg>
+  {% elif name == 'crown' %}
+    <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 18 2-10 4.5 4L12 5l2.5 7L19 8l2 10H3z"/><path d="M5 21h14"/></svg>
+  {% elif name == 'sparkles' %}
+    <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z"/></svg>
+  {% elif name == 'telegram' %}
+    <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 3-9.5 18-3.3-7.2L2 10.5 22 3z"/><path d="M22 3 9.2 13.8"/></svg>
+  {% elif name == 'edit' %}
+    <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+  {% elif name == 'logout' %}
+    <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
+  {% elif name == 'arrow-right' %}
+    <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 5 7 7-7 7"/></svg>
+  {% elif name == 'close' %}
+    <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+  {% elif name == 'refresh' %}
+    <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+  {% elif name == 'bell' %}
+    <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+  {% elif name == 'link' %}
+    <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+  {% elif name == 'unlink' %}
+    <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18.84 12.25 1.72-1.71a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="m5.17 11.75-1.71 1.71a5 5 0 0 0 7.07 7.07l1.71-1.71"/><path d="M2 2l20 20"/></svg>
+  {% elif name == 'quote' %}
+    <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.2 6C4.3 7.6 3 10.2 3 13.7 3 16.6 4.7 18.5 7 18.5c2 0 3.5-1.5 3.5-3.4 0-1.9-1.3-3.2-3.1-3.3-.4 0-.7.1-.9.2.2-1.7 1.1-3.1 2.7-4.1L7.2 6zm10 0C14.3 7.6 13 10.2 13 13.7c0 2.9 1.7 4.8 4 4.8 2 0 3.5-1.5 3.5-3.4 0-1.9-1.3-3.2-3.1-3.3-.4 0-.7.1-.9.2.2-1.7 1.1-3.1 2.7-4.1L17.2 6z"/></svg>
+  {% endif %}
+{%- endmacro %}
+
+<section id="creator-cosmos-universe" class="cc-universe" data-creator-edition="v{{ creator_showcase.app_version }}" data-viewer-mode="{{ 'self' if creator_showcase.is_self else 'visitor' }}">
+  <div class="cc-aurora" aria-hidden="true"></div>
+  <canvas id="creator-cosmos-canvas" class="cc-cosmos-canvas" aria-hidden="true"></canvas>
+
+  <div class="cc-content">
+    <!-- ==================== HERO ==================== -->
+    <header class="cc-glass-card cc-hero">
+      <div class="cc-hero-topbar">
+        <div class="cc-hero-badge-cluster">
+          <span class="cc-eyebrow">
+            <span class="cc-status-dot" aria-hidden="true"></span>
+            <span>Creator Edition</span>
+          </span>
+          <span class="cc-version-pill">v{{ creator_showcase.app_version }}</span>
+          <span class="cc-version-pill">{{ creator_showcase.streak.since_label }}</span>
+        </div>
+
+        <div class="cc-hero-controls">
+          <button id="cc-fx-toggle" type="button" class="cc-btn cc-btn-fx" aria-pressed="true" title="Включить или выключить космические эффекты">
+            {{ cc_icon('sparkles', 15) }}
+            <span id="cc-fx-toggle-label">Эффекты: Вкл</span>
+          </button>
+
+          {% if creator_showcase.show_owner_actions %}
+          <button type="button" onclick="openProfileEditModal()" class="cc-btn">
+            {{ cc_icon('edit', 14) }}
+            <span>Редактировать профиль</span>
+          </button>
+          <a href="{{ url_for('auth.logout') }}" class="cc-btn cc-btn-danger" title="Выйти из аккаунта">
+            {{ cc_icon('logout', 14) }}
+            <span>Выйти</span>
+          </a>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="cc-hero-grid">
+        <div class="cc-identity">
+          <div class="cc-identity-head">
+            <div class="cc-avatar-orbit">
+              <div class="cc-orbit-ring" aria-hidden="true"></div>
+              <div class="cc-orbit-ring cc-orbit-ring-secondary" aria-hidden="true"></div>
+              <div class="cc-avatar-frame">
+                <img src="{{ creator_showcase.avatar_url }}" alt="{{ creator_showcase.display_name }}" class="cc-avatar-img">
+              </div>
+              <button id="cc-lvl777-trigger" type="button" class="cc-lvl777-trigger" title="Нажми — ледяной салют!" aria-label="Уровень 777 — нажми для ледяного салюта">
+                {{ creator_showcase.level }}
+              </button>
+            </div>
+
+            <div class="cc-name-block">
+              <h1 class="cc-name">{{ creator_showcase.display_name }}</h1>
+              <div class="cc-meta-row">
+                <span class="cc-pill cc-pill-role">
+                  {{ cc_icon('crown', 14) }}
+                  <span>{{ creator_showcase.role_badge }}</span>
+                </span>
+                <span class="cc-pill cc-pill-handle">@{{ creator_showcase.handle }}</span>
+                {% if creator_showcase.tg_handle %}
+                <a href="{{ creator_showcase.tg_url }}" target="_blank" rel="noopener noreferrer" class="cc-pill cc-pill-tg" title="Написать в Telegram">
+                  {{ cc_icon('telegram', 14) }}
+                  <span>{{ creator_showcase.tg_display }}</span>
+                </a>
+                {% endif %}
+                {% if creator_showcase.is_self and creator_showcase.email %}
+                <span class="cc-pill cc-pill-email">{{ creator_showcase.email }}</span>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+
+          <div class="cc-bio-box">
+            <span class="cc-bio-icon">{{ cc_icon('quote', 18) }}</span>
+            <span>{{ creator_showcase.bio }}</span>
+          </div>
+        </div>
+
+        <!-- Custom Cosmic Ice Boo Mascot -->
+        <div class="cc-hero-mascot-col">
+          <div id="cc-cosmic-mascot" class="cc-mascot-wrap" role="img" aria-label="Космический ледяной призрак BooStudy">
+            <svg class="cc-mascot-svg" viewBox="0 0 240 240" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <radialGradient id="ccHaloGrad" cx="50%" cy="46%" r="52%">
+                  <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.34"/>
+                  <stop offset="55%" stop-color="#818cf8" stop-opacity="0.14"/>
+                  <stop offset="100%" stop-color="#050914" stop-opacity="0"/>
+                </radialGradient>
+                <linearGradient id="ccGhostBody" x1="72" y1="36" x2="178" y2="196" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#ffffff"/>
+                  <stop offset="48%" stop-color="#dff4ff"/>
+                  <stop offset="86%" stop-color="#9dd8fb"/>
+                  <stop offset="100%" stop-color="#8fa0f8"/>
+                </linearGradient>
+                <linearGradient id="ccCrystalGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#e0f2fe"/>
+                  <stop offset="52%" stop-color="#38bdf8"/>
+                  <stop offset="100%" stop-color="#a855f7"/>
+                </linearGradient>
+                <linearGradient id="ccOrbitStroke" x1="20" y1="130" x2="220" y2="95" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.15"/>
+                  <stop offset="50%" stop-color="#bae6fd" stop-opacity="0.92"/>
+                  <stop offset="100%" stop-color="#c084fc" stop-opacity="0.22"/>
+                </linearGradient>
+              </defs>
+
+              <!-- Nebula halo -->
+              <circle cx="120" cy="118" r="102" fill="url(#ccHaloGrad)"/>
+
+              <!-- Back orbital ring -->
+              <path d="M24 128C22 92 72 64 134 62C184 60 218 76 218 100" stroke="url(#ccOrbitStroke)" stroke-width="2" stroke-linecap="round" opacity="0.45"/>
+
+              <!-- Floating ice crystals -->
+              <polygon points="44,72 52,58 60,72 52,88" fill="url(#ccCrystalGrad)" opacity="0.88"/>
+              <polygon points="188,68 195,55 202,68 195,82" fill="url(#ccCrystalGrad)" opacity="0.82"/>
+              <polygon points="196,154 202,143 208,154 202,166" fill="#bae6fd" opacity="0.72"/>
+
+              <!-- Stars -->
+              <path d="M68 42l2 6 6 2-6 2-2 6-2-6-6-2 6-2 2-6Z" fill="#f0f9ff" opacity="0.9"/>
+              <path d="M174 36l1.4 4.2 4.2 1.4-4.2 1.4-1.4 4.2-1.4-4.2-4.2-1.4 4.2-1.4 1.4-4.2Z" fill="#c4b5fd" opacity="0.88"/>
+              <circle cx="48" cy="158" r="2.5" fill="#7dd3fc" opacity="0.85"/>
+
+              <!-- Cosmic Ice Boo Body -->
+              <path d="M120 42C80 42 58 72 58 112V168C58 176 66 181 73 176L88 164L104 178C108 182 114 182 118 178L120 176L122 178C126 182 132 182 136 178L152 164L167 176C174 181 182 176 182 168V112C182 72 160 42 120 42Z" fill="url(#ccGhostBody)"/>
+              <!-- Inner icy rim highlight -->
+              <path d="M120 46C84 46 64 74 64 112V130" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity="0.75"/>
+
+              <!-- Tiny Cosmic Crown -->
+              <path d="M98 46L102 28L113 38L120 22L127 38L138 28L142 46Z" fill="url(#ccCrystalGrad)" stroke="#f0f9ff" stroke-width="1.2" stroke-linejoin="round"/>
+              <circle cx="120" cy="20" r="3" fill="#ffffff"/>
+
+              <!-- Eyes & gentle smile -->
+              <ellipse cx="101" cy="108" rx="9" ry="12" fill="#0c1428"/>
+              <ellipse cx="139" cy="108" rx="9" ry="12" fill="#0c1428"/>
+              <circle cx="98" cy="103" r="3.4" fill="#ffffff"/>
+              <circle cx="136" cy="103" r="3.4" fill="#ffffff"/>
+              <circle cx="104" cy="113" r="1.6" fill="#7dd3fc"/>
+              <circle cx="142" cy="113" r="1.6" fill="#7dd3fc"/>
+              <!-- Frost blush -->
+              <ellipse cx="86" cy="122" rx="7" ry="4" fill="#818cf8" opacity="0.34"/>
+              <ellipse cx="154" cy="122" rx="7" ry="4" fill="#38bdf8" opacity="0.34"/>
+              <!-- Happy smile -->
+              <path d="M111 124C115 130 125 130 129 124" stroke="#0f172a" stroke-width="3.2" stroke-linecap="round"/>
+
+              <!-- Front orbital ring crossing mascot -->
+              <path d="M218 100C220 136 170 164 108 166C58 168 26 152 24 128" stroke="url(#ccOrbitStroke)" stroke-width="2.4" stroke-linecap="round"/>
+              <circle cx="192" cy="134" r="5" fill="#f0f9ff"/>
+              <circle cx="192" cy="134" r="9" fill="#38bdf8" opacity="0.28"/>
+              <circle cx="52" cy="144" r="3.5" fill="#c084fc"/>
+            </svg>
+          </div>
+          <span class="cc-mascot-caption">Frost Cosmos · Boo</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- ==================== OWNER-ONLY TELEGRAM PANEL ==================== -->
+    {% if creator_showcase.show_telegram_panel %}
+    {% set is_tg_linked = creator_showcase.is_tg_linked %}
+    <section id="telegram-connection" class="cc-glass-card cc-tg-panel" aria-labelledby="telegram-connection-title">
+      <div class="cc-tg-row">
+        <div class="cc-tg-left">
+          <div class="cc-tg-icon">
+            {{ cc_icon('telegram', 22) }}
+          </div>
+          <div style="min-width:0;">
+            <div class="cc-tg-title-row">
+              <h2 id="telegram-connection-title" class="cc-tg-title">Telegram и уведомления</h2>
+              <span id="tg-status-pill" class="cc-tg-status-pill {{ 'is-linked' if is_tg_linked else 'is-unlinked' }}">
+                {{ 'Подключён' if is_tg_linked else 'Не подключён' }}
+              </span>
+            </div>
+            <p id="tg-status-description" class="cc-tg-desc">
+              {{ 'Telegram связан с профилем. Управляйте уведомлениями или при необходимости отвяжите аккаунт.' if is_tg_linked else 'Подключите Telegram, чтобы получать уведомления и открывать BooStudy из бота.' }}
+            </p>
+          </div>
+        </div>
+
+        <div class="cc-tg-actions">
+          <button id="tg-connect-button" type="button" onclick="startTelegramConnection()" {{ 'hidden' if is_tg_linked else '' }} class="cc-btn cc-btn-sky">
+            {{ cc_icon('link', 14) }}
+            <span>Подключить Telegram</span>
+          </button>
+          <button type="button" onclick="refreshTelegramStatus()" class="cc-btn" aria-label="Обновить статус Telegram">
+            {{ cc_icon('refresh', 14) }}
+            <span>Обновить</span>
+          </button>
+          <button id="tg-notifications-button" type="button" onclick="toggleTelegramNotifications()" {{ '' if is_tg_linked else 'hidden' }} class="cc-btn cc-btn-emerald">
+            {{ cc_icon('bell', 14) }}
+            <span>Уведомления включены</span>
+          </button>
+          <button id="tg-unlink-button" type="button" onclick="unlinkTelegram()" {{ '' if is_tg_linked else 'hidden' }} class="cc-btn cc-btn-danger">
+            {{ cc_icon('unlink', 14) }}
+            <span>Отвязать</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="tg-link-panel" hidden class="cc-tg-link-panel">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
+          <div>
+            <p style="margin:0;font-size:13.5px;font-weight:800;color:#f0f9ff;">Код привязки сформирован</p>
+            <p style="margin:4px 0 0;font-size:12px;color:rgba(224,242,254,0.68);">Откройте бота по ссылке или отправьте код боту в личном чате.</p>
+          </div>
+          <a id="tg-deep-link" href="#" target="_blank" rel="noopener noreferrer" class="cc-btn cc-btn-sky">
+            {{ cc_icon('telegram', 14) }}
+            <span>Открыть бота</span>
+          </a>
+        </div>
+        <div style="margin-top:12px;display:flex;flex-wrap:wrap;align-items:center;gap:10px;">
+          <span style="font-size:12px;font-weight:700;color:rgba(186,230,253,0.72);">Код:</span>
+          <code id="tg-link-code" class="cc-tg-code"></code>
+          <button id="tg-copy-code-btn" type="button" onclick="copyTelegramLinkCode()" class="cc-btn">
+            <span>Скопировать</span>
+          </button>
+        </div>
+      </div>
+    </section>
+    {% endif %}
+
+    <!-- ==================== 4 CUSTOM BENTO STAT CARDS ==================== -->
+    <section class="cc-stats-grid" aria-label="Показатели Создателя">
+      {% for card in creator_showcase.stat_cards %}
+      <article class="cc-glass-card cc-stat-card" data-accent="{{ card.accent }}" data-stat-id="{{ card.id }}">
+        <div class="cc-stat-head">
+          <span class="cc-stat-kicker">{{ card.kicker }}</span>
+          <span class="cc-stat-icon">{{ cc_icon(card.icon_key, 19) }}</span>
+        </div>
+        <div class="cc-stat-value-row">
+          <span {% if card.is_live_clock %}id="cc-tomsk-clock" data-timezone="{{ card.timezone }}"{% endif %} class="cc-stat-value">{{ card.value }}</span>
+          {% if card.unit %}
+          <span class="cc-stat-unit">{{ card.unit }}</span>
+          {% endif %}
+        </div>
+        <p class="cc-stat-sub">{{ card.subtitle }}</p>
+      </article>
+      {% endfor %}
+    </section>
+
+    <!-- ==================== LEVEL 777 & MOTTO ==================== -->
+    <section class="cc-mid-grid">
+      <article class="cc-glass-card cc-level-card cc-tilt-card" data-level="777">
+        <div class="cc-level-top">
+          <span class="cc-level-badge">
+            {{ cc_icon('sparkles', 13) }}
+            <span>{{ creator_showcase.rank_badge }}</span>
+          </span>
+          <span class="cc-level-xp">{{ creator_showcase.xp_display }}</span>
+        </div>
+
+        <div class="cc-level-main">
+          <span class="cc-level-num">{{ creator_showcase.level }}</span>
+          <h2 class="cc-level-title">{{ creator_showcase.rank_title }}</h2>
+        </div>
+
+        <p class="cc-level-desc">{{ creator_showcase.status_description }}</p>
+
+        <div class="cc-progress-track" role="progressbar" aria-valuenow="100" aria-valuemin="0" aria-valuemax="100" aria-label="Прогресс уровня Создателя">
+          <div class="cc-progress-fill"></div>
+        </div>
+
+        <div class="cc-tag-row">
+          {% for tag in creator_showcase.status_tags %}
+          <span class="cc-chip">{{ tag }}</span>
+          {% endfor %}
+        </div>
+      </article>
+
+      <aside class="cc-glass-card cc-motto-card">
+        <div>
+          <span class="cc-motto-kicker">
+            {{ cc_icon('snowflake', 14) }}
+            <span>Космическая подпись</span>
+          </span>
+          <p class="cc-motto-quote" style="margin-top:14px;">«{{ creator_showcase.motto }}»</p>
+        </div>
+
+        <div class="cc-motto-links">
+          {% if creator_showcase.tg_handle %}
+          <a href="{{ creator_showcase.tg_url }}" target="_blank" rel="noopener noreferrer" class="cc-btn cc-btn-sky">
+            {{ cc_icon('telegram', 14) }}
+            <span>Написать {{ creator_showcase.tg_display }}</span>
+          </a>
+          {% endif %}
+          {% if creator_showcase.github_link %}
+          <a href="{{ creator_showcase.github_link }}" target="_blank" rel="noopener noreferrer" class="cc-btn">
+            {{ cc_icon('terminal', 14) }}
+            <span>GitHub</span>
+          </a>
+          {% endif %}
+        </div>
+
+        <div class="cc-motto-meta">
+          <span>BOOSTUDY CORE</span>
+          <span>v{{ creator_showcase.app_version }} · {{ creator_showcase.tomsk_timezone }}</span>
+        </div>
+      </aside>
+    </section>
+
+    <!-- ==================== 6 MYTHICAL ACHIEVEMENTS ==================== -->
+    <section aria-labelledby="cc-ach-heading">
+      <div class="cc-section-header">
+        <div>
+          <h2 id="cc-ach-heading" class="cc-section-title">
+            {{ cc_icon('crown', 20) }}
+            <span>Мифическая витрина достижений</span>
+          </h2>
+          <p class="cc-section-sub">Эксклюзивные реликвии Создателя — нажмите на любую карточку, чтобы открыть историю</p>
+        </div>
+        <span class="cc-ach-count">{{ creator_showcase.achievements|length }} / {{ creator_showcase.achievements|length }} открыто</span>
+      </div>
+
+      <div class="cc-ach-grid">
+        {% for ach in creator_showcase.achievements %}
+        <button
+          type="button"
+          class="cc-glass-card cc-ach-card cc-tilt-card cc-accent-{{ ach.accent }}"
+          data-ach-id="{{ ach.id }}"
+          data-title="{{ ach.title }}"
+          data-rarity="{{ ach.rarity_label }}"
+          data-short="{{ ach.short_desc }}"
+          data-lore="{{ ach.lore }}"
+          data-date="{{ ach.date_label }}"
+          data-accent="{{ ach.accent }}"
+        >
+          <div class="cc-ach-top">
+            <span class="cc-ach-icon-box">{{ cc_icon(ach.icon_key, 24) }}</span>
+            <span class="cc-rarity-pill">{{ ach.rarity_label }}</span>
+          </div>
+          <h3 class="cc-ach-title">{{ ach.title }}</h3>
+          <p class="cc-ach-desc">{{ ach.short_desc }}</p>
+          <div class="cc-ach-footer">
+            <span>{{ ach.date_label }}</span>
+            <span class="cc-ach-more">Подробнее {{ cc_icon('arrow-right', 12) }}</span>
+          </div>
+        </button>
+        {% endfor %}
+      </div>
+    </section>
+  </div>
+</section>
+
+<!-- ==================== ACHIEVEMENT DETAIL MODAL ==================== -->
+<div id="cc-ach-modal" class="cc-modal-backdrop" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="cc-ach-modal-title">
+  <div class="cc-modal-dialog cc-accent-cyan">
+    <button id="cc-ach-modal-close" type="button" class="cc-modal-close" aria-label="Закрыть карточку достижения">
+      {{ cc_icon('close', 16) }}
+    </button>
+    <div id="cc-ach-modal-icon" class="cc-modal-icon-stage cc-ach-icon-box"></div>
+    <span id="cc-ach-modal-rarity" class="cc-rarity-pill"></span>
+    <h3 id="cc-ach-modal-title" class="cc-modal-title"></h3>
+    <p id="cc-ach-modal-short" class="cc-modal-short"></p>
+    <div id="cc-ach-modal-lore" class="cc-modal-lore"></div>
+    <div class="cc-modal-footer">
+      <span id="cc-ach-modal-date" style="font-family:var(--cc-font-mono);font-size:12px;color:rgba(186,230,253,0.68);"></span>
+      <button id="cc-ach-modal-done" type="button" class="cc-btn cc-btn-sky">Закрыть</button>
+    </div>
+  </div>
+</div>

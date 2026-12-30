@@ -3572,6 +3572,36 @@ def legacy_profile_redirect(user_id=None, username=None):
     return redirect(url_for('main.workspace_profile' if current_user.is_authenticated else 'auth.login'))
 
 
+@main_bp.route('/profile/creator', methods=['GET'])
+@login_required
+def creator_public_profile_view():
+    """Public Snow-Cosmic Creator Edition profile accessible to all authenticated roles."""
+    creator_user = User.query.filter(func.lower(User.role) == 'creator').order_by(User.id.asc()).first()
+    if creator_user is None:
+        abort(404)
+    return universal_profile_view(user_id=creator_user.id)
+
+
+@main_bp.route('/profile/<username>', methods=['GET'])
+@login_required
+def public_profile_by_username(username):
+    """Safe username profile view for authenticated users (renders HTTP 200 directly)."""
+    slug = str(username or '').strip().lstrip('@')
+    if not slug:
+        abort(404)
+    if slug.lower() == 'creator':
+        return creator_public_profile_view()
+    target_user = User.query.filter(func.lower(User.username) == slug.lower()).first_or_404()
+    return universal_profile_view(user_id=target_user.id)
+
+
+@main_bp.route('/workspace/profile/<int:user_id>', methods=['GET'])
+@login_required
+def workspace_profile_by_id(user_id):
+    """Safe ID-based profile view for authenticated users."""
+    return universal_profile_view(user_id=user_id)
+
+
 @main_bp.post('/teacher/students/<int:user_id>/adaptive-learning')
 @login_required
 def adaptive_learning_action(user_id: int):
@@ -4366,6 +4396,15 @@ def universal_profile_view(user_id=None):
             context['course_balance_summary'] = {
                 'courses': [], 'total_lessons': 0, 'has_active_subscriptions': False, 'load_error': True,
             }
+
+    creator_showcase = None
+    app_version = None
+    if role == 'creator':
+        from app.profile.creator_showcase import build_creator_showcase_context
+        creator_showcase = build_creator_showcase_context(target_user, viewer)
+        app_version = creator_showcase.get('app_version') if creator_showcase else None
+    context['creator_showcase'] = creator_showcase
+    context['app_version'] = app_version
 
     return render_template('sandbox/profile.html', **context)
 

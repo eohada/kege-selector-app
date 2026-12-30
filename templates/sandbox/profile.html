@@ -3,6 +3,9 @@
 {% block title %}{{ user_name|default('Профиль') }} · BooStudy{% endblock %}
 
 {% block sandbox_content %}
+{% if creator_showcase %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/creator-cosmos.css') }}?v={{ creator_showcase.app_version }}">
+{% endif %}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&display=swap" rel="stylesheet">
@@ -344,8 +347,11 @@
 {% set completed_steps = completed_steps if (completed_steps is defined and completed_steps is not none) else (completed_cnt + (read_theory_cnt if read_theory_cnt is defined else 0)) %}
 
 <!-- Canvas Master Container -->
-<main id="profile-page-shell" class="min-h-screen flex-1 relative z-10 bg-[#F8FAFC] font-sans p-3 sm:p-5 lg:pl-28 lg:pr-6 pb-20 lg:pb-12 pt-4 sm:pt-6 overflow-x-hidden">
+<main id="profile-page-shell" class="min-h-screen flex-1 relative z-10 bg-[#F8FAFC] font-sans p-3 sm:p-5 lg:pl-28 lg:pr-6 pb-20 lg:pb-12 pt-4 sm:pt-6 overflow-x-hidden{% if creator_showcase %} cc-page-shell{% endif %}">
   <div class="max-w-[1600px] mx-auto w-full space-y-4">
+    {% if creator_showcase %}
+      {% include 'sandbox/workspace/_creator_cosmos_profile.html' %}
+    {% else %}
     {% if can_manage_student and not current_user.is_student() %}
     <!-- STAFF MANAGEMENT BANNER (Режим просмотра и управления со стороны преподавателя/админа) -->
     <div data-profile-staff-toolbar class="w-full bg-gradient-to-r from-indigo-600 via-indigo-700 to-purple-700 rounded-[2rem] p-4 sm:p-5 shadow-[0_5px_0_#312E81] text-white flex flex-col sm:flex-row items-center justify-between gap-4 border-2 border-indigo-500/50 relative overflow-hidden">
@@ -489,9 +495,11 @@
                 </span>
 
                 <!-- Telegram Tag -->
-                {% set tg_user = (student_obj.telegram_username if (student_obj and student_obj.telegram_username) else (student_obj.telegram if (student_obj and student_obj.telegram) else (display_user.telegram_username or display_user.telegram_link))) %}
+                {% set raw_tg_user = (student_obj.telegram_username if (student_obj and student_obj.telegram_username) else (student_obj.telegram if (student_obj and student_obj.telegram) else (display_user.telegram_username or display_user.telegram_link))) %}
+                {% set tg_user = (raw_tg_user or '')|string|replace('https://t.me/', '')|replace('http://t.me/', '')|replace('t.me/', '')|trim %}
+                {% set tg_user = tg_user.lstrip('@').split('?')[0].split('/')[0]|trim %}
                 {% if tg_user %}
-                <a href="https://t.me/{{ tg_user }}" target="_blank" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-50 text-sky-600 border border-sky-200 font-semibold shadow-xs hover:bg-sky-100 transition-colors no-underline">
+                <a href="https://t.me/{{ tg_user }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-50 text-sky-600 border border-sky-200 font-semibold shadow-xs hover:bg-sky-100 transition-colors no-underline">
                   <i class="ph-bold ph-telegram-logo"></i>
                   <span>@{{ tg_user }}</span>
                 </a>
@@ -1547,9 +1555,11 @@
       </div>
 
     </div>
+    {% endif %}
   </div>
 </main>
 
+{% if not (creator_showcase and not creator_showcase.is_self) %}
 <div id="image-crop-modal" class="fixed inset-0 z-[10030] hidden items-center justify-center bg-slate-950/70 p-3 sm:p-5">
   <div class="w-full max-w-xl rounded-[2.25rem] border-2 border-slate-300 bg-white p-5 sm:p-6 shadow-[0_25px_65px_-12px_rgba(15,23,42,0.55),0_8px_0_#CBD5E1] flex flex-col">
     <div class="mb-3.5 flex items-center justify-between pb-3 border-b-2 border-slate-100 shrink-0">
@@ -2296,7 +2306,10 @@
           <label class="text-[11px] font-black text-slate-600 uppercase tracking-wider block">Telegram (юзернейм без @)</label>
           <div class="relative flex items-center">
             <span class="absolute left-4 pointer-events-none text-slate-400 font-bold text-sm">@</span>
-            <input type="text" name="telegram_link" id="edit-telegram-link" value="{{ (student_obj.telegram_username if (student_obj and student_obj.telegram_username) else (student_obj.telegram if (student_obj and student_obj.telegram) else (display_user.telegram_username or display_user.telegram_link))) or '' }}" placeholder="username" style="padding-left: 42px !important;" class="w-full pr-4 py-2.5 bg-slate-50 hover:bg-slate-100/50 focus:bg-white border-2 border-slate-200/90 focus:border-indigo-500 rounded-xl text-xs font-black text-slate-800 shadow-[0_2px_0_#DAE1E9] focus:shadow-[0_2px_0_#6366F1] focus:outline-none transition-all">
+            {% set raw_edit_tg = (student_obj.telegram_username if (student_obj and student_obj.telegram_username) else (student_obj.telegram if (student_obj and student_obj.telegram) else (display_user.telegram_username or display_user.telegram_link))) %}
+            {% set clean_edit_tg = (raw_edit_tg or '')|string|replace('https://t.me/', '')|replace('http://t.me/', '')|replace('t.me/', '')|trim %}
+            {% set clean_edit_tg = clean_edit_tg.lstrip('@').split('?')[0].split('/')[0]|trim %}
+            <input type="text" name="telegram_link" id="edit-telegram-link" value="{{ clean_edit_tg }}" placeholder="username" style="padding-left: 42px !important;" class="w-full pr-4 py-2.5 bg-slate-50 hover:bg-slate-100/50 focus:bg-white border-2 border-slate-200/90 focus:border-indigo-500 rounded-xl text-xs font-black text-slate-800 shadow-[0_2px_0_#DAE1E9] focus:shadow-[0_2px_0_#6366F1] focus:outline-none transition-all">
           </div>
         </div>
 
@@ -2658,7 +2671,9 @@
   </div>
 </div>
 {% endif %}
+{% endif %}
 
+{% if not (creator_showcase and not creator_showcase.is_self) %}
 <script>
 const CURRENT_STUDENT_ID = {{ student_obj.student_id if (student_obj and student_obj.student_id) else 'null' }};
 const CAN_MANAGE_STUDENT = {{ 'true' if can_manage_student else 'false' }};
@@ -3867,7 +3882,8 @@ function telegramNotify(type, message) {
     window.BooNotify[type](message, { title: 'Telegram' });
     return;
   }
-  window.alert(message);
+  const desc = document.getElementById('tg-status-description');
+  if (desc) desc.textContent = message;
 }
 
 function renderTelegramConnection(status) {
@@ -3886,24 +3902,38 @@ function renderTelegramConnection(status) {
   const panel = document.getElementById('tg-link-panel');
   if (!pill || !description || !connectButton || !unlinkButton || !notificationsButton || !panel) return;
 
+  {% if creator_showcase %}
+  pill.className = linked ? 'cc-tg-status-pill is-linked' : 'cc-tg-status-pill is-unlinked';
+  pill.textContent = linked ? 'Подключён' : 'Не подключён';
+  {% else %}
   pill.className = linked
     ? 'inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-extrabold text-emerald-700'
     : 'inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-extrabold text-amber-700';
   pill.innerHTML = linked
     ? '<i class="ph-bold ph-check-circle"></i>Подключён'
     : '<i class="ph-bold ph-warning-circle"></i>Не подключён';
+  {% endif %}
   description.textContent = linked
     ? 'Telegram связан с профилем. Управляйте уведомлениями или при необходимости отвяжите аккаунт.'
     : 'Подключите Telegram, чтобы получать уведомления и открывать BooStudy из бота.';
   connectButton.hidden = linked;
   unlinkButton.hidden = !linked;
   notificationsButton.hidden = !linked;
+  {% if creator_showcase %}
+  notificationsButton.textContent = telegramConnectionState.notificationsEnabled
+    ? 'Уведомления включены'
+    : 'Уведомления выключены';
+  notificationsButton.className = telegramConnectionState.notificationsEnabled
+    ? 'cc-btn cc-btn-emerald'
+    : 'cc-btn';
+  {% else %}
   notificationsButton.innerHTML = telegramConnectionState.notificationsEnabled
     ? '<i class="ph-bold ph-bell"></i>Уведомления включены'
     : '<i class="ph-bold ph-bell-slash"></i>Уведомления выключены';
   notificationsButton.className = telegramConnectionState.notificationsEnabled
     ? 'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-700 transition hover:bg-emerald-100'
     : 'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-600 transition hover:bg-slate-50';
+  {% endif %}
   if (linked) panel.hidden = true;
 }
 
@@ -4040,14 +4070,38 @@ async function toggleTelegramNotifications() {
   }
 }
 
+let _tgUnlinkArmedTimer = null;
 async function unlinkTelegram() {
-  if (!window.confirm('Отвязать Telegram от этого профиля? Уведомления в бот перестанут приходить.')) return;
+  const unlinkBtn = document.getElementById('tg-unlink-button');
+  if (unlinkBtn && unlinkBtn.dataset.armed !== '1') {
+    unlinkBtn.dataset.armed = '1';
+    unlinkBtn.dataset.origHtml = unlinkBtn.innerHTML;
+    unlinkBtn.textContent = 'Подтвердить отвязку';
+    if (_tgUnlinkArmedTimer) clearTimeout(_tgUnlinkArmedTimer);
+    _tgUnlinkArmedTimer = setTimeout(() => {
+      if (unlinkBtn.dataset.armed === '1') {
+        unlinkBtn.dataset.armed = '0';
+        unlinkBtn.innerHTML = unlinkBtn.dataset.origHtml || 'Отвязать';
+      }
+    }, 5000);
+    telegramNotify('info', 'Нажмите «Подтвердить отвязку» ещё раз, чтобы отключить Telegram.');
+    return;
+  }
+  if (_tgUnlinkArmedTimer) {
+    clearTimeout(_tgUnlinkArmedTimer);
+    _tgUnlinkArmedTimer = null;
+  }
+  if (unlinkBtn) {
+    unlinkBtn.dataset.armed = '0';
+    if (unlinkBtn.dataset.origHtml) unlinkBtn.innerHTML = unlinkBtn.dataset.origHtml;
+  }
   try {
     const response = await fetch('/api/telegram/unlink', { method: 'POST', headers: profileApiHeaders() });
     const data = await response.json();
     if (!response.ok || !data.success) throw new Error(data.error || 'Не удалось отвязать Telegram');
     stopTelegramStatusPolling();
-    document.getElementById('tg-link-panel').hidden = true;
+    const panel = document.getElementById('tg-link-panel');
+    if (panel) panel.hidden = true;
     renderTelegramConnection({ linked: false, notifications_enabled: true });
     telegramNotify('success', 'Telegram отвязан от профиля.');
   } catch (error) {
@@ -4075,7 +4129,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 const cropState = { image: null, input: null, mode: 'avatar', scale: 1, x: 0, y: 0, dragging: false, startX: 0, startY: 0 };
 const cropCanvas = document.getElementById('image-crop-canvas');
-const cropContext = cropCanvas.getContext('2d');
+const cropContext = cropCanvas ? cropCanvas.getContext('2d') : null;
 
 function handleAvatarFileSelect(input) {
   if (!input.files || !input.files[0]) return;
@@ -4108,10 +4162,12 @@ function beginImageCrop(input, mode) {
 function drawCrop() { if (!cropState.image) return; const { image, scale, x, y } = cropState; const w = cropCanvas.width, h = cropCanvas.height; const base = Math.max(w / image.width, h / image.height) * scale; const iw = image.width * base, ih = image.height * base; const minX = Math.min(0, w - iw), minY = Math.min(0, h - ih); cropState.x = Math.max(minX, Math.min(0, x)); cropState.y = Math.max(minY, Math.min(0, y)); cropContext.clearRect(0, 0, w, h); cropContext.drawImage(image, cropState.x, cropState.y, iw, ih); }
 function updateCropScale(value) { cropState.scale = Number(value); drawCrop(); }
 function cropPoint(event) { const rect = cropCanvas.getBoundingClientRect(); const point = event.touches ? event.touches[0] : event; return { x: (point.clientX - rect.left) * cropCanvas.width / rect.width, y: (point.clientY - rect.top) * cropCanvas.height / rect.height }; }
-cropCanvas.addEventListener('pointerdown', event => { const p = cropPoint(event); cropState.dragging = true; cropState.startX = p.x - cropState.x; cropState.startY = p.y - cropState.y; cropCanvas.setPointerCapture(event.pointerId); });
-cropCanvas.addEventListener('pointermove', event => { if (!cropState.dragging) return; const p = cropPoint(event); cropState.x = p.x - cropState.startX; cropState.y = p.y - cropState.startY; drawCrop(); });
-cropCanvas.addEventListener('pointerup', () => { cropState.dragging = false; });
-cropCanvas.addEventListener('pointercancel', () => { cropState.dragging = false; });
+if (cropCanvas) {
+  cropCanvas.addEventListener('pointerdown', event => { const p = cropPoint(event); cropState.dragging = true; cropState.startX = p.x - cropState.x; cropState.startY = p.y - cropState.y; cropCanvas.setPointerCapture(event.pointerId); });
+  cropCanvas.addEventListener('pointermove', event => { if (!cropState.dragging) return; const p = cropPoint(event); cropState.x = p.x - cropState.startX; cropState.y = p.y - cropState.startY; drawCrop(); });
+  cropCanvas.addEventListener('pointerup', () => { cropState.dragging = false; });
+  cropCanvas.addEventListener('pointercancel', () => { cropState.dragging = false; });
+}
 function closeImageCrop() {
   document.getElementById('image-crop-modal').classList.add('hidden');
   document.getElementById('image-crop-modal').classList.remove('flex');
@@ -4137,4 +4193,8 @@ function applyImageCrop() {
   }, 'image/jpeg', 0.92);
 }
 </script>
+{% endif %}
+{% if creator_showcase %}
+<script src="{{ url_for('static', filename='js/creator-cosmos.js') }}?v={{ creator_showcase.app_version }}" defer></script>
+{% endif %}
 {% endblock %}
