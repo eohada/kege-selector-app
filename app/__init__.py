@@ -845,6 +845,9 @@ def create_app(config_name=None):
     app.register_blueprint(oristera_bp)
     from app.sandbox.routes import sandbox_bp
     app.register_blueprint(sandbox_bp)
+    from app.realtime import live_bp, register_session_hooks
+    app.register_blueprint(live_bp)
+    register_session_hooks(db)
 
     try:
         from app.utils.dev_logger import init_dev_logger
@@ -909,6 +912,8 @@ def create_app(config_name=None):
         register_task_workspace_socket(socketio)
         from app.main.presence_socket import register_presence_socket
         register_presence_socket(socketio)
+        from app.realtime import register_live_namespace
+        register_live_namespace(socketio, app=app)
     except ImportError as e:
         app.socketio = None
         logging.getLogger(__name__).warning("Flask-SocketIO not available (install flask-socketio): %s", e)
@@ -1134,6 +1139,26 @@ def create_app(config_name=None):
             'oristera_next_switch_enabled': is_oristera_next_switch_enabled(app)
         }
 
+    def _build_boo_live_config():
+        try:
+            from flask import session as flask_session
+            from flask_login import current_user
+            if not getattr(current_user, 'is_authenticated', False):
+                return None
+            from app.realtime import get_live_env, mint_live_token
+            env_name = get_live_env(app=app)
+            token = mint_live_token(current_user, session_obj=flask_session, env=env_name)
+            return {
+                'env': env_name,
+                'user_id': int(current_user.id),
+                'role': str(getattr(current_user, 'role', '') or '').lower(),
+                'is_impersonating': bool(flask_session.get('impersonator_id')),
+                'token': token,
+                'protocol': 1,
+            }
+        except Exception:
+            return None
+
     @app.context_processor
     def inject_pocket_os():
         from app.utils.pocket_os import is_pocket_os_enabled
@@ -1149,6 +1174,7 @@ def create_app(config_name=None):
             'app_env_mode': get_env_mode(),
             'is_sandbox_mode': sb_on,
             'sandbox_default_password': sb_pw,
+            'boo_live_config': _build_boo_live_config(),
         }
     
     @app.context_processor

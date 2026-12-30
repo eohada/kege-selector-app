@@ -1213,6 +1213,20 @@ def student_update_balance(student_id: int):
         student.lessons_balance = new_balance
         db.session.commit()
 
+        try:
+            from app.realtime.events import emit_balance_updated
+            emit_balance_updated(
+                student,
+                before=old_balance,
+                after=new_balance,
+                reason='manual_update',
+                actor_id=current_user.id,
+                source_balance='student_manual',
+                defer_to_commit=False,
+            )
+        except Exception:
+            pass
+
         # Отправляем уведомление ученику при смене баланса
         if student.user_id:
             from app.telegram.notifications import notify_lesson_balance_changed

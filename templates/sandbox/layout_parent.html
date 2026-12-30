@@ -63,6 +63,7 @@
         }
     </style>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/boostudy-interaction-canon.css') }}?v=20261206-interaction-canon-v5">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/boo-live.css') }}?v={{ asset_ver('css/boo-live.css') }}">
 </head>
 <body class="min-h-screen bg-[#F8FAFC]">
     {% block sandbox_sidebar %}
@@ -163,5 +164,6 @@
     {% if show_dev_tools %}{% include 'sandbox/components/dev_switcher.html' %}{% endif %}
     {% include 'sandbox/components/_qa_dock.html' ignore missing %}
     {% include 'sandbox/components/_sandbox_tools_drawer.html' ignore missing %}
+    {% include 'sandbox/components/_boo_live_assets.html' %}
 </body>
 </html>

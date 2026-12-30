@@ -15,6 +15,7 @@
   {% block admin_v2_legacy_css %}{% endblock %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/admin-v2.css') }}?v={{ asset_ver('css/admin-v2.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/boo-select.css') }}?v={{ asset_ver('css/boo-select.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/boo-live.css') }}?v={{ asset_ver('css/boo-live.css') }}">
   <script src="{{ url_for('static', filename='vendor/phosphor/index.js') }}?v=2.1.2"></script>
   <script src="{{ url_for('static', filename='js/timezone-contract.js') }}?v=20261210-phase6-v3"></script>
   {% block extra_head %}{% endblock %}
@@ -183,6 +184,7 @@
 
   <script src="{{ url_for('static', filename='js/boo-select.js') }}?v={{ asset_ver('js/boo-select.js') }}"></script>
   <script src="{{ url_for('static', filename='js/admin-v2.js') }}?v={{ asset_ver('js/admin-v2.js') }}"></script>
+  {% include 'sandbox/components/_boo_live_assets.html' %}
   {% block extra_scripts %}{% endblock %}
 </body>
 </html>

@@ -1,0 +1,4 @@
+{% if boo_live_config %}
+<script type="application/json" id="boo-live-boot">{{ boo_live_config | tojson }}</script>
+<script defer src="{{ url_for('static', filename='js/boo-live.js') }}?v={{ asset_ver('js/boo-live.js') }}"></script>
+{% endif %}

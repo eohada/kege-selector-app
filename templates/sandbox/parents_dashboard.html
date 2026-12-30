@@ -89,7 +89,7 @@
                                 <span class="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Уроков посещено</span>
                             </div>
                             <div class="p-4 bg-white border-2 border-slate-200/80 rounded-2xl shadow-xs text-center">
-                                <span class="block text-2xl font-black {% if child.lessons_balance <= 2 %}text-rose-600{% else %}text-emerald-600{% endif %}">{{ child.lessons_balance }}</span>
+                                <span class="block text-2xl font-black {% if child.lessons_balance <= 2 %}text-rose-600{% else %}text-emerald-600{% endif %}" data-boo-balance-student-id="{{ child.student_id }}" data-boo-balance-user-id="{{ child.user_id or '' }}">{{ child.lessons_balance }}</span>
                                 <span class="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Баланс занятий</span>
                             </div>
                         </div>
@@ -171,7 +171,7 @@
                         <a href="/parents/schedule" class="text-[11px] font-bold text-amber-600 hover:text-amber-800 no-underline">Всё расписание &rarr;</a>
                     </div>
 
-                    <div class="space-y-3">
+                    <div class="space-y-3" data-boo-live-parent-upcoming>
                         {% if upcoming_lessons %}
                         {% for item in upcoming_lessons %}
                         <div class="p-3.5 bg-white border border-slate-200/80 rounded-xl space-y-1">
@@ -374,5 +374,30 @@ async function executeUnlinkChild() {
         }
     }
 }
+(function wireBooLiveParentDashboard() {
+    let t = null;
+    function softRefreshUpcoming() {
+        if (t) clearTimeout(t);
+        t = setTimeout(async () => {
+            try {
+                const resp = await fetch(window.location.href, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+                if (!resp.ok) return;
+                const doc = new DOMParser().parseFromString(await resp.text(), 'text/html');
+                const cur = document.querySelector('[data-boo-live-parent-upcoming]');
+                const next = doc.querySelector('[data-boo-live-parent-upcoming]');
+                if (cur && next) {
+                    cur.innerHTML = next.innerHTML;
+                    if (window.BooLive) window.BooLive.pulse(cur, 'accent');
+                }
+            } catch (_) {}
+        }, 180);
+    }
+    function attach() {
+        if (!window.BooLive) return false;
+        window.BooLive.on('schedule.*', softRefreshUpcoming);
+        return true;
+    }
+    if (!attach()) document.addEventListener('DOMContentLoaded', attach, { once: true });
+})();
 </script>
 {% endblock %}

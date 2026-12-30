@@ -151,7 +151,17 @@
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.success) throw new Error(data.error || 'Не удалось сохранить статус');
-        window.location.reload();
+        if (window.BooLive) window.BooLive.toast({ title: 'Статус урока обновлён', kind: 'success' });
+        if (modal) modal.classList.add('hidden');
+        try {
+          const htmlResp = await fetch(window.location.href, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+          if (htmlResp.ok) {
+            const doc = new DOMParser().parseFromString(await htmlResp.text(), 'text/html');
+            const nextGrid = doc.querySelector('#schedule-main-container, .schedule-v2-root, main');
+            const curGrid = document.querySelector('#schedule-main-container, .schedule-v2-root, main');
+            if (nextGrid && curGrid) curGrid.replaceWith(nextGrid);
+          }
+        } catch (_) {}
       } catch (error) {
         toast(error.message || 'Не удалось сохранить статус');
       }
@@ -180,7 +190,19 @@
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !(data.success || data.status === 'success')) throw new Error(data.message || data.error || 'Не удалось создать урок');
-        window.location.reload();
+        if (window.BooLive) window.BooLive.toast({ title: 'Урок добавлен в расписание', kind: 'success' });
+        form.reset();
+        const createModal = document.getElementById('modal-create-lesson');
+        if (createModal) createModal.classList.add('hidden');
+        try {
+          const htmlResp = await fetch(window.location.href, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+          if (htmlResp.ok) {
+            const doc = new DOMParser().parseFromString(await htmlResp.text(), 'text/html');
+            const nextGrid = doc.querySelector('#schedule-main-container, .schedule-v2-root, main');
+            const curGrid = document.querySelector('#schedule-main-container, .schedule-v2-root, main');
+            if (nextGrid && curGrid) curGrid.replaceWith(nextGrid);
+          }
+        } catch (_) {}
       } catch (error) {
         toast(error.message || 'Не удалось создать урок');
       } finally {

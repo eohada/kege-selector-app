@@ -1221,6 +1221,62 @@
   window.handleSelectDayIndex = function(dayIndex) {
     window.handleUnifiedSelectDay(dayIndex);
   };
+
+  // BooStudy Live — живое обновление расписания ученика без перезагрузки страницы
+  (function wireBooLiveStudentLegacy() {
+    let t = null;
+    async function softSyncSchedule(highlightMode) {
+      try {
+        const resp = await fetch(window.location.href, {
+          credentials: 'same-origin',
+          headers: { 'X-Requested-With': 'XMLHttpRequest', 'Cache-Control': 'no-cache' },
+        });
+        if (!resp.ok) return;
+        const doc = new DOMParser().parseFromString(await resp.text(), 'text/html');
+        const nextDataEl = doc.getElementById('schedule-data');
+        const curDataEl = document.getElementById('schedule-data');
+        if (nextDataEl && curDataEl) {
+          curDataEl.textContent = nextDataEl.textContent;
+        }
+        const curStrip = document.querySelector('.weekscape-day-segment')?.parentElement;
+        const nextStrip = doc.querySelector('.weekscape-day-segment')?.parentElement;
+        if (curStrip && nextStrip) {
+          curStrip.innerHTML = nextStrip.innerHTML;
+        }
+        const curGrid = document.getElementById('unified-events-grid');
+        const nextGrid = doc.getElementById('unified-events-grid');
+        if (curGrid && nextGrid) {
+          curGrid.innerHTML = nextGrid.innerHTML;
+          if (window.BooLive && highlightMode) {
+            if (highlightMode === 'enter') window.BooLive.enter(curGrid);
+            else window.BooLive.pulse(curGrid, highlightMode === 'success' ? 'success' : 'accent');
+          }
+        }
+        const curSummary = document.getElementById('unified-day-event-summary');
+        const nextSummary = doc.getElementById('unified-day-event-summary');
+        if (curSummary && nextSummary) {
+          curSummary.textContent = nextSummary.textContent;
+        }
+      } catch (_) {}
+    }
+
+    function attach() {
+      if (!window.BooLive) return false;
+      window.BooLive.on('schedule.*', (evt) => {
+        if (t) clearTimeout(t);
+        const mode = evt.type === 'schedule.lesson_created'
+          ? 'enter'
+          : (evt.type === 'schedule.lesson_status_changed' && evt.payload?.status === 'completed' ? 'success' : 'pulse');
+        t = setTimeout(() => softSyncSchedule(mode), 110);
+      });
+      window.BooLive.on('reconnect', () => softSyncSchedule(null));
+      return true;
+    }
+
+    if (!attach()) {
+      document.addEventListener('DOMContentLoaded', attach, { once: true });
+    }
+  })();
 })();
 </script>
 {% endblock %}

@@ -1187,11 +1187,11 @@ def schedule(preview_template=None):
             'time_range_label': time_range_label,
             'grid_top': local_start.hour * 60 + local_start.minute,
             'topic': l.topic,
-            'notes': l.notes or '',
+            'notes': '' if (current_user.is_student() or str(getattr(current_user, 'role', '')).lower() == 'parent') else (l.notes or ''),
             'student_notes': l.student_notes or '',
             'homework': l.homework or '',
             'materials': l.materials if l.materials else [],
-            'description': l.notes or None,
+            'description': None if (current_user.is_student() or str(getattr(current_user, 'role', '')).lower() == 'parent') else (l.notes or None),
             'duration_minutes': duration_minutes,
             'status': l.status or 'unknown',
             'lesson_type': l.lesson_type or 'individual',
@@ -2029,6 +2029,17 @@ def schedule_create_lesson():
         # 1. ЖЕСТКИЙ ИЗОЛИРОВАННЫЙ КОММИТ УРОКОВ В БД
         try:
             db.session.commit()
+            try:
+                from app.realtime.events import emit_lesson_event
+                for created_lesson in created_lessons:
+                    emit_lesson_event(
+                        'schedule.lesson_created',
+                        created_lesson,
+                        actor_id=current_user.id,
+                        defer_to_commit=False,
+                    )
+            except Exception:
+                pass
             for created_lesson in created_lessons:
                 print(f"[LESSON PERSIST SUCCESS] Lesson ID={created_lesson.lesson_id}, Date={created_lesson.lesson_date}, Student={created_lesson.student_id}")
         except Exception as e:
@@ -2187,6 +2198,17 @@ def schedule_reschedule_lesson(lesson_id: int):
         lesson.tg_reminder_30min_sent = False
         db.session.commit()
         _notify_lesson_reminders_changed(lesson.lesson_id)
+        try:
+            from app.realtime.events import emit_lesson_event
+            emit_lesson_event(
+                'schedule.lesson_updated',
+                lesson,
+                actor_id=current_user.id,
+                extra_payload={'rescheduled': old_dt != new_dt},
+                defer_to_commit=False,
+            )
+        except Exception:
+            pass
 
         try:
             if lesson.status == 'planned' and lesson.student:
@@ -2418,6 +2440,16 @@ def create_schedule_lesson_api():
 
         db.session.add(new_lesson)
         db.session.commit()
+        try:
+            from app.realtime.events import emit_lesson_event
+            emit_lesson_event(
+                'schedule.lesson_created',
+                new_lesson,
+                actor_id=current_user.id,
+                defer_to_commit=False,
+            )
+        except Exception:
+            pass
 
         # 📲 ОТДЕЛЬНЫЙ ИЗОЛИРОВАННЫЙ БЛОК ТЕЛЕГРАМ-УВЕДОМЛЕНИЙ (Ошибки сети НЕ отменяют урок!)
         try:
@@ -2618,6 +2650,17 @@ def update_schedule_lesson_api(lesson_id: int):
         db.session.commit()
         if old_dt_upd != new_date or 'status' in data:
             _notify_lesson_reminders_changed(lesson.lesson_id)
+        try:
+            from app.realtime.events import emit_lesson_event
+            emit_lesson_event(
+                'schedule.lesson_updated',
+                lesson,
+                actor_id=current_user.id,
+                extra_payload={'rescheduled': old_dt_upd != new_date},
+                defer_to_commit=False,
+            )
+        except Exception:
+            pass
         if old_dt_upd != new_date:
             reason_upd = (data.get('reason') or '').strip()[:255] or None
             _record_schedule_audit_sync(
@@ -3021,6 +3064,17 @@ def schedule_update_lesson(lesson_id: int):
         db.session.commit()
         if new_lesson_date is not None:
             _notify_lesson_reminders_changed(lesson.lesson_id)
+        try:
+            from app.realtime.events import emit_lesson_event
+            emit_lesson_event(
+                'schedule.lesson_updated',
+                lesson,
+                actor_id=current_user.id,
+                extra_payload={'rescheduled': new_lesson_date is not None and old_dt != new_lesson_date},
+                defer_to_commit=False,
+            )
+        except Exception:
+            pass
 
         try:
             if new_lesson_date is not None and lesson.status == 'planned' and lesson.student:
@@ -3215,10 +3269,31 @@ def schedule_delete_lesson(lesson_id: int):
                 logger.warning("Could not dispatch lesson cancellation on delete: %s", notify_err)
 
         from app.telegram.delivery import invalidate_pending_lesson_deliveries
+        live_delete_snapshot = None
+        live_delete_rooms = None
+        try:
+            from app.realtime.events import build_safe_lesson_payload, targets_for_lesson
+            live_delete_snapshot = build_safe_lesson_payload(lesson, audience='student')
+            live_delete_rooms = targets_for_lesson(lesson)
+        except Exception:
+            pass
         invalidate_pending_lesson_deliveries(lesson_id, reason='lesson_deleted')
         _purge_lessons_dependencies([lesson_id])
         db.session.delete(lesson)
         db.session.commit()
+        if live_delete_snapshot and live_delete_rooms:
+            try:
+                from app.realtime.events import emit_lesson_event
+                emit_lesson_event(
+                    'schedule.lesson_deleted',
+                    None,
+                    actor_id=current_user.id,
+                    rooms_override=live_delete_rooms,
+                    payload_override=live_delete_snapshot,
+                    defer_to_commit=False,
+                )
+            except Exception:
+                pass
         db.session.expire_all()
         _notify_lesson_reminders_changed(lesson_id)
         try:
@@ -3268,11 +3343,31 @@ def schedule_bulk_delete_lessons():
 
         if deleted_ids:
             from app.telegram.delivery import invalidate_pending_lesson_deliveries
+            live_bulk_snapshots = []
+            try:
+                from app.realtime.events import build_safe_lesson_payload, targets_for_lesson
+                for bl in Lesson.query.options(db.joinedload(Lesson.student)).filter(Lesson.lesson_id.in_(deleted_ids)).all():
+                    live_bulk_snapshots.append((targets_for_lesson(bl), build_safe_lesson_payload(bl, audience='student')))
+            except Exception:
+                pass
             for dlid in deleted_ids:
                 invalidate_pending_lesson_deliveries(int(dlid), reason='bulk_lesson_deleted')
             _purge_lessons_dependencies(deleted_ids)
             Lesson.query.filter(Lesson.lesson_id.in_(deleted_ids)).delete(synchronize_session=False)
             db.session.commit()
+            try:
+                from app.realtime.events import emit_lesson_event
+                for b_rooms, b_payload in live_bulk_snapshots:
+                    emit_lesson_event(
+                        'schedule.lesson_deleted',
+                        None,
+                        actor_id=current_user.id,
+                        rooms_override=b_rooms,
+                        payload_override=b_payload,
+                        defer_to_commit=False,
+                    )
+            except Exception:
+                pass
             db.session.expire_all()
             for dlid in deleted_ids:
                 _notify_lesson_reminders_changed(int(dlid))

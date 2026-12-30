@@ -500,5 +500,5 @@
 
 {% block extra_scripts %}
   {{ super() }}
-  <script defer src="{{ url_for('static', filename='js/student-timespace-v4.js') }}?v=25"></script>
+  <script defer src="{{ url_for('static', filename='js/student-timespace-v4.js') }}?v={{ asset_ver('js/student-timespace-v4.js') }}"></script>
 {% endblock %}

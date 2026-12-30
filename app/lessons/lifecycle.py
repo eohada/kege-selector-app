@@ -266,6 +266,20 @@ def deduct_lesson_balance(
             "subscription_balance_after": subscription_after,
         },
     )
+    try:
+        from app.realtime.events import emit_balance_updated
+        emit_balance_updated(
+            student,
+            before=subscription_before if subscription_before is not None else before,
+            after=subscription_after if subscription_after is not None else after,
+            reason="lesson_completed",
+            actor_id=actor_user_id,
+            lesson_id=lesson.lesson_id,
+            source_balance=source_balance,
+            defer_to_commit=True,
+        )
+    except Exception:
+        pass
     return before, after, reason
 
 
@@ -340,6 +354,17 @@ def transition_lesson_status(
         balance_notice = deduct_lesson_balance(
             lesson, source=source, actor_user_id=actor_user_id,
         )
+    try:
+        from app.realtime.events import emit_lesson_event
+        emit_lesson_event(
+            "schedule.lesson_status_changed",
+            lesson,
+            actor_id=actor_user_id,
+            extra_payload={"from_status": previous, "to_status": target},
+            defer_to_commit=True,
+        )
+    except Exception:
+        pass
     return True, balance_notice
 
 

@@ -5881,6 +5881,96 @@
     refreshAllData();
   });
 
+  // BooStudy Live — мгновенные обновления расписания без перезагрузки страницы
+  (function wireBooLiveTeacher() {
+    let syncTimer = null;
+    const pendingHighlight = new Map(); // lessonId -> 'enter' | 'pulse' | 'success'
+
+    function isEditingLesson(lessonId) {
+      if (!lessonId) return false;
+      const sel = state.selectedItem;
+      if (!sel) return false;
+      const selLid = Number(sel.lesson_id || sel.source?.lesson_id || 0);
+      if (selLid !== Number(lessonId)) return false;
+      const insp = document.querySelector('#ttp-inspector, .ttp-inspector');
+      if (!insp || !state.inspectorOpen) return false;
+      const active = document.activeElement;
+      return !!(active && insp.contains(active) && /INPUT|TEXTAREA|SELECT/.test(active.tagName));
+    }
+
+    function showConflictBanner(lessonId) {
+      const insp = document.querySelector('#ttp-inspector, .ttp-inspector');
+      if (!insp || insp.querySelector('.boo-live-conflict-banner')) return;
+      const banner = document.createElement('div');
+      banner.className = 'boo-live-conflict-banner';
+      banner.innerHTML = '<span>Урок только что обновился</span><button type="button">Обновить</button>';
+      banner.querySelector('button').addEventListener('click', () => {
+        banner.remove();
+        refreshAllData();
+      });
+      const host = insp.querySelector('.ttp-inspector-body') || insp;
+      host.prepend(banner);
+    }
+
+    function applyHighlights() {
+      if (!window.BooLive || !pendingHighlight.size) return;
+      pendingHighlight.forEach((mode, lid) => {
+        document.querySelectorAll(`.ttp-event[data-lesson-id="${lid}"]`).forEach((el) => {
+          if (mode === 'enter') window.BooLive.enter(el);
+          else if (mode === 'success') window.BooLive.pulse(el, 'success');
+          else window.BooLive.pulse(el, 'accent');
+        });
+      });
+      pendingHighlight.clear();
+    }
+
+    function scheduleLiveRefresh() {
+      if (syncTimer) clearTimeout(syncTimer);
+      syncTimer = setTimeout(async () => {
+        syncTimer = null;
+        const scroller = document.querySelector('.ttp-grid-scroll, .ttp-scroll, main');
+        const prevScroll = scroller ? scroller.scrollTop : 0;
+        await refreshAllData();
+        if (scroller && prevScroll) scroller.scrollTop = prevScroll;
+        requestAnimationFrame(applyHighlights);
+      }, 110);
+    }
+
+    function attach() {
+      if (!window.BooLive) return false;
+      window.BooLive.on('schedule.*', (evt) => {
+        const p = evt && evt.payload ? evt.payload : {};
+        const lid = Number(p.lesson_id || (evt.entity && evt.entity.id) || 0);
+        if (evt.type === 'schedule.lesson_deleted' && lid) {
+          const cards = document.querySelectorAll(`.ttp-event[data-lesson-id="${lid}"]`);
+          if (cards.length) {
+            cards.forEach((el) => window.BooLive.exit(el, () => {}));
+            setTimeout(() => scheduleLiveRefresh(), 240);
+            return;
+          }
+        }
+        if (lid && evt.type !== 'schedule.lesson_deleted' && !window.BooLive.isSelfEvent(evt) && isEditingLesson(lid)) {
+          showConflictBanner(lid);
+          return;
+        }
+        if (lid) {
+          if (evt.type === 'schedule.lesson_created') pendingHighlight.set(lid, 'enter');
+          else if (evt.type === 'schedule.lesson_status_changed' && p.status === 'completed') pendingHighlight.set(lid, 'success');
+          else pendingHighlight.set(lid, 'pulse');
+        }
+        scheduleLiveRefresh();
+      });
+      window.BooLive.on('reconnect', () => {
+        scheduleLiveRefresh();
+      });
+      return true;
+    }
+
+    if (!attach()) {
+      document.addEventListener('DOMContentLoaded', attach, { once: true });
+    }
+  })();
+
   syncUrlQuery(false);
   updateLiveClockUI();
   renderAll();

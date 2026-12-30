@@ -2076,6 +2076,8 @@
     card.style.left = `calc(${ev._col * colW}% + 2px)`;
     card.style.width = `calc(${colW}% - 4px)`;
     card.dataset.itemId = ev.item.id;
+    const rawLessonId = ev.item.source?.lesson_id || (String(ev.item.id || '').startsWith('lesson:') ? String(ev.item.id).split(':')[1] : '');
+    if (rawLessonId) card.dataset.lessonId = String(rawLessonId);
     card.setAttribute('role', 'button');
     card.setAttribute('tabindex', '0');
 
@@ -5274,6 +5276,66 @@
       if (trigger) openSearchPopover(trigger);
     }
   }, true);
+
+  // BooStudy Live — мгновенные обновления расписания ученика без перезагрузки страницы
+  (function wireBooLiveStudent() {
+    let syncTimer = null;
+    const pendingHighlight = new Map();
+
+    function applyHighlights() {
+      if (!window.BooLive || !pendingHighlight.size) return;
+      pendingHighlight.forEach((mode, lid) => {
+        document.querySelectorAll(`.ts4-event[data-lesson-id="${lid}"], [data-lesson-id="${lid}"]`).forEach((el) => {
+          if (mode === 'enter') window.BooLive.enter(el);
+          else if (mode === 'success') window.BooLive.pulse(el, 'success');
+          else window.BooLive.pulse(el, 'accent');
+        });
+      });
+      pendingHighlight.clear();
+    }
+
+    function scheduleLiveRefresh() {
+      if (syncTimer) clearTimeout(syncTimer);
+      syncTimer = setTimeout(async () => {
+        syncTimer = null;
+        const scroller = document.querySelector('.ts4-grid-scroll, .ts4-main, main');
+        const prevScroll = scroller ? scroller.scrollTop : 0;
+        await loadAll();
+        if (scroller && prevScroll) scroller.scrollTop = prevScroll;
+        requestAnimationFrame(applyHighlights);
+      }, 110);
+    }
+
+    function attach() {
+      if (!window.BooLive) return false;
+      window.BooLive.on('schedule.*', (evt) => {
+        const p = evt && evt.payload ? evt.payload : {};
+        const lid = Number(p.lesson_id || (evt.entity && evt.entity.id) || 0);
+        if (evt.type === 'schedule.lesson_deleted' && lid) {
+          const cards = document.querySelectorAll(`.ts4-event[data-lesson-id="${lid}"], [data-lesson-id="${lid}"]`);
+          if (cards.length) {
+            cards.forEach((el) => window.BooLive.exit(el, () => {}));
+            setTimeout(() => scheduleLiveRefresh(), 240);
+            return;
+          }
+        }
+        if (lid) {
+          if (evt.type === 'schedule.lesson_created') pendingHighlight.set(lid, 'enter');
+          else if (evt.type === 'schedule.lesson_status_changed' && p.status === 'completed') pendingHighlight.set(lid, 'success');
+          else pendingHighlight.set(lid, 'pulse');
+        }
+        scheduleLiveRefresh();
+      });
+      window.BooLive.on('reconnect', () => {
+        scheduleLiveRefresh();
+      });
+      return true;
+    }
+
+    if (!attach()) {
+      document.addEventListener('DOMContentLoaded', attach, { once: true });
+    }
+  })();
 
   // Start
   loadAll();

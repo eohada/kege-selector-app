@@ -1,0 +1,679 @@
+/*! BooStudy Live — единый клиентский слой реального времени, тостов и плавных действий */
+(function (window, document) {
+  'use strict';
+
+  if (window.BooLive && window.BooLive.__initialized) {
+    return;
+  }
+
+  const MAX_TOASTS = 3;
+  const DEDUPE_LIMIT = 240;
+  const DEFAULT_TOAST_MS = 4800;
+
+  let boot = null;
+  let socket = null;
+  let bc = null;
+  let offlinePillEl = null;
+  let offlineTimer = null;
+  let toastStackEl = null;
+  let tokenRefreshTimer = null;
+  let wasConnectedOnce = false;
+  let currentToken = null;
+  let isConnected = false;
+
+  const listeners = new Map(); // pattern -> Set<fn>
+  const seenIds = [];
+  const seenSet = new Set();
+
+  function readBootConfig() {
+    if (boot) return boot;
+    try {
+      const el = document.getElementById('boo-live-boot');
+      if (el && el.textContent) {
+        boot = JSON.parse(el.textContent);
+        if (boot && boot.token) {
+          currentToken = boot.token;
+        }
+      }
+    } catch (_) {
+      boot = null;
+    }
+    return boot;
+  }
+
+  function getCsrfToken() {
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    return meta ? meta.getAttribute('content') || '' : '';
+  }
+
+  function getEnv() {
+    const cfg = readBootConfig();
+    return (cfg && cfg.env) || 'prod';
+  }
+
+  function getUserId() {
+    const cfg = readBootConfig();
+    return cfg && cfg.user_id ? Number(cfg.user_id) : 0;
+  }
+
+  function getRole() {
+    const cfg = readBootConfig();
+    return (cfg && cfg.role) || '';
+  }
+
+  function isSelfEvent(evt) {
+    const uid = getUserId();
+    return !!(uid && evt && evt.actor_id && Number(evt.actor_id) === uid);
+  }
+
+  function markSeen(id) {
+    if (!id) return true;
+    if (seenSet.has(id)) return false;
+    seenSet.add(id);
+    seenIds.push(id);
+    if (seenIds.length > DEDUPE_LIMIT) {
+      const old = seenIds.shift();
+      if (old) seenSet.delete(old);
+    }
+    return true;
+  }
+
+  function patternMatches(pattern, eventType) {
+    if (pattern === '*' || pattern === eventType) return true;
+    if (pattern.endsWith('.*')) {
+      const prefix = pattern.slice(0, -1);
+      return eventType.startsWith(prefix);
+    }
+    return false;
+  }
+
+  function emitLocal(eventType, evt) {
+    listeners.forEach((set, pattern) => {
+      if (!patternMatches(pattern, eventType)) return;
+      set.forEach((fn) => {
+        try {
+          fn(evt);
+        } catch (err) {
+          if (window.console && console.warn) {
+            console.warn('[BooLive] listener error for', eventType, err);
+          }
+        }
+      });
+    });
+  }
+
+  function handleIncomingEvent(evt, fromBroadcast) {
+    if (!evt || typeof evt !== 'object' || !evt.type) return;
+    if (evt.env && evt.env !== getEnv()) return;
+    if (evt.id && !markSeen(evt.id)) return;
+
+    if (!fromBroadcast && bc) {
+      try {
+        bc.postMessage({ kind: 'live_event', event: evt });
+      } catch (_) {}
+    }
+
+    // Встроенная обработка уведомлений и баланса
+    try {
+      handleBuiltinSideEffects(evt);
+    } catch (_) {}
+
+    emitLocal(evt.type, evt);
+  }
+
+  function formatRuDateShort(iso) {
+    if (!iso) return '';
+    try {
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return '';
+      const tzMeta = document.querySelector('meta[name="user-timezone-effective"]');
+      const tz = (tzMeta && tzMeta.getAttribute('content')) || 'Europe/Moscow';
+      return new Intl.DateTimeFormat('ru-RU', {
+        timeZone: tz,
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(d);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function handleBuiltinSideEffects(evt) {
+    const type = evt.type;
+    const payload = evt.payload || {};
+    const self = isSelfEvent(evt);
+
+    // 1. Обновление счётчика уведомлений (колокольчик)
+    if (type === 'notification.created') {
+      document.querySelectorAll('[data-boo-live-notif-badge], .notif-badge, .notification-badge').forEach((el) => {
+        const cur = parseInt((el.textContent || '0').replace(/\D+/g, ''), 10) || 0;
+        const next = cur + 1;
+        el.textContent = next > 99 ? '99+' : String(next);
+        el.classList.remove('hidden', 'd-none');
+        el.style.display = '';
+        pulseEl(el, 'success');
+      });
+      // Не дублируем тост для событий расписания/баланса — для них уже пришёл специализированный живой тост
+      const kind = String(payload.kind || '').toLowerCase();
+      const dedupedKinds = new Set([
+        'lesson_scheduled',
+        'lesson_rescheduled',
+        'lesson_cancelled',
+        'lesson_balance_changed',
+        'balance_changed',
+      ]);
+      if (!self && !dedupedKinds.has(kind)) {
+        toast({
+          title: payload.title || 'Новое уведомление',
+          body: payload.body || '',
+          kind: 'info',
+          href: payload.link_url || null,
+        });
+      }
+      return;
+    }
+
+    // 2. Автоматическое обновление баланса уроков на любых страницах
+    if (type === 'balance.updated') {
+      const sid = String(payload.student_id || '');
+      const suid = String(payload.student_user_id || '');
+      const afterVal = payload.after;
+      if (afterVal !== undefined && afterVal !== null) {
+        document.querySelectorAll('[data-boo-balance-student-id], [data-boo-balance-user-id]').forEach((el) => {
+          const matchS = sid && el.getAttribute('data-boo-balance-student-id') === sid;
+          const matchU = suid && el.getAttribute('data-boo-balance-user-id') === suid;
+          if (!matchS && !matchU) return;
+          el.textContent = String(afterVal);
+          pulseEl(el, Number(payload.delta || 0) >= 0 ? 'success' : 'accent');
+        });
+      }
+      if (!self && getRole() !== 'admin') {
+        const delta = Number(payload.delta || 0);
+        const sign = delta > 0 ? `+${delta}` : String(delta);
+        toast({
+          title: 'Баланс уроков обновлён',
+          body: `Осталось: ${afterVal} (${sign})`,
+          kind: delta >= 0 ? 'success' : 'info',
+          href: '/schedule',
+        });
+      }
+      return;
+    }
+
+    // 3. Деликатные тосты для расписания только для ДРУГОЙ роли/пользователя (без двойного спама актору)
+    if (!self && type.startsWith('schedule.')) {
+      const topic = payload.topic || 'Урок';
+      const when = formatRuDateShort(payload.lesson_date);
+      const isSchedulePage = window.location.pathname.startsWith('/schedule');
+      const href = isSchedulePage ? null : '/schedule';
+      if (type === 'schedule.lesson_created') {
+        toast({
+          title: `Добавлен урок: ${topic}`,
+          body: when ? when : (payload.teacher_name || ''),
+          kind: 'success',
+          href,
+        });
+      } else if (type === 'schedule.lesson_updated') {
+        toast({
+          title: `Обновлён урок: ${topic}`,
+          body: when ? `Новое время: ${when}` : 'Детали урока изменились',
+          kind: 'info',
+          href,
+        });
+      } else if (type === 'schedule.lesson_status_changed') {
+        const statusMap = {
+          planned: 'Запланирован',
+          in_progress: 'Идёт сейчас',
+          completed: 'Проведён',
+          cancelled: 'Отменён',
+        };
+        const stLabel = statusMap[payload.status] || payload.status || 'Обновлён';
+        toast({
+          title: `${topic}: ${stLabel}`,
+          body: when || '',
+          kind: payload.status === 'cancelled' ? 'warning' : (payload.status === 'completed' ? 'success' : 'info'),
+          href,
+        });
+      } else if (type === 'schedule.lesson_deleted') {
+        toast({
+          title: `Урок удалён: ${topic}`,
+          body: when || '',
+          kind: 'warning',
+          href,
+        });
+      }
+    }
+  }
+
+  function ensureToastStack() {
+    if (toastStackEl && document.body && document.body.contains(toastStackEl)) {
+      return toastStackEl;
+    }
+    toastStackEl = document.createElement('div');
+    toastStackEl.className = 'boo-live-toast-stack';
+    toastStackEl.setAttribute('aria-live', 'polite');
+    toastStackEl.setAttribute('aria-atomic', 'false');
+    (document.body || document.documentElement).appendChild(toastStackEl);
+    return toastStackEl;
+  }
+
+  function iconSvgForKind(kind) {
+    if (kind === 'success') {
+      return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+    }
+    if (kind === 'warning') {
+      return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>';
+    }
+    if (kind === 'error') {
+      return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>';
+    }
+    return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>';
+  }
+
+  function toast(opts) {
+    if (!opts) return null;
+    const cfg = typeof opts === 'string' ? { title: opts } : opts;
+    const title = String(cfg.title || '').trim();
+    const body = String(cfg.body || '').trim();
+    if (!title && !body) return null;
+
+    const kind = cfg.kind || 'info';
+    const duration = typeof cfg.duration === 'number' ? cfg.duration : DEFAULT_TOAST_MS;
+    const stack = ensureToastStack();
+
+    while (stack.children.length >= MAX_TOASTS) {
+      stack.firstElementChild.remove();
+    }
+
+    const el = document.createElement('div');
+    el.className = 'boo-live-toast' + (cfg.href ? ' is-clickable' : '');
+    el.setAttribute('data-kind', kind);
+    el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+
+    const iconWrap = document.createElement('div');
+    iconWrap.className = 'boo-live-toast-icon';
+    iconWrap.innerHTML = iconSvgForKind(kind);
+
+    const content = document.createElement('div');
+    content.className = 'boo-live-toast-content';
+    if (title) {
+      const tEl = document.createElement('div');
+      tEl.className = 'boo-live-toast-title';
+      tEl.textContent = title;
+      content.appendChild(tEl);
+    }
+    if (body) {
+      const bEl = document.createElement('div');
+      bEl.className = 'boo-live-toast-body';
+      bEl.textContent = body;
+      content.appendChild(bEl);
+    }
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'boo-live-toast-close';
+    closeBtn.setAttribute('aria-label', 'Закрыть уведомление');
+    closeBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+
+    let closed = false;
+    let timer = null;
+    function dismiss() {
+      if (closed) return;
+      closed = true;
+      if (timer) clearTimeout(timer);
+      el.classList.remove('is-visible');
+      el.classList.add('is-leaving');
+      setTimeout(() => el.remove(), 220);
+    }
+
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      dismiss();
+    });
+
+    if (cfg.href) {
+      el.addEventListener('click', () => {
+        dismiss();
+        window.location.href = cfg.href;
+      });
+    } else if (typeof cfg.onClick === 'function') {
+      el.classList.add('is-clickable');
+      el.addEventListener('click', () => {
+        dismiss();
+        cfg.onClick();
+      });
+    }
+
+    el.appendChild(iconWrap);
+    el.appendChild(content);
+    el.appendChild(closeBtn);
+
+    if (duration > 0) {
+      const bar = document.createElement('div');
+      bar.className = 'boo-live-toast-progress';
+      bar.style.animationDuration = `${duration}ms`;
+      el.appendChild(bar);
+      timer = setTimeout(dismiss, duration);
+    }
+
+    stack.appendChild(el);
+    requestAnimationFrame(() => el.classList.add('is-visible'));
+    emitLocal('toast', { title, body, kind });
+    return { dismiss, el };
+  }
+
+  function showOfflinePill(show) {
+    if (!show) {
+      if (offlineTimer) {
+        clearTimeout(offlineTimer);
+        offlineTimer = null;
+      }
+      if (offlinePillEl) {
+        offlinePillEl.classList.remove('is-visible');
+      }
+      return;
+    }
+    if (offlineTimer) return;
+    offlineTimer = setTimeout(() => {
+      if (isConnected) return;
+      if (!offlinePillEl) {
+        offlinePillEl = document.createElement('div');
+        offlinePillEl.className = 'boo-live-offline-pill';
+        offlinePillEl.setAttribute('role', 'status');
+        offlinePillEl.innerHTML = '<span class="boo-live-offline-dot" aria-hidden="true"></span><span>Восстанавливаем связь…</span>';
+        (document.body || document.documentElement).appendChild(offlinePillEl);
+      }
+      requestAnimationFrame(() => offlinePillEl.classList.add('is-visible'));
+    }, 1800);
+  }
+
+  function pulseEl(el, variant) {
+    if (!el || !el.classList) return;
+    const cls = variant === 'success' ? 'boo-live-pulse-success' : 'boo-live-pulse';
+    el.classList.remove('boo-live-pulse', 'boo-live-pulse-success');
+    void el.offsetWidth;
+    el.classList.add(cls);
+    setTimeout(() => el.classList.remove(cls), 1300);
+  }
+
+  function enterEl(el) {
+    if (!el || !el.classList) return;
+    el.classList.add('boo-live-enter');
+    setTimeout(() => el.classList.remove('boo-live-enter'), 450);
+  }
+
+  function exitEl(el, onDone) {
+    if (!el || !el.classList) {
+      if (typeof onDone === 'function') onDone();
+      return;
+    }
+    el.classList.add('boo-live-exit');
+    setTimeout(() => {
+      if (typeof onDone === 'function') onDone();
+      else el.remove();
+    }, 280);
+  }
+
+  async function action(url, options) {
+    const opts = options || {};
+    const btn = opts.button || null;
+    if (btn && btn.dataset && btn.dataset.booBusy === '1') {
+      return { ok: false, skipped: true };
+    }
+    if (btn) {
+      btn.dataset.booBusy = '1';
+      btn.disabled = true;
+      btn.classList.add('boo-btn-busy');
+    }
+    const headers = Object.assign(
+      {
+        Accept: 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        'X-CSRFToken': getCsrfToken(),
+      },
+      opts.headers || {}
+    );
+    const fetchOpts = {
+      method: opts.method || 'POST',
+      credentials: 'same-origin',
+      headers,
+    };
+    if (opts.body !== undefined) {
+      if (opts.body instanceof FormData) {
+        fetchOpts.body = opts.body;
+      } else {
+        headers['Content-Type'] = 'application/json';
+        fetchOpts.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body);
+      }
+    }
+    try {
+      const resp = await fetch(url, fetchOpts);
+      const isJson = (resp.headers.get('content-type') || '').includes('application/json');
+      const data = isJson ? await resp.json() : await resp.text();
+      if (!resp.ok || (isJson && data && data.success === false) || (isJson && data && data.ok === false)) {
+        const msg =
+          (isJson && data && (data.error || data.message)) ||
+          opts.errorMessage ||
+          `Не удалось выполнить действие (${resp.status})`;
+        if (typeof opts.onRollback === 'function') opts.onRollback(data, resp);
+        if (opts.silentError !== true) {
+          toast({ title: 'Ошибка', body: String(msg), kind: 'error' });
+        }
+        return { ok: false, status: resp.status, data, error: String(msg) };
+      }
+      if (opts.successMessage) {
+        toast({ title: opts.successMessage, kind: 'success' });
+      }
+      return { ok: true, status: resp.status, data };
+    } catch (err) {
+      if (typeof opts.onRollback === 'function') opts.onRollback(null, null);
+      const msg = opts.errorMessage || 'Нет связи с сервером. Попробуйте ещё раз.';
+      if (opts.silentError !== true) {
+        toast({ title: 'Ошибка сети', body: msg, kind: 'error' });
+      }
+      return { ok: false, status: 0, error: msg };
+    } finally {
+      if (btn) {
+        delete btn.dataset.booBusy;
+        btn.disabled = false;
+        btn.classList.remove('boo-btn-busy');
+      }
+    }
+  }
+
+  async function fetchFreshToken() {
+    const resp = await fetch('/api/live/token', {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
+    });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    if (data && data.ok && data.token) {
+      currentToken = data.token;
+      boot = Object.assign(boot || {}, {
+        env: data.env,
+        user_id: data.user_id,
+        role: data.role,
+        is_impersonating: data.is_impersonating,
+        token: data.token,
+      });
+      return data;
+    }
+    return null;
+  }
+
+  function scheduleTokenRefresh(ttlSeconds) {
+    if (tokenRefreshTimer) clearTimeout(tokenRefreshTimer);
+    const ms = Math.max(60000, ((Number(ttlSeconds) || 900) - 90) * 1000);
+    tokenRefreshTimer = setTimeout(async () => {
+      try {
+        const data = await fetchFreshToken();
+        if (data && socket && socket.connected) {
+          socket.emit('live:refresh_token', { token: data.token });
+        }
+        if (data) scheduleTokenRefresh(data.ttl_seconds);
+      } catch (_) {}
+    }, ms);
+  }
+
+  function setupBroadcastChannel() {
+    if (typeof window.BroadcastChannel !== 'function') return;
+    const uid = getUserId();
+    if (!uid) return;
+    const chName = `boostudy_live_${getEnv()}_${uid}`;
+    try {
+      bc = new BroadcastChannel(chName);
+      bc.onmessage = (msg) => {
+        const data = msg && msg.data;
+        if (!data || typeof data !== 'object') return;
+        if (data.kind === 'live_event' && data.event) {
+          handleIncomingEvent(data.event, true);
+        } else if (data.kind === 'impersonation_changed') {
+          emitLocal('auth.impersonation_changed', data);
+          window.location.reload();
+        } else if (data.kind === 'logout') {
+          window.location.href = '/login';
+        }
+      };
+    } catch (_) {
+      bc = null;
+    }
+  }
+
+  function loadSocketIoClient(cb) {
+    if (typeof window.io === 'function') {
+      cb();
+      return;
+    }
+    const existing = document.querySelector('script[data-boo-live-sio="1"]');
+    if (existing) {
+      existing.addEventListener('load', cb, { once: true });
+      return;
+    }
+    const s = document.createElement('script');
+    s.src = '/static/js/socket.io.min.js?v=4.7.2';
+    s.async = true;
+    s.dataset.booLiveSio = '1';
+    s.onload = cb;
+    (document.head || document.documentElement).appendChild(s);
+  }
+
+  function connect() {
+    const cfg = readBootConfig();
+    if (!cfg || !cfg.user_id) return;
+
+    setupBroadcastChannel();
+
+    loadSocketIoClient(async () => {
+      if (typeof window.io !== 'function') return;
+      if (!currentToken) {
+        const fresh = await fetchFreshToken().catch(() => null);
+        if (!fresh) return;
+      }
+
+      socket = window.io('/live', {
+        path: '/socket.io',
+        transports: ['websocket', 'polling'],
+        reconnection: true,
+        reconnectionDelay: 1000,
+        reconnectionDelayMax: 15000,
+        randomizationFactor: 0.4,
+        auth: (cb) => cb({ token: currentToken }),
+      });
+
+      socket.on('connect', () => {
+        isConnected = true;
+        showOfflinePill(false);
+        if (wasConnectedOnce) {
+          emitLocal('reconnect', { env: getEnv(), ts: Date.now() });
+        }
+        wasConnectedOnce = true;
+      });
+
+      socket.on('live:ready', (meta) => {
+        isConnected = true;
+        showOfflinePill(false);
+        emitLocal('ready', meta || {});
+      });
+
+      socket.on('live:event', (evt) => {
+        handleIncomingEvent(evt, false);
+      });
+
+      socket.on('disconnect', () => {
+        isConnected = false;
+        showOfflinePill(true);
+      });
+
+      socket.on('connect_error', async () => {
+        isConnected = false;
+        showOfflinePill(true);
+        // Токен мог истечь — тихо обновим перед следующим переподключением
+        try {
+          const fresh = await fetchFreshToken();
+          if (fresh) currentToken = fresh.token;
+        } catch (_) {}
+      });
+
+      scheduleTokenRefresh(900);
+    });
+  }
+
+  async function notifyImpersonationChanged() {
+    try {
+      const fresh = await fetchFreshToken();
+      if (fresh && socket && socket.connected) {
+        socket.emit('live:refresh_token', { token: fresh.token });
+      }
+      if (bc) bc.postMessage({ kind: 'impersonation_changed', ts: Date.now() });
+    } catch (_) {}
+  }
+
+  function notifyLogout() {
+    try {
+      if (bc) bc.postMessage({ kind: 'logout', ts: Date.now() });
+    } catch (_) {}
+  }
+
+  const BooLive = {
+    __initialized: true,
+    on(pattern, handler) {
+      if (!pattern || typeof handler !== 'function') return () => {};
+      let set = listeners.get(pattern);
+      if (!set) {
+        set = new Set();
+        listeners.set(pattern, set);
+      }
+      set.add(handler);
+      return () => set.delete(handler);
+    },
+    off(pattern, handler) {
+      const set = listeners.get(pattern);
+      if (set) set.delete(handler);
+    },
+    toast,
+    action,
+    pulse: pulseEl,
+    enter: enterEl,
+    exit: exitEl,
+    isSelfEvent,
+    isConnected: () => isConnected,
+    getEnv,
+    getUserId,
+    getRole,
+    refreshToken: fetchFreshToken,
+    notifyImpersonationChanged,
+    notifyLogout,
+    _handleIncomingEvent: (evt) => handleIncomingEvent(evt, false),
+  };
+
+  window.BooLive = BooLive;
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', connect, { once: true });
+  } else {
+    connect();
+  }
+})(window, document);

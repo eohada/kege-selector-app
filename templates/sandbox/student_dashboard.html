@@ -142,7 +142,7 @@
       </div>
     </article>
 
-    <aside class="student-dashboard-schedule bs-dashboard-card">
+    <aside class="student-dashboard-schedule bs-dashboard-card" data-boo-live-schedule-widget>
       <div class="student-dashboard-card-heading">
         <div class="student-dashboard-heading-title"><span class="student-dashboard-heading-icon is-green"><i class="ph-bold ph-calendar-blank" aria-hidden="true"></i></span><h2>Расписание</h2></div>
         <a href="{{ url_for('schedule.schedule') }}" class="text-xs font-bold text-indigo-600 hover:text-indigo-700 transition flex items-center gap-1">Всё расписание <i class="ph ph-arrow-right"></i></a>
@@ -751,5 +751,31 @@ function resetPrepChecklist() {
   });
   updateChecklistProgress(false);
 }
+(function wireBooLiveStudentDashboard() {
+  let t = null;
+  function softRefreshSchedule() {
+    if (t) clearTimeout(t);
+    t = setTimeout(async () => {
+      try {
+        const resp = await fetch(window.location.href, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+        if (!resp.ok) return;
+        const doc = new DOMParser().parseFromString(await resp.text(), 'text/html');
+        const cur = document.querySelector('[data-boo-live-schedule-widget]');
+        const next = doc.querySelector('[data-boo-live-schedule-widget]');
+        if (cur && next) {
+          cur.innerHTML = next.innerHTML;
+          if (window.BooLive) window.BooLive.pulse(cur, 'accent');
+        }
+      } catch (_) {}
+    }, 180);
+  }
+  function attach() {
+    if (!window.BooLive) return false;
+    window.BooLive.on('schedule.*', softRefreshSchedule);
+    window.BooLive.on('balance.updated', softRefreshSchedule);
+    return true;
+  }
+  if (!attach()) document.addEventListener('DOMContentLoaded', attach, { once: true });
+})();
 </script>
 {% endblock %}

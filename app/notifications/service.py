@@ -157,6 +157,20 @@ def notify_user(user_id: int, *, kind: str, title: str, body: str | None = None,
         meta=meta,
     )
     db.session.add(n)
+    try:
+        from app.realtime.events import emit_notification_created
+        emit_notification_created(
+            user_id=user_id,
+            notification_id=getattr(n, 'id', None),
+            kind=kind or 'generic',
+            title=title or '',
+            body=body,
+            link_url=link_url,
+            actor_id=int(actor_uid) if actor_uid is not None else None,
+            defer_to_commit=True,
+        )
+    except Exception:
+        pass
 
     # Mirror important in-app notifications to Telegram when the user has it enabled.
     # This keeps the platform notification model and Telegram delivery in sync.

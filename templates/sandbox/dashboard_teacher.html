@@ -1067,6 +1067,22 @@ function submitQuickStudent(e) {
   const category = document.getElementById('manualCategory').value;
   const telegram = document.getElementById('manualTelegram').value;
 
+  if (window.BooLive) {
+    const submitBtn = e.submitter || e.target.querySelector('button[type="submit"]');
+    window.BooLive.action('/api/teacher-dashboard/quick-student', {
+      method: 'POST',
+      button: submitBtn,
+      body: { name, target_score, category, telegram },
+      successMessage: 'Ученик добавлен',
+      errorMessage: 'Ошибка при создании ученика',
+    }).then((res) => {
+      if (res.ok) {
+        closeAddStudentModal();
+        refreshDashboardSoft();
+      }
+    });
+    return;
+  }
   fetch('/api/teacher-dashboard/quick-student', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1076,15 +1092,29 @@ function submitQuickStudent(e) {
   .then(data => {
     if (data.success) {
       closeAddStudentModal();
-      window.location.reload();
-    } else {
-      alert(data.message || 'Ошибка при создании ученика');
+      refreshDashboardSoft();
+    } else if (window.BooLive) {
+      window.BooLive.toast({ title: data.message || 'Ошибка при создании ученика', kind: 'error' });
     }
   })
-  .catch(err => {
-    console.error(err);
-    alert('Не удалось создать ученика');
+  .catch(() => {
+    if (window.BooLive) window.BooLive.toast({ title: 'Не удалось создать ученика', kind: 'error' });
   });
+}
+
+function refreshDashboardSoft() {
+  return fetch(window.location.href, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+    .then(r => r.ok ? r.text() : null)
+    .then(html => {
+      if (!html) return;
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const curMain = document.querySelector('.td-shell, .bs-dashboard-main, main');
+      const nextMain = doc.querySelector('.td-shell, .bs-dashboard-main, main');
+      if (curMain && nextMain) {
+        curMain.innerHTML = nextMain.innerHTML;
+      }
+    })
+    .catch(() => {});
 }
 
 function submitAddLesson(e) {
@@ -1096,7 +1126,30 @@ function submitAddLesson(e) {
   const duration = document.getElementById('lessonDurationSelect').value;
 
   if (!student_id) {
-    alert('Выберите ученика или добавьте нового');
+    if (window.BooLive) window.BooLive.toast({ title: 'Выберите ученика или добавьте нового', kind: 'warning' });
+    return;
+  }
+
+  if (window.BooLive) {
+    const submitBtn = e.submitter || e.target.querySelector('button[type="submit"]');
+    window.BooLive.action('/api/schedule/create_lesson', {
+      method: 'POST',
+      button: submitBtn,
+      body: {
+        student_id: parseInt(student_id),
+        date: dateVal,
+        time: timeVal,
+        topic: topic || 'Индивидуальное занятие',
+        duration: parseInt(duration) || 60
+      },
+      successMessage: 'Урок добавлен в расписание',
+      errorMessage: 'Ошибка создания урока',
+    }).then((res) => {
+      if (res.ok) {
+        closeAddLessonModal();
+        refreshDashboardSoft();
+      }
+    });
     return;
   }
 
@@ -1115,14 +1168,13 @@ function submitAddLesson(e) {
   .then(data => {
     if (data.status === 'success' || data.success) {
       closeAddLessonModal();
-      window.location.reload();
-    } else {
-      alert(data.message || 'Ошибка создания урока');
+      refreshDashboardSoft();
+    } else if (window.BooLive) {
+      window.BooLive.toast({ title: data.message || 'Ошибка создания урока', kind: 'error' });
     }
   })
-  .catch(err => {
-    console.error(err);
-    alert('Не удалось создать урок');
+  .catch(() => {
+    if (window.BooLive) window.BooLive.toast({ title: 'Не удалось создать урок', kind: 'error' });
   });
 }
 
@@ -1313,5 +1365,19 @@ function switchChartTab(mode) {
 }
 
 renderTeacherChart('7d');
+(function wireBooLiveTeacherDashboard() {
+  let t = null;
+  function attach() {
+    if (!window.BooLive) return false;
+    window.BooLive.on('schedule.*', () => {
+      if (t) clearTimeout(t);
+      t = setTimeout(() => {
+        if (typeof refreshDashboardSoft === 'function') refreshDashboardSoft();
+      }, 220);
+    });
+    return true;
+  }
+  if (!attach()) document.addEventListener('DOMContentLoaded', attach, { once: true });
+})();
 </script>
 {% endblock %}

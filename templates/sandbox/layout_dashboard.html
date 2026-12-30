@@ -23,6 +23,7 @@
   </script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/admin-ui.css') }}?v={{ asset_ver('css/admin-ui.css') }}">
   {% endif %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/boo-live.css') }}?v={{ asset_ver('css/boo-live.css') }}">
   <script src="{{ url_for('static', filename='vendor/phosphor/index.js') }}?v=2.1.2"></script>
   {% block extra_head %}{% endblock %}
 </head>
@@ -608,6 +609,7 @@
       }());
     }());
   </script>
+  {% include 'sandbox/components/_boo_live_assets.html' %}
   {% block extra_scripts %}{% endblock %}
 </body>
 </html>
