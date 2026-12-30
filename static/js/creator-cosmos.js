@@ -1,6 +1,7 @@
 /* ==========================================================================
-   BooStudy Creator Edition — Interactive Snow-Cosmic Engine (v3.36.0)
-   Loaded EXCLUSIVELY on the Creator's profile. Zero native alert/confirm/prompt.
+   BooStudy Creator Edition — Light Ice Cosmos Foreground Snow (v3.36.1)
+   Canvas renders ABOVE all cards/modules (pointer-events: none), BELOW modals.
+   Zero native alert/confirm/prompt.
    ========================================================================== */
 (() => {
   'use strict';
@@ -20,7 +21,7 @@
     const lvlTrigger = document.getElementById('cc-lvl777-trigger');
     const mascot = document.getElementById('cc-cosmic-mascot');
 
-    // ---------------- FX Preference ----------------
+    // ---------------- Snow Preference ----------------
     let savedFx = null;
     try {
       savedFx = window.localStorage.getItem(FX_STORAGE_KEY);
@@ -40,43 +41,47 @@
         fxBtn.setAttribute('aria-pressed', fxEnabled ? 'true' : 'false');
       }
       if (fxLabel) {
-        fxLabel.textContent = fxEnabled ? 'Эффекты: Вкл' : 'Эффекты: Выкл';
+        fxLabel.textContent = fxEnabled ? 'Снег: Вкл' : 'Снег: Выкл';
       }
     }
 
-    // ---------------- 2-Layer Snow & Starfield Canvas ----------------
+    // ---------------- Foreground Ice Snow & Stardust Canvas ----------------
     const ctx = canvas ? canvas.getContext('2d') : null;
     let width = 0;
     let height = 0;
     let dpr = 1;
-    let stars = [];
-    let flakes = [];
+    let particles = [];
+
+    const PALETTE = [
+      { stroke: '#38bdf8', fill: '#38bdf8', glow: 'rgba(56, 189, 248, 0.45)' },
+      { stroke: '#818cf8', fill: '#818cf8', glow: 'rgba(129, 140, 248, 0.42)' },
+      { stroke: '#94a3b8', fill: '#94a3b8', glow: 'rgba(148, 163, 184, 0.35)' },
+      { stroke: '#0ea5e9', fill: '#7dd3fc', glow: 'rgba(14, 165, 233, 0.42)' },
+    ];
 
     function seedParticles() {
-      const starCount = Math.min(115, Math.max(42, Math.round((width * height) / 14000)));
-      const flakeCount = Math.min(72, Math.max(26, Math.round((width * height) / 22000)));
-
-      stars = Array.from({ length: starCount }, () => ({
-        x: Math.random() * width,
-        y: Math.random() * height,
-        r: Math.random() * 1.45 + 0.35,
-        phase: Math.random() * Math.PI * 2,
-        speed: Math.random() * 0.018 + 0.006,
-        hue: Math.random() < 0.25 ? '#c4b5fd' : Math.random() < 0.55 ? '#bae6fd' : '#f8fafc',
-        depth: Math.random() * 0.65 + 0.2,
-      }));
-
-      flakes = Array.from({ length: flakeCount }, () => ({
-        x: Math.random() * width,
-        y: Math.random() * height,
-        r: Math.random() * 2.4 + 0.7,
-        vy: Math.random() * 0.55 + 0.18,
-        vx: (Math.random() - 0.5) * 0.26,
-        swayPhase: Math.random() * Math.PI * 2,
-        swaySpeed: Math.random() * 0.015 + 0.006,
-        alpha: Math.random() * 0.52 + 0.18,
-        depth: Math.random() * 0.8 + 0.35,
-      }));
+      const area = width * height;
+      const target = Math.min(60, Math.max(28, Math.round(area / 19500)));
+      particles = Array.from({ length: target }, (_, idx) => {
+        const roll = Math.random();
+        const kind = roll < 0.24 ? 'crystal' : roll < 0.52 ? 'spark' : 'dust';
+        const color = PALETTE[idx % PALETTE.length];
+        return {
+          kind,
+          x: Math.random() * width,
+          y: Math.random() * height,
+          r: kind === 'crystal' ? Math.random() * 3.8 + 4.8 : kind === 'spark' ? Math.random() * 2.1 + 1.8 : Math.random() * 1.9 + 1.1,
+          vx: Math.random() * 0.32 + 0.08, // gentle diagonal drift
+          vy: kind === 'crystal' ? Math.random() * 0.42 + 0.26 : Math.random() * 0.56 + 0.22,
+          swayPhase: Math.random() * Math.PI * 2,
+          swaySpeed: Math.random() * 0.016 + 0.007,
+          rot: Math.random() * Math.PI * 2,
+          rotSpeed: (Math.random() - 0.5) * 0.014,
+          alpha: Math.random() * 0.36 + 0.36, // 0.36 - 0.72: crisp on light cards
+          depth: Math.random() * 0.75 + 0.35,
+          color,
+        };
+      });
     }
 
     function resizeCanvas() {
@@ -93,59 +98,99 @@
       seedParticles();
     }
 
+    function drawCrystalSnowflake(x, y, radius, rotation, color, alpha) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rotation);
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = color.stroke;
+      ctx.lineWidth = Math.max(1.05, radius * 0.16);
+      ctx.lineCap = 'round';
+
+      for (let arm = 0; arm < 6; arm += 1) {
+        ctx.rotate(Math.PI / 3);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -radius);
+        // tiny icy chevron branches
+        const bPos = -radius * 0.6;
+        const bLen = radius * 0.28;
+        ctx.moveTo(0, bPos);
+        ctx.lineTo(-bLen, bPos - bLen * 0.7);
+        ctx.moveTo(0, bPos);
+        ctx.lineTo(bLen, bPos - bLen * 0.7);
+        ctx.stroke();
+      }
+      // soft white luminous center
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(1.1, radius * 0.2), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawStarSpark(x, y, r, color, alpha) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = color.fill;
+      ctx.beginPath();
+      const inner = r * 0.34;
+      for (let i = 0; i < 8; i += 1) {
+        const angle = (Math.PI / 4) * i;
+        const rad = i % 2 === 0 ? r * 1.45 : inner;
+        const px = Math.cos(angle) * rad;
+        const py = Math.sin(angle) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(0.8, r * 0.35), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     function drawFrame() {
       if (!ctx) return;
       ctx.clearRect(0, 0, width, height);
 
-      const offsetX = (pointerX - 0.5) * 26;
-      const offsetY = (pointerY - 0.5) * 16;
+      const driftX = (pointerX - 0.5) * 0.42;
+      const shiftX = (pointerX - 0.5) * 18;
+      const shiftY = (pointerY - 0.5) * 10;
 
-      // Layer 1: Twinkling nebula stars
-      for (let i = 0; i < stars.length; i += 1) {
-        const s = stars[i];
-        s.phase += s.speed;
-        const twinkle = 0.32 + 0.68 * (0.5 + 0.5 * Math.sin(s.phase));
-        const px = s.x - offsetX * s.depth * 0.45;
-        const py = s.y - offsetY * s.depth * 0.45;
+      for (let i = 0; i < particles.length; i += 1) {
+        const p = particles[i];
+        p.swayPhase += p.swaySpeed;
+        p.rot += p.rotSpeed;
+        p.y += p.vy;
+        p.x += p.vx + Math.sin(p.swayPhase) * 0.24 + driftX * p.depth;
 
-        ctx.globalAlpha = twinkle;
-        ctx.fillStyle = s.hue;
-        ctx.beginPath();
-        ctx.arc(px, py, s.r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Layer 2: Softly drifting translucent snowflakes & icy stardust
-      for (let i = 0; i < flakes.length; i += 1) {
-        const f = flakes[i];
-        f.swayPhase += f.swaySpeed;
-        f.y += f.vy;
-        f.x += f.vx + Math.sin(f.swayPhase) * 0.22 + (pointerX - 0.5) * 0.16 * f.depth;
-
-        if (f.y > height + 8) {
-          f.y = -8;
-          f.x = Math.random() * width;
+        if (p.y > height + 14) {
+          p.y = -12;
+          p.x = Math.random() * width;
         }
-        if (f.x > width + 8) f.x = -8;
-        if (f.x < -8) f.x = width + 8;
+        if (p.x > width + 14) p.x = -12;
+        if (p.x < -14) p.x = width + 12;
 
-        const fx = f.x - offsetX * f.depth * 0.6;
-        const fy = f.y - offsetY * f.depth * 0.35;
+        const px = p.x - shiftX * p.depth * 0.4;
+        const py = p.y - shiftY * p.depth * 0.25;
 
-        ctx.globalAlpha = f.alpha;
-        if (f.r > 2.0) {
-          const grad = ctx.createRadialGradient(fx, fy, 0, fx, fy, f.r * 1.9);
-          grad.addColorStop(0, 'rgba(240, 249, 255, 0.95)');
-          grad.addColorStop(0.5, 'rgba(186, 230, 253, 0.42)');
-          grad.addColorStop(1, 'rgba(125, 211, 252, 0)');
+        if (p.kind === 'crystal') {
+          drawCrystalSnowflake(px, py, p.r, p.rot, p.color, p.alpha);
+        } else if (p.kind === 'spark') {
+          drawStarSpark(px, py, p.r, p.color, p.alpha * 0.92);
+        } else {
+          ctx.globalAlpha = p.alpha * 0.85;
+          const grad = ctx.createRadialGradient(px, py, 0, px, py, p.r * 1.9);
+          grad.addColorStop(0, '#ffffff');
+          grad.addColorStop(0.42, p.color.fill);
+          grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
           ctx.fillStyle = grad;
           ctx.beginPath();
-          ctx.arc(fx, fy, f.r * 1.9, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          ctx.fillStyle = '#e0f2fe';
-          ctx.beginPath();
-          ctx.arc(fx, fy, f.r, 0, Math.PI * 2);
+          ctx.arc(px, py, p.r * 1.9, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -213,32 +258,7 @@
       pointerY = (ev.clientY - rect.top) / rect.height;
     }, { passive: true });
 
-    // ---------------- Live Asia/Tomsk Clock ----------------
-    const clockEl = document.getElementById('cc-tomsk-clock');
-    if (clockEl) {
-      const tz = clockEl.dataset.timezone || 'Asia/Tomsk';
-      let formatter = null;
-      try {
-        formatter = new Intl.DateTimeFormat('ru-RU', {
-          timeZone: tz,
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-          hour12: false,
-        });
-      } catch (_) {
-        formatter = null;
-      }
-      const tick = () => {
-        if (formatter) {
-          clockEl.textContent = formatter.format(new Date());
-        }
-      };
-      tick();
-      window.setInterval(tick, 1000);
-    }
-
-    // ---------------- 3D Holographic Tilt + Frost Glare ----------------
+    // ---------------- Subtle 3D Holographic Tilt + Frost Glare ----------------
     if (!prefersReducedMotion) {
       const tiltCards = universe.querySelectorAll('.cc-tilt-card');
       tiltCards.forEach((card) => {
@@ -248,8 +268,8 @@
           if (!rect.width || !rect.height) return;
           const x = (ev.clientX - rect.left) / rect.width;
           const y = (ev.clientY - rect.top) / rect.height;
-          const ry = (x - 0.5) * 9;
-          const rx = (0.5 - y) * 9;
+          const ry = (x - 0.5) * 6.5;
+          const rx = (0.5 - y) * 6.5;
           card.style.setProperty('--cc-rx', `${rx.toFixed(2)}deg`);
           card.style.setProperty('--cc-ry', `${ry.toFixed(2)}deg`);
           card.style.setProperty('--cc-gx', `${(x * 100).toFixed(1)}%`);
@@ -270,17 +290,17 @@
       const rect = anchorEl.getBoundingClientRect();
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
-      const colors = ['#f0f9ff', '#7dd3fc', '#38bdf8', '#c084fc', '#a5b4fc'];
+      const colors = ['#0ea5e9', '#38bdf8', '#4f46e5', '#818cf8', '#a855f7'];
       const count = 24;
 
       for (let i = 0; i < count; i += 1) {
         const spark = document.createElement('span');
         spark.className = 'cc-spark';
-        const size = Math.random() * 5 + 3.5;
+        const size = Math.random() * 4.5 + 3.5;
         const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.25;
-        const dist = 58 + Math.random() * 88;
+        const dist = 54 + Math.random() * 82;
         const tx = Math.cos(angle) * dist;
-        const ty = Math.sin(angle) * dist - 14;
+        const ty = Math.sin(angle) * dist - 12;
         const color = colors[i % colors.length];
 
         spark.style.width = `${size}px`;
@@ -288,10 +308,8 @@
         spark.style.left = `${cx - size / 2}px`;
         spark.style.top = `${cy - size / 2}px`;
         spark.style.background = color;
-        spark.style.boxShadow = `0 0 10px ${color}`;
-        if (i % 3 === 0) {
-          spark.style.borderRadius = '2px';
-        }
+        spark.style.boxShadow = `0 0 8px ${color}`;
+        if (i % 3 === 0) spark.style.borderRadius = '2px';
         document.body.appendChild(spark);
 
         if (typeof spark.animate === 'function') {
@@ -304,7 +322,7 @@
               },
             ],
             {
-              duration: 720 + Math.random() * 280,
+              duration: 680 + Math.random() * 260,
               easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
               fill: 'forwards',
             }
@@ -315,12 +333,8 @@
       }
     }
 
-    if (lvlTrigger) {
-      lvlTrigger.addEventListener('click', () => burstIceSparks(lvlTrigger));
-    }
-    if (mascot) {
-      mascot.addEventListener('click', () => burstIceSparks(mascot));
-    }
+    if (lvlTrigger) lvlTrigger.addEventListener('click', () => burstIceSparks(lvlTrigger));
+    if (mascot) mascot.addEventListener('click', () => burstIceSparks(mascot));
 
     // ---------------- Achievement Detail Modal ----------------
     const modal = document.getElementById('cc-ach-modal');
@@ -339,7 +353,7 @@
       if (!modal || !modalDialog) return;
       lastFocusedCard = card;
 
-      const accent = card.dataset.accent || 'cyan';
+      const accent = card.dataset.accent || 'sky';
       modalDialog.className = `cc-modal-dialog cc-accent-${accent}`;
 
       if (modalIconStage) {
@@ -348,8 +362,8 @@
         modalIconStage.innerHTML = '';
         if (iconSrc) {
           const clone = iconSrc.cloneNode(true);
-          clone.setAttribute('width', '34');
-          clone.setAttribute('height', '34');
+          clone.setAttribute('width', '28');
+          clone.setAttribute('height', '28');
           modalIconStage.appendChild(clone);
         }
       }
@@ -374,7 +388,7 @@
       lastFocusedCard = null;
     }
 
-    universe.querySelectorAll('.cc-ach-card').forEach((card) => {
+    universe.querySelectorAll('.cc-ach-tile').forEach((card) => {
       card.addEventListener('click', () => openAchievementModal(card));
     });
 

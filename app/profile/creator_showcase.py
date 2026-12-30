@@ -1,4 +1,4 @@
-"""Backend context builder for the exclusive Snow-Cosmic Creator Edition profile.
+"""Backend context builder for the exclusive Light Ice-Cosmos Creator Edition profile.
 
 Strictly activates only when ``target_user.role == 'creator'``. Never alters DB schema
 and never exposes private owner fields (email, Telegram unlink controls, edit controls)
@@ -104,7 +104,7 @@ def get_creator_streak(
 
 
 def format_spaced_int(value: int) -> str:
-    """Format an integer with thin/regular spaces as thousands separators (``15 385``)."""
+    """Format an integer with spaces as thousands separators (``15 385``)."""
     return f"{int(value):,}".replace(",", " ")
 
 
@@ -164,7 +164,7 @@ def _resolve_app_version(override: str | None = None) -> str:
 
         return get_app_version()
     except Exception:
-        return "3.36.0"
+        return "3.36.1"
 
 
 def build_creator_showcase_context(
@@ -188,11 +188,7 @@ def build_creator_showcase_context(
     raw_tz = getattr(target_user, "timezone_iana", None) or (
         getattr(profile, "timezone", None) if profile else None
     )
-    # Streak uses profile timezone if configured, falling back to Asia/Tomsk (UTC+7).
     streak_tz_obj, streak_tz_name = _resolve_zoneinfo(raw_tz or CREATOR_DEFAULT_TIMEZONE)
-    tomsk_tz_obj, tomsk_tz_name = _resolve_zoneinfo(CREATOR_DEFAULT_TIMEZONE)
-
-    now_tomsk = datetime.now(tomsk_tz_obj)
     now_streak_date = now_date if now_date is not None else datetime.now(streak_tz_obj).date()
     streak = get_creator_streak(today_local=now_streak_date, tz_name=streak_tz_name)
 
@@ -216,14 +212,13 @@ def build_creator_showcase_context(
     bio = (
         getattr(target_user, "about_me", None)
         or getattr(target_user, "custom_status", None)
-        or "Создаю BooStudy из Сибири — чтобы каждая задача, урок и строчка кода ощущались как полёт в открытый космос."
+        or "Создаю BooStudy — чтобы каждая задача, урок и строчка кода ощущались легко и вдохновляюще."
     )
     avatar_url = (
         getattr(target_user, "avatar_url", None)
         or (getattr(profile, "avatar_url", None) if profile else None)
         or "/static/images/default-avatar.svg"
     )
-    github_link = (getattr(target_user, "github_link", None) or "").strip()
 
     stat_cards = [
         {
@@ -231,38 +226,37 @@ def build_creator_showcase_context(
             "kicker": "Серия созидания",
             "value": str(streak["days"]),
             "unit": streak["word"],
-            "subtitle": f"Непрерывный импульс с {streak['since_short']}",
-            "accent": "cyan",
+            "subtitle": streak["since_label"],
+            "accent": "sky",
             "icon_key": "flame",
         },
         {
             "id": "tasks",
-            "kicker": "Вселенная задач",
+            "kicker": "Банк знаний",
             "value": tasks_display,
             "unit": "",
-            "subtitle": "В банке знаний BooStudy",
+            "subtitle": "задач на платформе",
             "accent": "indigo",
             "icon_key": "database",
         },
         {
             "id": "core",
-            "kicker": "Доступ к ядру",
+            "kicker": "Права ядра",
             "value": "ROOT · ∞",
             "unit": "",
-            "subtitle": f"Версия ядра v{version_str} · Все системы онлайн",
+            "subtitle": "абсолютный доступ",
             "accent": "violet",
             "icon_key": "shield",
         },
         {
-            "id": "orbit",
-            "kicker": "Сибирская орбита",
-            "value": now_tomsk.strftime("%H:%M:%S"),
+            "id": "system",
+            "kicker": "Ядро системы",
+            "value": f"v{version_str}",
             "unit": "",
-            "subtitle": f"{tomsk_tz_name} · Командный центр",
-            "accent": "frost",
+            "subtitle": "экосистема онлайн",
+            "accent": "emerald",
             "icon_key": "orbit",
-            "is_live_clock": True,
-            "timezone": tomsk_tz_name,
+            "is_online": True,
         },
     ]
 
@@ -272,44 +266,43 @@ def build_creator_showcase_context(
             "title": "Архитектор Миров",
             "rarity": "ORIGIN",
             "rarity_label": "ORIGIN",
-            "short_desc": "Спроектировал и запустил экосистему BooStudy с первой строчки кода",
+            "short_desc": "Спроектировал и запустил BooStudy с первой строчки кода",
             "lore": (
-                "Первая строка архитектуры, первые шаблоны, живые уроки и банк задач — "
-                "всё собрано в единую орбитальную экосистему BooStudy. "
-                "Точка отсчёта: 1 сентября 2025 года."
+                "Архитектура, интерфейсы, живые уроки и банк задач — всё объединено в одну "
+                "цельную платформу BooStudy. Точка отсчёта проекта: 1 сентября 2025 года."
             ),
             "icon_key": "planet",
             "date_label": "01.09.2025",
-            "accent": "cyan",
+            "accent": "sky",
         },
         {
             "id": "lord-of-code",
             "title": "Повелитель Кода",
-            "rarity": "SINGULARITY",
-            "rarity_label": "SINGULARITY",
-            "short_desc": "Встроил собственный Python-движок, Черепаху, трассировщик и BooStudy OS",
+            "rarity": "CORE",
+            "rarity_label": "CORE",
+            "short_desc": "Объединил Python-движок, Черепаху, трассировщик и BooStudy OS",
             "lore": (
-                "Интерактивная среда прямо внутри урока: выполнение Python, визуальная Черепаха, "
-                "пошаговый трассировщик и многооконный BooStudy OS — без сторонних костылей "
-                "и лишних переключений между вкладками."
+                "Интерактивная среда разработки прямо внутри урока: выполнение Python, "
+                "визуальная Черепаха, пошаговый трассировщик и многооконный BooStudy OS "
+                "без лишних переключений между вкладками."
             ),
             "icon_key": "terminal",
             "date_label": "Core Engine",
             "accent": "indigo",
         },
         {
-            "id": "eternal-winter-siberia",
-            "title": "Вечная Зима Сибири",
+            "id": "star-frost",
+            "title": "Звёздный Мороз",
             "rarity": "FROST",
             "rarity_label": "FROST",
-            "short_desc": "Выкатывает космические релизы из Томска, пока остальные видят сны",
+            "short_desc": "Чистая зимняя эстетика, холодная точность и релизы точно в срок",
             "lore": (
-                "Когда за окном сибирская метель и тишина ночного Томска (Asia/Tomsk, UTC+7), "
-                "на prod-01 уходят сине-зелёные релизы с нулевым простоем и кристальной точностью."
+                "Лёгкость визуальных решений, выверенная типографика и аккуратные "
+                "сине-зелёные обновления без простоя — чистота кода в каждой детали."
             ),
             "icon_key": "snowflake",
-            "date_label": tomsk_tz_name,
-            "accent": "frost",
+            "date_label": "Winter Cosmos",
+            "accent": "ice",
         },
         {
             "id": "keeper-of-time",
@@ -319,7 +312,7 @@ def build_creator_showcase_context(
             "short_desc": "Держит непрерывную серию созидания с 1 сентября 2025 года",
             "lore": (
                 f"Каждый новый день увеличивает счётчик созидания ровно на +1. "
-                f"На сегодня импульс составляет {streak['label']} — с {streak['since_label']}."
+                f"Текущий импульс — {streak['label']} ({streak['since_label']})."
             ),
             "icon_key": "hourglass",
             "date_label": streak["short_label"],
@@ -330,25 +323,25 @@ def build_creator_showcase_context(
             "title": "Творец Знаний",
             "rarity": "COSMIC",
             "rarity_label": "COSMIC",
-            "short_desc": "Объединил тысячи задач ЕГЭ/ОГЭ, теорию и живые уроки в одном пространстве",
+            "short_desc": "Собрал тысячи задач ЕГЭ/ОГЭ, теорию и живые уроки в одном месте",
             "lore": (
                 f"В банке знаний BooStudy собрано {format_spaced_int(resolved_tasks)} задач, "
-                "интерактивная теория, тренажёры и рабочие пространства учеников и преподавателей."
+                "интерактивная теория, тренажёры и удобные пространства учеников и преподавателей."
             ),
             "icon_key": "constellation",
             "date_label": _format_tasks_short_badge(resolved_tasks),
-            "accent": "sky",
+            "accent": "cyan",
         },
         {
-            "id": "zero-impossible",
-            "title": "Ноль Невозможного",
+            "id": "absolute-777",
+            "title": "Абсолют 777",
             "rarity": "LEGEND",
             "rarity_label": "LEGEND",
-            "short_desc": "Доказал, что учебная платформа может ощущаться как произведение искусства",
+            "short_desc": "Превратил учебную платформу в пространство, куда хочется возвращаться",
             "lore": (
-                "Образовательный софт не обязан быть скучной таблицей. "
-                "Эстетика, скорость, забота о деталях и характер Бу делают обучение "
-                "по-настоящему запоминающимся."
+                "Образовательный инструмент не обязан быть скучным. "
+                "Лёгкость, скорость, внимание к деталям и характер Бу делают обучение "
+                "комфортным и запоминающимся."
             ),
             "icon_key": "crown",
             "date_label": "LVL 777",
@@ -364,31 +357,28 @@ def build_creator_showcase_context(
         "avatar_url": avatar_url,
         "bio": bio,
         "email": getattr(target_user, "email", None) if is_self else None,
-        "github_link": github_link,
+        "timezone_label": streak_tz_name,
         "tg_handle": tg_handle,
         "tg_display": f"@{tg_handle}" if tg_handle else "",
         "tg_url": f"https://t.me/{tg_handle}" if tg_handle else "",
         "is_tg_linked": is_tg_linked,
         "show_owner_actions": is_self,
         "show_telegram_panel": is_self,
-        "role_badge": "СОЗДАТЕЛЬ ПЛАТФОРМЫ",
+        "role_badge": "Создатель",
         "level": 777,
         "rank_title": "Архитектор Вселенной",
-        "rank_badge": "УРОВЕНЬ 777 · СОЗДАТЕЛЬ ПЛАТФОРМЫ",
+        "rank_badge": "Уровень 777 · Создатель платформы",
         "xp_display": "∞ / ∞ XP",
         "progress_pct": 100,
         "status_description": (
-            "Исключительный уровень доступа и созидания. Все контуры платформы, "
-            "архитектура релизов и орбитальные модули BooStudy находятся под личным управлением."
+            "Исключительный уровень доступа и развития платформы. "
+            "Ядро BooStudy, релизный контур и все рабочие модули под единым управлением."
         ),
-        "status_tags": ["Ядро BooStudy", "Ступень ∞", "Frost Cosmos"],
+        "status_tags": ["Ядро BooStudy", "Ступень ∞", "Ice Cosmos"],
         "streak": streak,
         "task_count": resolved_tasks,
         "tasks_display": tasks_display,
         "app_version": version_str,
-        "tomsk_timezone": tomsk_tz_name,
-        "tomsk_time_initial": now_tomsk.strftime("%H:%M:%S"),
         "stat_cards": stat_cards,
         "achievements": achievements,
-        "motto": "Строить с холодной головой сибирской зимы и масштабом открытого космоса.",
     }

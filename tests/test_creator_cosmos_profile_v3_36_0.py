@@ -1,4 +1,4 @@
-"""Tests for Snow-Cosmic Creator Edition profile (v3.36.0)."""
+"""Tests for Light Ice-Cosmos Creator Edition profile (v3.36.1)."""
 from __future__ import annotations
 
 from datetime import date
@@ -17,9 +17,9 @@ from core.db_models import User, UserProfile, db
 
 
 def _make_app(tmp_path, monkeypatch):
-    db_file = tmp_path / "creator_cosmos_v336.sqlite"
+    db_file = tmp_path / "creator_cosmos_v3361.sqlite"
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file}")
-    monkeypatch.setenv("SECRET_KEY", "test-secret-v336")
+    monkeypatch.setenv("SECRET_KEY", "test-secret-v3361")
     monkeypatch.setenv("TESTING", "1")
     monkeypatch.setenv("SANDBOX_MODE", "0")
     monkeypatch.setenv("SKIP_DB_INIT", "1")
@@ -106,13 +106,14 @@ def test_creator_profile_self_view(tmp_path, monkeypatch):
             full_name="Егор Охада",
         )
         creator_id = creator.id
-        ctx = build_creator_showcase_context(creator, creator, now_date=date(2026, 12, 30), task_count=15385, app_version="3.36.0")
+        ctx = build_creator_showcase_context(creator, creator, now_date=date(2026, 12, 30), task_count=15385, app_version="3.36.1")
         assert ctx is not None
         assert ctx["level"] == 777
         assert ctx["streak"]["days"] == 486
         assert len(ctx["achievements"]) == 6
         assert ctx["tg_display"] == "@eohada"
         assert ctx["tasks_display"] == "15 385+"
+        assert ctx["app_version"] == "3.36.1"
 
     client = app.test_client()
     with app.app_context():
@@ -125,21 +126,31 @@ def test_creator_profile_self_view(tmp_path, monkeypatch):
 
     assert "creator-cosmos.css" in html
     assert "creator-cosmos.js" in html
+    assert "creator-cosmos-canvas" in html
+    assert "Снег: Вкл" in html
     assert "777" in html
     assert "Архитектор Вселенной" in html
-    assert "Редактировать профиль" in html
+    assert "Редактировать" in html
     assert "Telegram и уведомления" in html
     assert "creator@boostudy.ru" in html
     assert "@eohada" in html
     assert "@@eohada" not in html
 
+    # No Siberia mentions inside Creator showcase or achievement modal (ignore global TZ picker "Новосибирск")
+    showcase_start = html.index('id="creator-cosmos-universe"')
+    showcase_end = html.index("</main>", showcase_start)
+    showcase_html = html[showcase_start:showcase_end]
+    assert "сибир" not in showcase_html.lower()
+    assert "Космическая подпись" not in html
+    assert "Вечная Зима Сибири" not in html
+
     for title in (
         "Архитектор Миров",
         "Повелитель Кода",
-        "Вечная Зима Сибири",
+        "Звёздный Мороз",
         "Хранитель Времени",
         "Творец Знаний",
-        "Ноль Невозможного",
+        "Абсолют 777",
     ):
         assert title in html
 
@@ -179,13 +190,16 @@ def test_creator_profile_visitor_view(tmp_path, monkeypatch, viewer_role):
         assert "creator-cosmos.js" in html
         assert "777" in html
         assert "Архитектор Вселенной" in html
-        assert "Архитектор Миров" in html
+        assert "Звёздный Мороз" in html
+        assert "Абсолют 777" in html
         assert "@eohada" in html
         assert "@@eohada" not in html
+        assert "сибир" not in html.lower()
+        assert "Космическая подпись" not in html
 
         # Private / owner-only controls and email must NOT appear for visitors
         assert "creator@boostudy.ru" not in html
-        assert "Редактировать профиль" not in html
+        assert "Редактировать" not in html
         assert "Telegram и уведомления" not in html
         assert "Отвязать" not in html
         assert 'id="profile-edit-modal"' not in html
