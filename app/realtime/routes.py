@@ -255,68 +255,11 @@ def live_dashboard_summary():
     now = utc_now()
 
     if role == "student":
-        student = Student.query.filter_by(user_id=uid).first()
-        if not student:
-            return jsonify({"ok": True, "role": "student", "active_lesson": None, "upcoming_lesson": None, "next_lesson": None, "next_assignment": None})
-        lessons = (
-            Lesson.query.filter(Lesson.student_id == student.student_id)
-            .filter(Lesson.status != "cancelled")
-            .order_by(Lesson.lesson_date.asc())
-            .all()
-        )
-        active_lesson = next((l for l in lessons if str(l.status or "").lower() == "in_progress"), None)
-        def _aware(dt):
-            if dt is None:
-                return None
-            return dt if dt.tzinfo else dt.replace(tzinfo=now.tzinfo)
-        upcoming_lesson = next(
-            (l for l in lessons if str(l.status or "").lower() == "planned" and _aware(l.lesson_date) and _aware(l.lesson_date) >= now - timedelta(hours=1)),
-            None,
-        )
-        recent_lesson = next(
-            (l for l in reversed(lessons) if str(l.status or "").lower() in ("completed", "done")),
-            None,
-        )
-        next_lesson = active_lesson or upcoming_lesson or recent_lesson
+        from app.realtime.dashboard_state import serialize_student_dashboard_live_state
 
-        subs = (
-            Submission.query.filter_by(student_id=student.student_id)
-            .filter(Submission.status != "REVOKED")
-            .order_by(Submission.submission_id.desc())
-            .all()
-        )
-        pending = [s for s in subs if str(s.status or "").upper() in ("ASSIGNED", "NOT_STARTED", "IN_PROGRESS", "RETURNED", "NEEDS_REVISION")]
-        on_review = [s for s in subs if str(s.status or "").upper() == "SUBMITTED"]
-        graded = [s for s in subs if str(s.status or "").upper() == "GRADED"]
-        next_asgn = None
-        if pending:
-            top = pending[0]
-            asgn = Assignment.query.get(top.assignment_id) if top.assignment_id else None
-            next_asgn = {
-                "submission_id": int(top.submission_id),
-                "assignment_id": int(top.assignment_id) if top.assignment_id else None,
-                "title": (asgn.title if asgn else "Работа").strip(),
-                "status": str(top.status or "").upper(),
-                "url": f"/submissions/{int(top.submission_id)}",
-            }
-        resp = make_response(
-            jsonify(
-                {
-                    "ok": True,
-                    "role": "student",
-                    "active_lesson": _lesson_summary_card(active_lesson, current_user),
-                    "upcoming_lesson": _lesson_summary_card(upcoming_lesson, current_user),
-                    "course_next_lesson": None,
-                    "next_lesson": _lesson_summary_card(next_lesson, current_user),
-                    "next_assignment": next_asgn,
-                    "counts": {
-                        "pending": len(pending),
-                        "on_review": len(on_review),
-                        "graded": len(graded),
-                    },
-                }
-            )
-        )
+        student = Student.query.filter_by(user_id=uid).first()
+        payload = serialize_student_dashboard_live_state(student, current_user)
+        resp = make_response(jsonify(payload))
         resp.headers["Cache-Control"] = "no-store"
         return resp
 

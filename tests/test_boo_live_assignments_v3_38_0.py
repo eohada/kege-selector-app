@@ -166,7 +166,7 @@ def test_part_a_timespace_24h_defaults_and_ui_fixes():
     assert "Math.hypot(dx, dy) > 4" in banner
 
     # Student dashboard next-lesson title clipping fix
-    assert "line-height: 1.24" in css
+    assert "line-height: 1.28" in css
     assert "min-height: 196px" in css
 
     # Zero native confirm fallback in active homework-os-room.js

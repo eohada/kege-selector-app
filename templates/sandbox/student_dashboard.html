@@ -115,7 +115,7 @@
           {% endif %}
         </article>
         <div class="student-dashboard-learning-tiles">
-          <article class="student-dashboard-learning-tile{% if dashboard_showcase or not course_next_lesson %} is-soon{% endif %}"{% if dashboard_showcase or not course_next_lesson %} title="Раздел курсов обновляется"{% endif %}>
+          <article class="student-dashboard-learning-tile{% if dashboard_showcase or not course_next_lesson %} is-soon{% endif %}" data-boo-live-topic-tile{% if dashboard_showcase or not course_next_lesson %} title="Раздел курсов обновляется"{% endif %}>
             <span class="student-dashboard-tile-icon is-blue"><i class="ph {% if dashboard_showcase %}ph-calendar-blank{% else %}ph-book-open{% endif %}" aria-hidden="true"></i></span>
             <div><span class="student-dashboard-tile-label">{% if course_next_lesson and not dashboard_showcase %}Следующий урок{% else %}Текущая тема{% endif %}</span><strong>{% if display_next_topic %}{{ course_next_lesson.topic if course_next_lesson and not dashboard_showcase else display_next_topic }}{% else %}Тема ещё не выбрана{% endif %}</strong></div>
             {% if dashboard_showcase or not course_next_lesson %}<span class="bs-badge-soon">Скоро...</span>{% endif %}
@@ -840,24 +840,48 @@ function resetPrepChecklist() {
     if (linkEl) linkEl.href = hw ? hw.url : '/submissions';
     if (window.BooLive) window.BooLive.pulse(tile, 'accent');
   }
+  function applyTopicTile(summary) {
+    const tile = document.querySelector('[data-boo-live-topic-tile]');
+    if (!tile) return;
+    const labelEl = tile.querySelector('strong');
+    const nl = summary.next_lesson;
+    if (labelEl) {
+      labelEl.textContent = (nl && nl.topic) ? nl.topic : 'Тема ещё не выбрана';
+      if (window.BooLive) window.BooLive.pulse(tile, 'accent');
+    }
+  }
+  let reqSeq = 0;
   function softRefreshDashboard() {
     if (t) clearTimeout(t);
     t = setTimeout(async () => {
+      const mySeq = ++reqSeq;
       try {
         const [sumResp, htmlResp] = await Promise.all([
-          fetch('/api/live/dashboard-summary', { credentials: 'same-origin', headers: { Accept: 'application/json' } }),
-          fetch(window.location.href, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } }),
+          fetch('/api/live/dashboard-summary', {
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: { Accept: 'application/json' },
+          }),
+          fetch(window.location.href, {
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+          }),
         ]);
+        if (mySeq !== reqSeq) return; // Discard stale out-of-order response
         if (sumResp.ok) {
           const data = await sumResp.json();
+          if (mySeq !== reqSeq) return;
           if (data && data.ok) {
             applyHeroActions(data);
             applyNextLessonCard(data);
             applyHwTile(data);
+            applyTopicTile(data);
           }
         }
         if (htmlResp.ok) {
           const doc = new DOMParser().parseFromString(await htmlResp.text(), 'text/html');
+          if (mySeq !== reqSeq) return;
           const cur = document.querySelector('[data-boo-live-schedule-widget]');
           const next = doc.querySelector('[data-boo-live-schedule-widget]');
           if (cur && next) {
@@ -866,7 +890,7 @@ function resetPrepChecklist() {
           }
         }
       } catch (_) {}
-    }, 150);
+    }, 120);
   }
   function attach() {
     if (!window.BooLive) return false;
@@ -874,6 +898,8 @@ function resetPrepChecklist() {
     window.BooLive.on('balance.updated', softRefreshDashboard);
     window.BooLive.on('assignment.*', softRefreshDashboard);
     window.BooLive.on('submission.*', softRefreshDashboard);
+    // Resync strictly after real reconnect (never blind refetch on initial connect)
+    window.BooLive.on('reconnect', softRefreshDashboard);
     return true;
   }
   if (!attach()) document.addEventListener('DOMContentLoaded', attach, { once: true });

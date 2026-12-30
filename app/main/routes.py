@@ -1257,38 +1257,16 @@ def student_dashboard():
 
     if student:
         try:
-            active_candidate = Lesson.query.filter(
-                Lesson.student_id == student.student_id,
-                Lesson.status == 'in_progress'
-            ).order_by(Lesson.lesson_date.desc()).first()
-            if active_candidate and active_candidate.lesson_date:
-                cand_local = _to_user_local(active_candidate.lesson_date)
-                if cand_local and (cand_local.date() == now_local.date() or abs((now_local - cand_local).total_seconds()) < 6 * 3600):
-                    active_lesson = active_candidate
-                else:
-                    active_lesson = None
-            else:
-                active_lesson = active_candidate
+            from app.realtime.dashboard_state import build_student_dashboard_live_state
+            _live_dash = build_student_dashboard_live_state(student, current_user)
+            active_lesson = _live_dash['active_lesson']
+            upcoming_lesson = _live_dash['upcoming_lesson']
+            lesson_candidates = _live_dash['lesson_candidates']
+            recent_lessons = _live_dash['recent_lessons']
         except Exception:
             active_lesson = None
-
-        try:
-            lesson_candidates = Lesson.query.filter(
-                Lesson.student_id == student.student_id,
-                Lesson.status.in_(['planned', 'scheduled', 'in_progress']),
-                Lesson.lesson_date.isnot(None),
-            ).order_by(Lesson.lesson_date.asc()).all()
-            future_lessons = [item for item in lesson_candidates if item.lesson_date and _to_user_local(item.lesson_date) >= now_local]
-            upcoming_lesson = future_lessons[0] if future_lessons else None
-        except Exception:
             upcoming_lesson = None
             lesson_candidates = []
-
-        try:
-            recent_lessons = Lesson.query.filter_by(
-                student_id=student.student_id
-            ).order_by(Lesson.lesson_date.desc()).limit(6).all()
-        except Exception:
             recent_lessons = []
 
         try:
