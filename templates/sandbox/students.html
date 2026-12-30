@@ -550,16 +550,16 @@
                     btnElement.parentElement.innerHTML = `
                         <div class="inline-flex items-center gap-1.5">
                             <span class="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg font-black text-[11px] uppercase tracking-wider">
-                                ✓ Привязан
+                                <i class="ph-bold ph-check"></i> Привязан
                             </span>
                             <button onclick="unlinkStudentFromSelf(${studentId}, this)" 
                                     class="px-3 py-1.5 bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold text-xs uppercase rounded-xl transition-all shadow-[0_2px_0_#FECDD3] active:translate-y-0.5 active:shadow-none cursor-pointer">
-                                ❌ Отвязать
+                                Отвязать
                             </button>
                         </div>
                     `;
                 } else {
-                    setTimeout(() => { location.reload(); }, 400);
+                    softRefreshStudents();
                 }
             } else {
                 if (typeof showBentoToast === 'function') {
@@ -569,9 +569,9 @@
         } catch (err) {
             console.error("[LINK JS ERROR]:", err);
             if (typeof showBentoToast === 'function') {
-                showBentoToast("Привязка сохранена в БД, обновляем...", "info");
+                showBentoToast("Привязка сохранена, обновляем список…", "info");
             }
-            setTimeout(() => { location.reload(); }, 400);
+            softRefreshStudents();
         }
     }
 
@@ -600,9 +600,9 @@
                     card.style.transition = 'all 0.3s ease';
                     card.style.opacity = '0';
                     card.style.transform = 'scale(0.95)';
-                    setTimeout(() => { card.remove(); }, 300);
+                    setTimeout(() => { card.remove(); applyFilters(); }, 300);
                 } else {
-                    setTimeout(() => { location.reload(); }, 400);
+                    softRefreshStudents();
                 }
             } else {
                 if (typeof showBentoToast === 'function') {
@@ -611,7 +611,7 @@
             }
         } catch (err) {
             console.error("[UNLINK JS ERROR]:", err);
-            setTimeout(() => { location.reload(); }, 500);
+            softRefreshStudents();
         }
     }
 
@@ -672,13 +672,13 @@
             if (response.ok && (data.status === 'success' || data.success)) {
                 closeQuickEditUserModal();
                 if (typeof showBentoToast === 'function') showBentoToast("Данные успешно сохранены!", "success");
-                setTimeout(() => { location.reload(); }, 400);
+                softRefreshStudents();
             } else {
                 if (typeof showBentoToast === 'function') showBentoToast(data.message || "Ошибка сохранения", "error");
             }
         } catch (err) {
             console.error("[USER UPDATE JS ERROR]:", err);
-            setTimeout(() => { location.reload(); }, 500);
+            softRefreshStudents();
         }
     }
 
@@ -698,9 +698,9 @@
                     await navigator.clipboard.writeText(data.invite_url);
                 }
                 if (typeof showBentoToast === 'function') {
-                    showBentoToast("🚀 Ссылка-приглашение ученика скопирована!", "success");
+                    showBentoToast("Ссылка-приглашение ученика скопирована.", "success");
                 } else {
-                    window.BooNotify.success('Ссылка-приглашение ученика скопирована.');
+                    window.BooNotify?.success('Ссылка-приглашение ученика скопирована.');
                 }
             } else {
                 window.BooNotify.error(data.message || 'Не удалось создать ссылку');
@@ -728,17 +728,59 @@
                     await navigator.clipboard.writeText(data.invite_url);
                 }
                 if (typeof showBentoToast === 'function') {
-                    showBentoToast("👨‍👩‍👧 Ссылка родителя скопирована!", "success");
+                    showBentoToast("Ссылка родителя скопирована.", "success");
                 } else {
-                    window.BooNotify.success('Ссылка-приглашение родителя скопирована.');
+                    window.BooNotify?.success('Ссылка-приглашение родителя скопирована.');
                 }
             } else {
-                window.BooNotify.error(data.message || 'Не удалось создать ссылку');
+                window.BooNotify?.error(data.message || 'Не удалось создать ссылку');
             }
         } catch(err) {
             console.error("[PARENT INVITE JS ERROR]:", err);
-            window.BooNotify.error('Ошибка при генерации ссылки родителя: ' + err);
+            window.BooNotify?.error('Ошибка при генерации ссылки родителя: ' + err);
         }
     }
+
+    let _studentsLiveTimer = null;
+    let _studentsReqSeq = 0;
+    function softRefreshStudents() {
+        if (_studentsLiveTimer) clearTimeout(_studentsLiveTimer);
+        _studentsLiveTimer = setTimeout(async () => {
+            const mySeq = ++_studentsReqSeq;
+            try {
+                const resp = await fetch(window.location.href, {
+                    credentials: 'same-origin',
+                    cache: 'no-store',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                });
+                if (!resp.ok || mySeq !== _studentsReqSeq) return;
+                const doc = new DOMParser().parseFromString(await resp.text(), 'text/html');
+                if (mySeq !== _studentsReqSeq) return;
+                const curList = document.getElementById('students-list-container');
+                const nextList = doc.getElementById('students-list-container');
+                if (curList && nextList) {
+                    curList.innerHTML = nextList.innerHTML;
+                    if (typeof applyFilters === 'function') applyFilters();
+                    if (window.BooLive?.pulse) window.BooLive.pulse(curList, 'accent');
+                }
+                const curStats = document.querySelector('.bs-roster-stats');
+                const nextStats = doc.querySelector('.bs-roster-stats');
+                if (curStats && nextStats) {
+                    curStats.innerHTML = nextStats.innerHTML;
+                }
+            } catch (_) {}
+        }, 120);
+    }
+
+    (function wireBooLiveStudents() {
+        function attach() {
+            if (!window.BooLive) return false;
+            window.BooLive.on('student.*', softRefreshStudents);
+            window.BooLive.on('balance.updated', softRefreshStudents);
+            window.BooLive.on('reconnect', softRefreshStudents);
+            return true;
+        }
+        if (!attach()) document.addEventListener('DOMContentLoaded', attach, { once: true });
+    })();
 </script>
 {% endblock %}

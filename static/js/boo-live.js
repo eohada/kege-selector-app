@@ -173,7 +173,10 @@
         dedupedKinds.has(kind) ||
         kind.startsWith('homework_') ||
         kind.startsWith('assignment_') ||
-        kind.startsWith('submission_');
+        kind.startsWith('submission_') ||
+        kind.startsWith('material_') ||
+        kind.startsWith('file_') ||
+        kind.startsWith('theory_');
       if (!self && !isWorkKind) {
         toast({
           title: payload.title || 'Новое уведомление',
@@ -332,6 +335,72 @@
             : subHref,
         });
       }
+      return;
+    }
+
+    // 5. Живые тосты Этапа 3 (v3.39.0): файлы, теория, семья, ученики — строго 1 светлый тост не-актору
+    if (!self && type.startsWith('file.')) {
+      const title = payload.title || 'Материал';
+      const role = getRole();
+      const isParent = role === 'parent';
+      if (type === 'file.shared_to_student' || (type === 'file.uploaded' && payload.is_visible_to_students)) {
+        toast({
+          title: type === 'file.shared_to_student' ? 'Вам открыт новый файл' : 'Добавлен новый материал',
+          body: title,
+          kind: 'success',
+          href: isParent ? '/parents/dashboard' : '/library',
+        });
+      } else if (type === 'file.updated' && payload.is_visible_to_students) {
+        toast({
+          title: 'Обновлён материал',
+          body: title,
+          kind: 'info',
+          href: isParent ? '/parents/dashboard' : '/library',
+        });
+      }
+      return;
+    }
+
+    if (!self && type.startsWith('theory.')) {
+      const title = payload.title || 'Курс теории';
+      const role = getRole();
+      const isStudent = role === 'student';
+      if (type === 'theory.access_changed') {
+        const opened = payload.is_active !== false && payload.status !== 'none' && payload.can_view !== false;
+        toast({
+          title: opened ? 'Открыт доступ к теории' : 'Доступ к теории обновлён',
+          body: title,
+          kind: opened ? 'success' : 'info',
+          href: isStudent ? '/theory' : null,
+        });
+      } else if (type === 'theory.course_updated' && payload.is_active === true) {
+        toast({
+          title: 'Обновлён курс теории',
+          body: title,
+          kind: 'info',
+          href: isStudent ? '/theory' : null,
+        });
+      }
+      return;
+    }
+
+    if (!self && type.startsWith('family.')) {
+      if (type === 'family.tie_created') {
+        toast({
+          title: 'Обновлена семейная связка',
+          body: payload.student_name ? `Привязан профиль: ${payload.student_name}` : 'Добавлена связь с семьёй',
+          kind: 'success',
+          href: getRole() === 'parent' ? '/parents/dashboard' : '/workspace/profile',
+        });
+      } else if (type === 'family.tie_removed') {
+        toast({
+          title: 'Семейная связка снята',
+          body: payload.student_name || '',
+          kind: 'warning',
+          href: getRole() === 'parent' ? '/parents/dashboard' : '/workspace/profile',
+        });
+      }
+      return;
     }
   }
 
@@ -739,6 +808,72 @@
     } catch (_) {}
   }
 
+  function confirmDialog(opts) {
+    const cfg = typeof opts === 'string' ? { message: opts } : (opts || {});
+    return new Promise((resolve) => {
+      const backdrop = document.createElement('div');
+      backdrop.className = 'boo-live-confirm-backdrop';
+      backdrop.setAttribute('role', 'dialog');
+      backdrop.setAttribute('aria-modal', 'true');
+
+      const card = document.createElement('div');
+      card.className = 'boo-live-confirm-card';
+
+      const title = document.createElement('h3');
+      title.className = 'boo-live-confirm-title';
+      title.textContent = cfg.title || 'Подтвердите действие';
+
+      const msg = document.createElement('p');
+      msg.className = 'boo-live-confirm-message';
+      msg.textContent = cfg.message || '';
+
+      const actions = document.createElement('div');
+      actions.className = 'boo-live-confirm-actions';
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'boo-live-confirm-btn';
+      cancelBtn.textContent = cfg.cancelText || 'Отмена';
+
+      const okBtn = document.createElement('button');
+      okBtn.type = 'button';
+      okBtn.className = 'boo-live-confirm-btn ' + (cfg.danger ? 'is-danger' : 'is-primary');
+      okBtn.textContent = cfg.confirmText || 'Подтвердить';
+
+      let settled = false;
+      function close(result) {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener('keydown', onKey);
+        backdrop.classList.remove('is-visible');
+        setTimeout(() => backdrop.remove(), 170);
+        resolve(result);
+      }
+      function onKey(e) {
+        if (e.key === 'Escape') close(false);
+        else if (e.key === 'Enter') close(true);
+      }
+      cancelBtn.addEventListener('click', () => close(false));
+      okBtn.addEventListener('click', () => close(true));
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) close(false);
+      });
+      document.addEventListener('keydown', onKey);
+
+      actions.appendChild(cancelBtn);
+      actions.appendChild(okBtn);
+      card.appendChild(title);
+      card.appendChild(msg);
+      card.appendChild(actions);
+      backdrop.appendChild(card);
+      (document.body || document.documentElement).appendChild(backdrop);
+      requestAnimationFrame(() => {
+        backdrop.classList.add('is-visible');
+        okBtn.focus({ preventScroll: true });
+      });
+    });
+  }
+
   const BooLive = {
     __initialized: true,
     on(pattern, handler) {
@@ -756,6 +891,7 @@
       if (set) set.delete(handler);
     },
     toast,
+    confirm: confirmDialog,
     action,
     pulse: pulseEl,
     enter: enterEl,

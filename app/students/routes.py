@@ -612,6 +612,16 @@ def student_new():
                 assign_platform_id_if_needed(student)
             
             db.session.add(student)
+            db.session.flush()
+            try:
+                from app.realtime.events import emit_student_event
+                emit_student_event(
+                    'student.created',
+                    student,
+                    actor_id=getattr(current_user, 'id', None),
+                )
+            except Exception:
+                pass
             db.session.commit()
             
             try:
@@ -3443,6 +3453,16 @@ def student_edit(student_id):
             student.school_class = normalize_school_class(form.school_class.data)
             student.goal_text = form.goal_text.data.strip() if form.goal_text.data else None
             student.programming_language = form.programming_language.data.strip() if form.programming_language.data else None
+            try:
+                from app.realtime.events import emit_student_event
+                emit_student_event(
+                    'student.updated',
+                    student,
+                    actor_id=getattr(current_user, 'id', None),
+                    extra_payload={'school_class': student.school_class, 'target_score': student.target_score},
+                )
+            except Exception:
+                pass
             db.session.commit()
             
             audit_logger.log(
@@ -3496,12 +3516,26 @@ def student_delete(student_id):
 
         _delete_student_related_rows(student_id, linked_user.id if linked_user else None)
 
+        deleted_meta = (student.student_id, linked_user.id if linked_user else None, name, student.mentor_id)
         db.session.delete(student)
 
         if is_demo and linked_user:
             _delete_user_related_rows(linked_user.id)
             db.session.delete(linked_user)
 
+        try:
+            from app.realtime.events import emit_student_event
+            emit_student_event(
+                'student.deleted',
+                student_id=deleted_meta[0],
+                student_user_id=deleted_meta[1],
+                student_name=deleted_meta[2],
+                mentor_id=deleted_meta[3],
+                actor_id=getattr(current_user, 'id', None),
+                include_student=not bool(is_demo),
+            )
+        except Exception:
+            pass
         db.session.commit()
 
         audit_logger.log(
@@ -3549,6 +3583,16 @@ def student_archive(student_id):
 
     student = Student.query.get_or_404(student_id)
     student.is_active = not student.is_active
+    try:
+        from app.realtime.events import emit_student_event
+        emit_student_event(
+            'student.updated',
+            student,
+            actor_id=getattr(current_user, 'id', None),
+            extra_payload={'is_active': bool(student.is_active), 'action': 'archive_toggle'},
+        )
+    except Exception:
+        pass
     try:
         db.session.commit()
     except Exception as e:

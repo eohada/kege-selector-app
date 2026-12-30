@@ -2470,6 +2470,18 @@ def task_generator_bank_create():
                     needs_manual_review=False,
                 ))
 
+        try:
+            from app.realtime.events import emit_task_bank_event
+            db.session.flush()
+            emit_task_bank_event(
+                'task_bank.task_created',
+                task_id=task.task_id,
+                task_number=task.task_number,
+                title=getattr(task, 'site_task_id', '') or f"№{task.task_number}",
+                actor_id=getattr(current_user, 'id', None),
+            )
+        except Exception:
+            pass
         db.session.commit()
     except Exception as e:
         db.session.rollback()
@@ -2638,6 +2650,17 @@ def task_generator_bank_save(task_id: int):
                     return jsonify({'success': False, 'error': 'Сложность: целое 1–3 (лёгкая/средняя/сложная) или пусто'}), 400
                 task.difficulty_level = d
 
+        try:
+            from app.realtime.events import emit_task_bank_event
+            emit_task_bank_event(
+                'task_bank.task_updated',
+                task_id=task.task_id,
+                task_number=task.task_number,
+                title=getattr(task, 'site_task_id', '') or f"№{task.task_number}",
+                actor_id=getattr(current_user, 'id', None),
+            )
+        except Exception:
+            pass
         db.session.commit()
     except Exception as e:
         db.session.rollback()
@@ -2684,8 +2707,19 @@ def task_generator_bank_delete(task_id: int):
         return jsonify({'success': False, 'error': 'Задание не найдено'}), 404
 
     try:
+        t_num = getattr(task, 'task_number', None)
         _purge_task_dependencies(task_id)
         db.session.delete(task)
+        try:
+            from app.realtime.events import emit_task_bank_event
+            emit_task_bank_event(
+                'task_bank.task_deleted',
+                task_id=task_id,
+                task_number=t_num,
+                actor_id=getattr(current_user, 'id', None),
+            )
+        except Exception:
+            pass
         db.session.commit()
     except Exception as e:
         db.session.rollback()

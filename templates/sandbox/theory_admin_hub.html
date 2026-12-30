@@ -1150,7 +1150,7 @@
       if (!resp.ok || !res.success) throw new Error(res.error || 'Ошибка');
       window.BooNotify?.success('Курс успешно сохранен');
       closeModal(modalCourse);
-      setTimeout(() => location.reload(), 500);
+      if (typeof window.__booLiveRefreshTheoryManage === 'function') window.__booLiveRefreshTheoryManage();
     } catch (err) {
       window.BooNotify?.error(err.message || 'Не удалось сохранить курс');
     }
@@ -1162,7 +1162,10 @@
     const prompt = nextActive
       ? 'Активировать курс? Он появится в каталоге учеников, но автоматически никому назначен не будет.'
       : 'Деактивировать курс? Он станет недоступен ученикам, а назначения и прогресс сохранятся.';
-    if (!window.confirm(prompt)) return;
+    const ok = window.BooLive?.confirm
+      ? await window.BooLive.confirm({ title: nextActive ? 'Активировать курс?' : 'Деактивировать курс?', message: prompt, confirmText: nextActive ? 'Активировать' : 'Деактивировать', danger: !nextActive })
+      : false;
+    if (!ok) return;
 
     const originalHtml = button.innerHTML;
     button.disabled = true;
@@ -1177,7 +1180,10 @@
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.error || 'Не удалось изменить статус курса');
       window.BooNotify?.success(result.message || (nextActive ? 'Курс активирован' : 'Курс деактивирован'));
-      location.reload();
+      button.dataset.isActive = result.is_active ? 'true' : 'false';
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+      if (typeof window.__booLiveRefreshTheoryManage === 'function') window.__booLiveRefreshTheoryManage();
     } catch (error) {
       button.disabled = false;
       button.removeAttribute('aria-busy');
@@ -1209,7 +1215,10 @@
 
   document.querySelectorAll('.btn-delete-group').forEach(btn => {
     btn.addEventListener('click', async () => {
-      if (!confirm(`Удалить модуль «${btn.dataset.groupName}»? Темы в этом модуле должны быть предварительно перемещены.`)) return;
+      const ok = window.BooLive?.confirm
+        ? await window.BooLive.confirm({ title: 'Удалить модуль?', message: `Удалить модуль «${btn.dataset.groupName}»? Темы будут перемещены.`, confirmText: 'Удалить', danger: true })
+        : false;
+      if (!ok) return;
       try {
         const resp = await fetch('{{ url_for("theory.api_manage_group_delete") }}', {
           method: 'POST',
@@ -1219,7 +1228,9 @@
         const res = await resp.json();
         if (!resp.ok || !res.success) throw new Error(res.error || 'Ошибка');
         window.BooNotify?.success('Модуль удален');
-        setTimeout(() => location.reload(), 500);
+        const card = btn.closest('[data-group-card], .bg-white, tr');
+        if (card && window.BooLive?.exit) window.BooLive.exit(card, () => { card.remove(); if (typeof window.__booLiveRefreshTheoryManage === 'function') window.__booLiveRefreshTheoryManage(); });
+        else if (typeof window.__booLiveRefreshTheoryManage === 'function') window.__booLiveRefreshTheoryManage();
       } catch (err) {
         window.BooNotify?.error(err.message || 'Не удалось удалить модуль');
       }
@@ -1245,7 +1256,7 @@
       if (!resp.ok || !res.success) throw new Error(res.error || 'Ошибка');
       window.BooNotify?.success('Модуль успешно сохранен');
       closeModal(modalGroup);
-      setTimeout(() => location.reload(), 500);
+      if (typeof window.__booLiveRefreshTheoryManage === 'function') window.__booLiveRefreshTheoryManage();
     } catch (err) {
       window.BooNotify?.error(err.message || 'Не удалось сохранить модуль');
     }
@@ -1379,7 +1390,7 @@
       if (!resp.ok || !res.success) throw new Error(res.error || 'Ошибка сохранения');
       window.BooNotify?.success('Конспект успешно сохранен');
       closeModal(modalEditor);
-      setTimeout(() => location.reload(), 500);
+      if (typeof window.__booLiveRefreshTheoryManage === 'function') window.__booLiveRefreshTheoryManage();
     } catch (err) {
       window.BooNotify?.error(err.message || 'Не удалось сохранить конспект');
     }
@@ -1388,7 +1399,10 @@
   // Delete Article
   document.querySelectorAll('.btn-delete-article').forEach(b => {
     b.addEventListener('click', async () => {
-      if (!confirm(`Вы действительно хотите удалить тему «${b.dataset.title}»?`)) return;
+      const ok = window.BooLive?.confirm
+        ? await window.BooLive.confirm({ title: 'Удалить тему?', message: `Вы действительно хотите удалить тему «${b.dataset.title}»?`, confirmText: 'Удалить', danger: true })
+        : false;
+      if (!ok) return;
       try {
         const resp = await fetch('{{ url_for("theory.api_manage_block_delete") }}', {
           method: 'POST',
@@ -1398,7 +1412,10 @@
         const res = await resp.json();
         if (!resp.ok || !res.success) throw new Error(res.error || 'Ошибка');
         window.BooNotify?.success('Тема удалена');
-        setTimeout(() => location.reload(), 500);
+        const row = b.closest('tr');
+        if (row && window.BooLive?.exit) window.BooLive.exit(row, () => row.remove());
+        else if (row) row.remove();
+        if (typeof window.__booLiveRefreshTheoryManage === 'function') window.__booLiveRefreshTheoryManage();
       } catch (err) {
         window.BooNotify?.error(err.message || 'Не удалось удалить тему');
       }
@@ -2175,6 +2192,51 @@
       });
     }
   });
+
+  let _tmTimer = null;
+  let _tmReqSeq = 0;
+  function softRefreshTheoryManage() {
+    if (_tmTimer) clearTimeout(_tmTimer);
+    _tmTimer = setTimeout(async () => {
+      const mySeq = ++_tmReqSeq;
+      try {
+        const resp = await fetch(window.location.href, {
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        });
+        if (!resp.ok || mySeq !== _tmReqSeq) return;
+        const doc = new DOMParser().parseFromString(await resp.text(), 'text/html');
+        if (mySeq !== _tmReqSeq) return;
+        const ids = ['students-access-container', 'students-count-badge', 'course-selector', 'panel-modules', 'panel-articles', 'btn-toggle-selected-course'];
+        ids.forEach((id) => {
+          const cur = document.getElementById(id);
+          const next = doc.getElementById(id);
+          if (cur && next) {
+            if (id === 'btn-toggle-selected-course') {
+              cur.dataset.isActive = next.dataset.isActive || '';
+              cur.innerHTML = next.innerHTML;
+              cur.className = next.className;
+            } else {
+              cur.innerHTML = next.innerHTML;
+            }
+            if (window.BooLive?.pulse) window.BooLive.pulse(cur, 'accent');
+          }
+        });
+        if (typeof applyArticleFilters === 'function') applyArticleFilters();
+      } catch (_) {}
+    }, 160);
+  }
+  window.__booLiveRefreshTheoryManage = softRefreshTheoryManage;
+  (function wireBooLiveTheoryManage() {
+    function attach() {
+      if (!window.BooLive) return false;
+      window.BooLive.on('theory.*', softRefreshTheoryManage);
+      window.BooLive.on('reconnect', softRefreshTheoryManage);
+      return true;
+    }
+    if (!attach()) document.addEventListener('DOMContentLoaded', attach, { once: true });
+  })();
 
 })();
 </script>

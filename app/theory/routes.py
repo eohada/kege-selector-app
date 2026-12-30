@@ -3953,6 +3953,18 @@ def api_manage_course_activation():
 
     if course.is_active != is_active:
         course.is_active = is_active
+        try:
+            from app.realtime.events import emit_theory_event
+            emit_theory_event(
+                'theory.course_updated',
+                course_id=course.id,
+                title=course.title,
+                is_active=bool(course.is_active),
+                actor_id=current_user.id,
+                extra_payload={'action': 'activation'},
+            )
+        except Exception:
+            pass
         db.session.commit()
 
     return jsonify({
@@ -3999,6 +4011,18 @@ def api_manage_course_save():
         db.session.add(course)
         db.session.flush()
 
+    try:
+        from app.realtime.events import emit_theory_event
+        emit_theory_event(
+            'theory.course_updated',
+            course_id=course.id,
+            title=course.title,
+            is_active=bool(course.is_active),
+            actor_id=current_user.id,
+            extra_payload={'action': 'save', 'slug': course.slug},
+        )
+    except Exception:
+        pass
     db.session.commit()
     return jsonify({'success': True, 'course_id': course.id})
 
@@ -4047,6 +4071,18 @@ def api_manage_group_save():
         db.session.add(group)
         db.session.flush()
 
+    try:
+        from app.realtime.events import emit_theory_event
+        emit_theory_event(
+            'theory.module_updated',
+            course_id=group.course_id,
+            module_id=group.id,
+            title=group.name,
+            actor_id=current_user.id,
+            extra_payload={'action': 'save'},
+        )
+    except Exception:
+        pass
     db.session.commit()
     return jsonify({'success': True, 'group_id': group.id})
 
@@ -4073,7 +4109,20 @@ def api_manage_group_delete():
     else:
         TheoryBlock.query.filter_by(group_id=group.id).update({'group_id': None})
 
+    grp_meta = (group.course_id, group.id, group.name)
     db.session.delete(group)
+    try:
+        from app.realtime.events import emit_theory_event
+        emit_theory_event(
+            'theory.module_updated',
+            course_id=grp_meta[0],
+            module_id=grp_meta[1],
+            title=grp_meta[2],
+            actor_id=current_user.id,
+            extra_payload={'action': 'delete'},
+        )
+    except Exception:
+        pass
     db.session.commit()
     return jsonify({'success': True})
 
@@ -4220,6 +4269,20 @@ def api_manage_block_save():
         db.session.add(block)
         db.session.flush()
 
+    try:
+        from app.realtime.events import emit_theory_event
+        emit_theory_event(
+            'theory.article_updated',
+            course_id=block.course_id,
+            module_id=block.group_id,
+            block_id=block.id,
+            title=block.title,
+            is_active=(status == 'published'),
+            actor_id=current_user.id,
+            extra_payload={'action': 'save', 'status': status, 'task_number': block.task_number},
+        )
+    except Exception:
+        pass
     db.session.commit()
     invalidate_theory_block_html(block.id)
     return jsonify({'success': True, 'block_id': block.id})
@@ -4244,6 +4307,20 @@ def api_manage_block_toggle_status():
     clean_content = re.sub(r'^<!--status:(?:draft|published)-->\s*', '', block.content or '')
     block.content = _with_status_prefix(clean_content, status)
     block.updated_at = moscow_now()
+    try:
+        from app.realtime.events import emit_theory_event
+        emit_theory_event(
+            'theory.article_updated',
+            course_id=block.course_id,
+            module_id=block.group_id,
+            block_id=block.id,
+            title=block.title,
+            is_active=(status == 'published'),
+            actor_id=current_user.id,
+            extra_payload={'action': 'toggle_status', 'status': status},
+        )
+    except Exception:
+        pass
     db.session.commit()
     invalidate_theory_block_html(block.id)
 
@@ -4262,7 +4339,22 @@ def api_manage_block_delete():
     if not block:
         return jsonify({'success': False, 'error': 'Тема не найдена'}), 404
 
+    blk_meta = (block.course_id, block.group_id, block.id, block.title)
     db.session.delete(block)
+    try:
+        from app.realtime.events import emit_theory_event
+        emit_theory_event(
+            'theory.article_updated',
+            course_id=blk_meta[0],
+            module_id=blk_meta[1],
+            block_id=blk_meta[2],
+            title=blk_meta[3],
+            is_active=False,
+            actor_id=current_user.id,
+            extra_payload={'action': 'delete'},
+        )
+    except Exception:
+        pass
     db.session.commit()
     invalidate_theory_block_html(block_id)
     return jsonify({'success': True})
@@ -4309,6 +4401,22 @@ def api_manage_student_course_status():
     if status == 'none':
         if enrollment:
             db.session.delete(enrollment)
+            try:
+                from app.realtime.events import emit_theory_event
+                _st = Student.query.get(student_id)
+                _crs = Course.query.get(course_id)
+                emit_theory_event(
+                    'theory.access_changed',
+                    course_id=course_id,
+                    title=getattr(_crs, 'title', '') or '',
+                    is_active=False,
+                    student=_st,
+                    student_id=student_id,
+                    actor_id=current_user.id,
+                    extra_payload={'status': 'none'},
+                )
+            except Exception:
+                pass
             db.session.commit()
         return jsonify({'success': True, 'status': 'none', 'message': 'Курс не назначен'})
 
@@ -4323,6 +4431,22 @@ def api_manage_student_course_status():
     else:
         enrollment.is_active = is_active
 
+    try:
+        from app.realtime.events import emit_theory_event
+        _st = Student.query.get(student_id)
+        _crs = Course.query.get(course_id)
+        emit_theory_event(
+            'theory.access_changed',
+            course_id=course_id,
+            title=getattr(_crs, 'title', '') or '',
+            is_active=is_active,
+            student=_st,
+            student_id=student_id,
+            actor_id=current_user.id,
+            extra_payload={'status': status},
+        )
+    except Exception:
+        pass
     db.session.commit()
     return jsonify({
         'success': True,
@@ -4512,6 +4636,22 @@ def api_manage_student_enroll_toggle():
     else:
         enrollment.is_active = is_active
 
+    try:
+        from app.realtime.events import emit_theory_event
+        _st = Student.query.get(int(student_id))
+        _crs = Course.query.get(int(course_id))
+        emit_theory_event(
+            'theory.access_changed',
+            course_id=int(course_id),
+            title=getattr(_crs, 'title', '') or '',
+            is_active=bool(enrollment.is_active),
+            student=_st,
+            student_id=int(student_id),
+            actor_id=current_user.id,
+            extra_payload={'status': 'active' if enrollment.is_active else 'assigned'},
+        )
+    except Exception:
+        pass
     db.session.commit()
     return jsonify({
         'success': True,
@@ -4553,6 +4693,20 @@ def api_manage_student_access_toggle():
         access.can_view = can_view
         access.updated_at = moscow_now()
 
+    try:
+        from app.realtime.events import emit_theory_event
+        _st = Student.query.get(int(student_id))
+        emit_theory_event(
+            'theory.access_changed',
+            course_id=int(course_id),
+            is_active=bool(access.can_view),
+            student=_st,
+            student_id=int(student_id),
+            actor_id=current_user.id,
+            extra_payload={'task_number': int(task_number), 'can_view': bool(access.can_view)},
+        )
+    except Exception:
+        pass
     db.session.commit()
     return jsonify({'success': True, 'can_view': access.can_view})
 
@@ -4595,6 +4749,20 @@ def api_manage_student_access_batch():
                     can_view=False
                 ))
 
+    try:
+        from app.realtime.events import emit_theory_event
+        _st = Student.query.get(int(student_id))
+        emit_theory_event(
+            'theory.access_changed',
+            course_id=int(course_id),
+            is_active=(action == 'unlock_all'),
+            student=_st,
+            student_id=int(student_id),
+            actor_id=current_user.id,
+            extra_payload={'action': action},
+        )
+    except Exception:
+        pass
     db.session.commit()
     return jsonify({'success': True, 'action': action})
 

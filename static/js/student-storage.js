@@ -1220,6 +1220,24 @@
     }
 
     load();
+    if (window.BooLive && typeof window.BooLive.on === 'function') {
+      let liveTimer = null;
+      const onFileEvt = (evt) => {
+        const p = (evt && evt.payload) || {};
+        if (p.target_student_user_id && Number(p.target_student_user_id) !== Number(studentUserId)) return;
+        if (liveTimer) clearTimeout(liveTimer);
+        liveTimer = setTimeout(() => {
+          Promise.resolve(load()).then(() => {
+            if (window.BooLive && window.BooLive.pulse) {
+              const grid = root.querySelector('.bst-grid, .bst-list, .bst-files, #bst-items-host');
+              if (grid) window.BooLive.pulse(grid, 'success');
+            }
+          }).catch(() => {});
+        }, 120);
+      };
+      window.BooLive.on('file.*', onFileEvt);
+      window.BooLive.on('reconnect', () => load());
+    }
     return { reload: load };
   }
 

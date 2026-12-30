@@ -318,6 +318,21 @@ def storage_api_upload():
             note=note,
             notify_telegram=notify_tg,
         )
+        try:
+            from app.realtime.events import emit_file_event
+            emit_file_event(
+                'file.shared_to_student',
+                file_id=int(item.get('asset_id') or 0) or None,
+                title=str(item.get('display_name') or item.get('file_name') or 'Файл'),
+                category='student_storage',
+                teacher_id=current_user.id,
+                target_student_user_id=int(target_uid),
+                actor_id=current_user.id,
+                extra_payload={'item_id': item.get('id'), 'folder_id': folder_id},
+                defer_to_commit=False,
+            )
+        except Exception:
+            pass
         return jsonify({'success': True, 'item': item, 'state': get_storage_state(target_uid)}), 201
     except ValueError as ve:
         return jsonify({'success': False, 'error': str(ve)}), 400
@@ -393,6 +408,20 @@ def storage_api_item_mutate(item_id: str):
         if request.method == 'DELETE':
             if not delete_item(target_uid, item_id):
                 return jsonify({'success': False, 'error': 'Элемент не найден'}), 404
+            try:
+                from app.realtime.events import emit_file_event
+                emit_file_event(
+                    'file.deleted',
+                    title='Файл удалён',
+                    category='student_storage',
+                    teacher_id=current_user.id,
+                    target_student_user_id=int(target_uid),
+                    actor_id=current_user.id,
+                    extra_payload={'item_id': item_id},
+                    defer_to_commit=False,
+                )
+            except Exception:
+                pass
             return jsonify({'success': True, 'state': get_storage_state(target_uid)})
         updated = update_item(
             target_uid,
@@ -495,6 +524,28 @@ def storage_api_share():
             note=str(data.get('note') or ''),
             notify_telegram=bool(data.get('notify_telegram', True)),
         )
+        try:
+            from app.models import MaterialAsset
+            from app.realtime.events import emit_file_event
+            asset = db.session.get(MaterialAsset, int(asset_id))
+            title = getattr(asset, 'title', None) or getattr(asset, 'file_name', None) or 'Файл'
+            for suid in student_user_ids:
+                try:
+                    emit_file_event(
+                        'file.shared_to_student',
+                        file_id=int(asset_id),
+                        title=str(title),
+                        category='student_storage',
+                        teacher_id=current_user.id,
+                        target_student_user_id=int(suid),
+                        actor_id=current_user.id,
+                        extra_payload={'folder_id': str(data.get('folder_id') or '')},
+                        defer_to_commit=False,
+                    )
+                except Exception:
+                    pass
+        except Exception:
+            pass
         return jsonify({'success': True, **res})
     except PermissionError as pe:
         return jsonify({'success': False, 'error': str(pe)}), 403

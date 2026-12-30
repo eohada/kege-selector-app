@@ -216,7 +216,21 @@
             if (btn) btn.disabled = false;
             return;
           }
-          window.location.reload();
+          const pageRes = await fetch(window.location.href, { credentials: 'same-origin', cache: 'no-store' });
+          if (pageRes.ok) {
+            const doc = new DOMParser().parseFromString(await pageRes.text(), 'text/html');
+            const curMain = document.querySelector('main') || document.body;
+            const nextMain = doc.querySelector('main') || doc.body;
+            if (curMain && nextMain) {
+              curMain.innerHTML = nextMain.innerHTML;
+              curMain.querySelectorAll('script').forEach((oldS) => {
+                const s = document.createElement('script');
+                if (oldS.src) s.src = oldS.src;
+                else s.textContent = oldS.textContent;
+                oldS.replaceWith(s);
+              });
+            }
+          }
         } catch (err) {
           if (typeof show3DToast === 'function') show3DToast('Ошибка соединения при запуске работы', null, 'error');
           if (btn) btn.disabled = false;

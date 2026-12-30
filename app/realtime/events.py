@@ -847,3 +847,302 @@ def emit_submission_comment_event(
             publish_live_event("submission.comment_added", entity=entity, payload=payload, rooms=rooms, actor_id=author_id)
     except Exception as exc:
         logger.warning("BooStudy Live emit_submission_comment_event failed: %s", exc)
+
+
+# ---------------------------------------------------------------------------
+# Stage 3 (v3.39.0): Students/Groups, Library/Files, Theory, Family, Task Bank
+# ---------------------------------------------------------------------------
+
+def _resolve_teacher_student_user_ids(teacher_user_id: int | None) -> set[int]:
+    """Возвращает user_id всех активных учеников конкретного преподавателя (mentor + Enrollment)."""
+    uids: set[int] = set()
+    if not teacher_user_id:
+        return uids
+    tid = int(teacher_user_id)
+    try:
+        from core.db_models import Enrollment, Student
+
+        for row in Student.query.with_entities(Student.user_id).filter_by(mentor_id=tid).all():
+            if row and row[0]:
+                uids.add(int(row[0]))
+        for row in (
+            Enrollment.query.with_entities(Enrollment.student_id)
+            .filter(Enrollment.tutor_id == tid, Enrollment.status != "archived")
+            .all()
+        ):
+            if row and row[0]:
+                st = Student.query.get(int(row[0]))
+                if st is not None and getattr(st, "user_id", None):
+                    uids.add(int(st.user_id))
+                else:
+                    uids.add(int(row[0]))
+    except Exception:
+        pass
+    return uids
+
+
+def _resolve_course_enrolled_user_ids(course_id: int | None) -> set[int]:
+    """Возвращает user_id учеников с активным доступом к курсу (StudentCourseEnrollment.is_active=True)."""
+    uids: set[int] = set()
+    if not course_id:
+        return uids
+    try:
+        from core.db_models import Student, StudentCourseEnrollment
+
+        rows = (
+            StudentCourseEnrollment.query.filter_by(course_id=int(course_id), is_active=True)
+            .join(Student, Student.student_id == StudentCourseEnrollment.student_id)
+            .with_entities(Student.user_id)
+            .all()
+        )
+        for row in rows:
+            if row and row[0]:
+                uids.add(int(row[0]))
+    except Exception:
+        pass
+    return uids
+
+
+def emit_student_event(
+    event_type: str,
+    student: Any | None = None,
+    *,
+    student_id: int | None = None,
+    student_user_id: int | None = None,
+    student_name: str = "",
+    mentor_id: int | None = None,
+    actor_id: int | None = None,
+    extra_payload: dict[str, Any] | None = None,
+    include_student: bool = True,
+    defer_to_commit: bool = True,
+) -> None:
+    """Публикует student.created / student.updated / student.deleted / student.group_updated строго после commit."""
+    try:
+        sid = int(student_id or getattr(student, "student_id", 0) or 0)
+        suid = int(student_user_id or getattr(student, "user_id", 0) or 0) or None
+        mid = int(mentor_id or getattr(student, "mentor_id", 0) or 0) or None
+        sname = str(student_name or getattr(student, "name", "") or "").strip()
+
+        rooms: set[str] = {"role:creator"}
+        if mid:
+            rooms.add(f"user:{mid}")
+        if actor_id:
+            rooms.add(f"user:{int(actor_id)}")
+        if include_student and suid:
+            rooms.add(f"user:{suid}")
+            rooms.add(f"family_of:{suid}")
+            for pid in _resolve_family_parents(suid):
+                rooms.add(f"user:{pid}")
+
+        payload: dict[str, Any] = {
+            "student_id": sid or None,
+            "student_user_id": suid,
+            "student_name": sname[:160],
+            "mentor_id": mid,
+        }
+        if extra_payload:
+            payload.update(extra_payload)
+        entity = {"kind": "student", "id": sid or (suid or 0)}
+        if defer_to_commit:
+            enqueue_live_event(event_type, entity=entity, payload=payload, rooms=sorted(rooms), actor_id=actor_id)
+        else:
+            publish_live_event(event_type, entity=entity, payload=payload, rooms=sorted(rooms), actor_id=actor_id)
+    except Exception as exc:
+        logger.warning("BooStudy Live emit_student_event failed (%s): %s", event_type, exc)
+
+
+def emit_file_event(
+    event_type: str,
+    *,
+    file_id: int | None = None,
+    title: str = "",
+    category: str = "materials",
+    teacher_id: int | None = None,
+    is_visible_to_students: bool = False,
+    was_visible_to_students: bool = False,
+    target_student: Any | None = None,
+    target_student_user_id: int | None = None,
+    actor_id: int | None = None,
+    extra_payload: dict[str, Any] | None = None,
+    defer_to_commit: bool = True,
+) -> None:
+    """Публикует file.uploaded / file.updated / file.deleted / file.shared_to_student.
+
+    Приватный файл преподавателя (is_visible_to_students=False) и файл, выданный
+    конкретному ученику, НИКОГДА не рассылаются чужим ученикам.
+    """
+    try:
+        rooms: set[str] = {"role:creator"}
+        if teacher_id:
+            rooms.add(f"user:{int(teacher_id)}")
+        if actor_id:
+            rooms.add(f"user:{int(actor_id)}")
+
+        target_suid = int(target_student_user_id or getattr(target_student, "user_id", 0) or 0) or None
+        target_sid = int(getattr(target_student, "student_id", 0) or 0) or None
+
+        if event_type == "file.shared_to_student" or target_suid is not None:
+            if target_suid:
+                rooms.add(f"user:{target_suid}")
+                rooms.add(f"family_of:{target_suid}")
+                for pid in _resolve_family_parents(target_suid):
+                    rooms.add(f"user:{pid}")
+            if target_student is not None and getattr(target_student, "mentor_id", None):
+                rooms.add(f"user:{int(target_student.mentor_id)}")
+        elif is_visible_to_students or was_visible_to_students:
+            student_uids = _resolve_teacher_student_user_ids(teacher_id)
+            for suid in student_uids:
+                rooms.add(f"user:{suid}")
+                rooms.add(f"family_of:{suid}")
+                for pid in _resolve_family_parents(suid):
+                    rooms.add(f"user:{pid}")
+
+        payload: dict[str, Any] = {
+            "file_id": int(file_id) if file_id else None,
+            "title": str(title or "Материал").strip()[:200],
+            "category": str(category or "materials")[:40],
+            "teacher_id": int(teacher_id) if teacher_id else None,
+            "is_visible_to_students": bool(is_visible_to_students),
+            "target_student_id": target_sid,
+            "target_student_user_id": target_suid,
+        }
+        if extra_payload:
+            payload.update(extra_payload)
+        entity = {"kind": "file", "id": int(file_id or 0)}
+        if defer_to_commit:
+            enqueue_live_event(event_type, entity=entity, payload=payload, rooms=sorted(rooms), actor_id=actor_id)
+        else:
+            publish_live_event(event_type, entity=entity, payload=payload, rooms=sorted(rooms), actor_id=actor_id)
+    except Exception as exc:
+        logger.warning("BooStudy Live emit_file_event failed (%s): %s", event_type, exc)
+
+
+def emit_theory_event(
+    event_type: str,
+    *,
+    course_id: int | None = None,
+    module_id: int | None = None,
+    block_id: int | None = None,
+    title: str = "",
+    is_active: bool | None = None,
+    student: Any | None = None,
+    student_id: int | None = None,
+    student_user_id: int | None = None,
+    actor_id: int | None = None,
+    extra_payload: dict[str, Any] | None = None,
+    defer_to_commit: bool = True,
+) -> None:
+    """Публикует theory.course_updated / module_updated / article_updated / access_changed.
+
+    Закрытые/чужие курсы и черновики не утекают не-подписанным ученикам.
+    """
+    try:
+        rooms: set[str] = {"role:creator"}
+        if actor_id:
+            rooms.add(f"user:{int(actor_id)}")
+
+        sid = int(student_id or getattr(student, "student_id", 0) or 0) or None
+        suid = int(student_user_id or getattr(student, "user_id", 0) or 0) or None
+
+        if event_type == "theory.access_changed":
+            if suid:
+                rooms.add(f"user:{suid}")
+                rooms.add(f"family_of:{suid}")
+                for pid in _resolve_family_parents(suid):
+                    rooms.add(f"user:{pid}")
+            if student is not None and getattr(student, "mentor_id", None):
+                rooms.add(f"user:{int(student.mentor_id)}")
+        else:
+            rooms.add("role:tutor")
+            rooms.add("role:admin")
+            for esuid in _resolve_course_enrolled_user_ids(course_id):
+                rooms.add(f"user:{esuid}")
+
+        payload: dict[str, Any] = {
+            "course_id": int(course_id) if course_id else None,
+            "module_id": int(module_id) if module_id else None,
+            "block_id": int(block_id) if block_id else None,
+            "title": str(title or "").strip()[:200],
+            "is_active": is_active,
+            "student_id": sid,
+            "student_user_id": suid,
+        }
+        if extra_payload:
+            payload.update(extra_payload)
+        entity_id = int(block_id or module_id or course_id or sid or 0)
+        entity = {"kind": "theory", "id": entity_id}
+        if defer_to_commit:
+            enqueue_live_event(event_type, entity=entity, payload=payload, rooms=sorted(rooms), actor_id=actor_id)
+        else:
+            publish_live_event(event_type, entity=entity, payload=payload, rooms=sorted(rooms), actor_id=actor_id)
+    except Exception as exc:
+        logger.warning("BooStudy Live emit_theory_event failed (%s): %s", event_type, exc)
+
+
+def emit_family_event(
+    event_type: str,
+    *,
+    parent_id: int,
+    student_user_id: int,
+    student_name: str = "",
+    actor_id: int | None = None,
+    extra_payload: dict[str, Any] | None = None,
+    defer_to_commit: bool = True,
+) -> None:
+    """Публикует family.tie_created / family.tie_removed для родителя, ученика и наблюдателей."""
+    try:
+        pid = int(parent_id or 0)
+        suid = int(student_user_id or 0)
+        rooms: set[str] = {"role:creator"}
+        if pid:
+            rooms.add(f"user:{pid}")
+        if suid:
+            rooms.add(f"user:{suid}")
+            rooms.add(f"family_of:{suid}")
+        if actor_id:
+            rooms.add(f"user:{int(actor_id)}")
+        payload: dict[str, Any] = {
+            "parent_id": pid or None,
+            "student_user_id": suid or None,
+            "student_name": str(student_name or "").strip()[:160],
+        }
+        if extra_payload:
+            payload.update(extra_payload)
+        entity = {"kind": "family_tie", "id": suid or pid}
+        if defer_to_commit:
+            enqueue_live_event(event_type, entity=entity, payload=payload, rooms=sorted(rooms), actor_id=actor_id)
+        else:
+            publish_live_event(event_type, entity=entity, payload=payload, rooms=sorted(rooms), actor_id=actor_id)
+    except Exception as exc:
+        logger.warning("BooStudy Live emit_family_event failed (%s): %s", event_type, exc)
+
+
+def emit_task_bank_event(
+    event_type: str,
+    *,
+    task_id: int | None = None,
+    task_number: int | None = None,
+    title: str = "",
+    actor_id: int | None = None,
+    extra_payload: dict[str, Any] | None = None,
+    defer_to_commit: bool = True,
+) -> None:
+    """Публикует task_bank.task_created / task_updated / task_deleted строго для staff-ролей."""
+    try:
+        rooms: set[str] = {"role:creator", "role:admin", "role:tutor"}
+        if actor_id:
+            rooms.add(f"user:{int(actor_id)}")
+        payload: dict[str, Any] = {
+            "task_id": int(task_id) if task_id else None,
+            "task_number": int(task_number) if task_number else None,
+            "title": str(title or "").strip()[:200],
+        }
+        if extra_payload:
+            payload.update(extra_payload)
+        entity = {"kind": "task_bank", "id": int(task_id or 0)}
+        if defer_to_commit:
+            enqueue_live_event(event_type, entity=entity, payload=payload, rooms=sorted(rooms), actor_id=actor_id)
+        else:
+            publish_live_event(event_type, entity=entity, payload=payload, rooms=sorted(rooms), actor_id=actor_id)
+    except Exception as exc:
+        logger.warning("BooStudy Live emit_task_bank_event failed (%s): %s", event_type, exc)

@@ -178,6 +178,20 @@ def materials_upload():
     db.session.flush()
     asset.file_url = url_for('uploads.library_file', asset_id=asset.asset_id)
     try:
+        from app.realtime.events import emit_file_event
+        emit_file_event(
+            'file.uploaded',
+            file_id=asset.asset_id,
+            title=asset.title,
+            category='library_asset',
+            teacher_id=current_user.id,
+            is_visible_to_students=False,
+            actor_id=current_user.id,
+            extra_payload={'file_url': asset.file_url, 'file_name': asset.file_name},
+        )
+    except Exception:
+        pass
+    try:
         db.session.commit()
     except Exception as e:
         db.session.rollback()
@@ -199,6 +213,19 @@ def materials_delete(asset_id: int):
     if asset.owner_user_id != current_user.id:
         return "Forbidden", 403
     asset.is_active = False
+    try:
+        from app.realtime.events import emit_file_event
+        emit_file_event(
+            'file.deleted',
+            file_id=asset.asset_id,
+            title=asset.title,
+            category='library_asset',
+            teacher_id=asset.owner_user_id,
+            is_visible_to_students=False,
+            actor_id=current_user.id,
+        )
+    except Exception:
+        pass
     try:
         db.session.commit()
     except Exception as e:
@@ -225,7 +252,20 @@ def materials_edit(asset_id: int):
         asset.title = title
     asset.description = (request.form.get('description') or '').strip() or None
     asset.tags = _normalize_tags((request.form.get('tags') or '').strip())
-
+    try:
+        from app.realtime.events import emit_file_event
+        emit_file_event(
+            'file.updated',
+            file_id=asset.asset_id,
+            title=asset.title,
+            category='library_asset',
+            teacher_id=asset.owner_user_id,
+            is_visible_to_students=False,
+            actor_id=current_user.id,
+            extra_payload={'file_url': asset.file_url, 'file_name': asset.file_name},
+        )
+    except Exception:
+        pass
     try:
         db.session.commit()
     except Exception as e:
@@ -276,6 +316,21 @@ def materials_attach(asset_id: int):
         order_index=0
     )
     db.session.add(link)
+    try:
+        from app.realtime.events import emit_file_event
+        emit_file_event(
+            'file.shared_to_student',
+            file_id=asset.asset_id,
+            title=asset.title,
+            category='lesson_material',
+            teacher_id=current_user.id,
+            is_visible_to_students=False,
+            target_student=getattr(lesson, 'student', None),
+            actor_id=current_user.id,
+            extra_payload={'lesson_id': int(lesson.lesson_id), 'file_url': asset.file_url, 'file_name': asset.file_name},
+        )
+    except Exception:
+        pass
     try:
         db.session.commit()
     except Exception as e:

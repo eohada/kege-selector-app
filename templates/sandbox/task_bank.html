@@ -3338,8 +3338,8 @@ async function loadBankTasks({ append = false } = {}) {
       bankPage = Math.max(1, bankPage - 1);
       if (typeof showToast === 'function') {
         showToast(err.message || 'Ошибка загрузки заданий', 'error');
-      } else {
-        alert(err.message || 'Ошибка загрузки заданий');
+      } else if (window.BooLive?.toast) {
+        window.BooLive.toast({ title: 'Ошибка', body: err.message || 'Ошибка загрузки заданий', kind: 'error' });
       }
     } else {
       list.innerHTML = `
@@ -3885,6 +3885,16 @@ document.addEventListener('DOMContentLoaded', () => {
   loadQueuedTasks();
   loadStructureData();
   setBankStudioMode(bankStudioMode);
+  if (window.BooLive) {
+    let bankLiveTimer = null;
+    const softReloadBank = () => {
+      if (bankLiveTimer) clearTimeout(bankLiveTimer);
+      bankLiveTimer = setTimeout(() => {
+        if (typeof resetAndLoad === 'function') resetAndLoad();
+      }, 220);
+    };
+    window.BooLive.on('task_bank.*', softReloadBank);
+  }
 });
 </script>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/task-content-prose.css') }}">

@@ -309,3 +309,126 @@ def live_dashboard_summary():
     )
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+# ---------------------------------------------------------------------------
+# Stage 3 (v3.39.0): Lightweight RBAC GET endpoints for Live sync
+# ---------------------------------------------------------------------------
+
+@live_bp.route("/api/live/files/<int:material_id>", methods=["GET"])
+@login_required
+def live_get_file(material_id: int):
+    """Безопасный GET карточки файла LibraryMaterial с RBAC (приватные файлы -> 403)."""
+    from core.db_models import LibraryMaterial
+
+    mat = LibraryMaterial.query.get(material_id)
+    if mat is None:
+        return jsonify({"ok": False, "error": "not_found"}), 404
+
+    uid = int(current_user.id)
+    role = str(getattr(current_user, "role", "") or "").strip().lower()
+    is_owner = bool(mat.teacher_id and int(mat.teacher_id) == uid)
+    is_staff = _is_privileged(current_user) or is_owner
+    if not is_staff:
+        if not mat.is_visible_to_students:
+            return jsonify({"ok": False, "error": "forbidden"}), 403
+        # Проверяем, что ученик/родитель действительно относится к преподавателю-владельцу
+        from app.realtime.events import _resolve_teacher_student_user_ids
+
+        allowed_uids = _resolve_teacher_student_user_ids(mat.teacher_id)
+        if role == "student":
+            if uid not in allowed_uids:
+                return jsonify({"ok": False, "error": "forbidden"}), 403
+        elif role == "parent":
+            from core.db_models import FamilyTie
+
+            child_uids = {
+                int(t.student_id)
+                for t in FamilyTie.query.filter_by(parent_id=uid, is_confirmed=True).all()
+                if t.student_id
+            }
+            if not (child_uids & allowed_uids):
+                return jsonify({"ok": False, "error": "forbidden"}), 403
+        else:
+            return jsonify({"ok": False, "error": "forbidden"}), 403
+
+    resp = make_response(jsonify({"ok": True, "material": mat.to_dict()}))
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@live_bp.route("/api/live/theory-courses", methods=["GET"])
+@login_required
+def live_get_theory_courses():
+    """Список доступных пользователю курсов теории с RBAC (закрытые курсы не утекают)."""
+    from core.db_models import Course, Student, StudentCourseEnrollment
+
+    uid = int(current_user.id)
+    role = str(getattr(current_user, "role", "") or "").strip().lower()
+    if _is_privileged(current_user) or role in ("tutor", "teacher"):
+        rows = Course.query.order_by(Course.id.asc()).all()
+    else:
+        st = Student.query.filter_by(user_id=uid).first()
+        if st is None:
+            rows = []
+        else:
+            enr_ids = [
+                int(e.course_id)
+                for e in StudentCourseEnrollment.query.filter_by(student_id=st.student_id, is_active=True).all()
+            ]
+            rows = (
+                Course.query.filter(Course.id.in_(enr_ids), Course.is_active.is_(True))
+                .order_by(Course.id.asc())
+                .all()
+                if enr_ids
+                else []
+            )
+    resp = make_response(
+        jsonify(
+            {
+                "ok": True,
+                "courses": [
+                    {"id": int(c.id), "title": c.title or "", "slug": c.slug or "", "is_active": bool(c.is_active)}
+                    for c in rows
+                ],
+            }
+        )
+    )
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@live_bp.route("/api/live/student/<int:student_id>", methods=["GET"])
+@login_required
+def live_get_student(student_id: int):
+    """Безопасный срез профиля ученика для мягкого обновления карточки/строки (RBAC 403)."""
+    from core.db_models import Student
+
+    st = Student.query.get(student_id)
+    if st is None:
+        return jsonify({"ok": False, "error": "not_found"}), 404
+
+    uid = int(current_user.id)
+    role = str(getattr(current_user, "role", "") or "").strip().lower()
+    allowed = (
+        _is_privileged(current_user)
+        or (getattr(st, "mentor_id", None) and int(st.mentor_id) == uid)
+        or (getattr(st, "user_id", None) and int(st.user_id) == uid)
+        or (role == "parent" and _is_confirmed_parent_of(uid, getattr(st, "user_id", None)))
+    )
+    if not allowed:
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+
+    payload = {
+        "student_id": int(st.student_id),
+        "user_id": int(st.user_id) if getattr(st, "user_id", None) else None,
+        "name": st.name or "",
+        "is_active": bool(getattr(st, "is_active", True)),
+        "lessons_balance": int(getattr(st, "lessons_balance", 0) or 0),
+        "mentor_id": int(st.mentor_id) if getattr(st, "mentor_id", None) else None,
+        "school_class": getattr(st, "school_class", None),
+        "target_score": getattr(st, "target_score", None),
+    }
+    resp = make_response(jsonify({"ok": True, "student": payload}))
+    resp.headers["Cache-Control"] = "no-store"
+    return resp

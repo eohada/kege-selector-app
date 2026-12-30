@@ -2031,4 +2031,49 @@
     });
   }
 </script>
+<script>
+(function wireBooLiveTheoryArticle() {
+  const currentBlockId = {{ block.id|default(0)|int if block is defined and block else 0 }};
+  function showFreshBanner() {
+    if (document.getElementById('boo-live-article-banner')) return;
+    const host = document.getElementById('article-content') || document.querySelector('main');
+    if (!host || !host.parentNode) return;
+    const bar = document.createElement('div');
+    bar.id = 'boo-live-article-banner';
+    bar.className = 'boo-live-update-banner boo-live-enter';
+    bar.innerHTML = '<span>Конспект обновился — показать свежую версию?</span><button type="button">Показать свежую версию</button>';
+    bar.querySelector('button').addEventListener('click', async () => {
+      try {
+        const resp = await fetch(window.location.href, {
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        });
+        if (!resp.ok) return;
+        const doc = new DOMParser().parseFromString(await resp.text(), 'text/html');
+        const curContent = document.getElementById('article-content');
+        const nextContent = doc.getElementById('article-content');
+        if (curContent && nextContent) {
+          curContent.innerHTML = nextContent.innerHTML;
+          if (typeof Prism !== 'undefined') Prism.highlightAllUnder(curContent);
+          if (window.BooTheoryMath?.render) window.BooTheoryMath.render(curContent);
+          if (window.BooLive?.pulse) window.BooLive.pulse(curContent, 'success');
+        }
+        bar.remove();
+      } catch (_) {}
+    });
+    host.parentNode.insertBefore(bar, host);
+  }
+  function attach() {
+    if (!window.BooLive || !currentBlockId) return false;
+    window.BooLive.on('theory.article_updated', (evt) => {
+      if (evt?.payload && Number(evt.payload.block_id) === currentBlockId) {
+        showFreshBanner();
+      }
+    });
+    return true;
+  }
+  if (!attach()) document.addEventListener('DOMContentLoaded', attach, { once: true });
+})();
+</script>
 {% endblock %}

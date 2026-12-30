@@ -416,6 +416,18 @@ def group_member_add(group_id: int):
     gs = GroupStudent(group_id=group.group_id, student_id=student_id, added_by_user_id=current_user.id)
     db.session.add(gs)
     try:
+        from app.realtime.events import emit_student_event
+        _st = Student.query.get(student_id)
+        emit_student_event(
+            'student.group_updated',
+            _st,
+            student_id=student_id,
+            actor_id=getattr(current_user, 'id', None),
+            extra_payload={'group_id': group.group_id, 'group_name': getattr(group, 'name', '') or '', 'action': 'added'},
+        )
+    except Exception:
+        pass
+    try:
         db.session.commit()
     except Exception as e:
         db.session.rollback()
@@ -454,6 +466,18 @@ def group_member_remove(group_id: int, member_id: int):
 
     db.session.delete(member)
     student_id = member.student_id
+    try:
+        from app.realtime.events import emit_student_event
+        _st = Student.query.get(student_id)
+        emit_student_event(
+            'student.group_updated',
+            _st,
+            student_id=student_id,
+            actor_id=getattr(current_user, 'id', None),
+            extra_payload={'group_id': group.group_id, 'group_name': getattr(group, 'name', '') or '', 'action': 'removed'},
+        )
+    except Exception:
+        pass
     try:
         db.session.commit()
     except Exception as e:

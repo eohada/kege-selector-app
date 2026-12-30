@@ -304,4 +304,39 @@ window.PYTHON_FINAL_TEST_COURSE_ID = {{ selected_course.id }};
 </script>
 <script src="{{ url_for('static', filename='js/theory-final-test.js') }}" defer></script>
 {% endif %}
+<script>
+(function wireBooLiveTheoryStudent() {
+  let t = null;
+  let reqSeq = 0;
+  function softRefreshTheory() {
+    if (t) clearTimeout(t);
+    t = setTimeout(async () => {
+      const mySeq = ++reqSeq;
+      try {
+        const resp = await fetch(window.location.href, {
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        });
+        if (!resp.ok || mySeq !== reqSeq) return;
+        const doc = new DOMParser().parseFromString(await resp.text(), 'text/html');
+        if (mySeq !== reqSeq) return;
+        const curMain = document.querySelector('main[data-theory-experience]');
+        const nextMain = doc.querySelector('main[data-theory-experience]');
+        if (curMain && nextMain) {
+          curMain.innerHTML = nextMain.innerHTML;
+          if (window.BooLive?.pulse) window.BooLive.pulse(curMain, 'accent');
+        }
+      } catch (_) {}
+    }, 150);
+  }
+  function attach() {
+    if (!window.BooLive) return false;
+    window.BooLive.on('theory.*', softRefreshTheory);
+    window.BooLive.on('reconnect', softRefreshTheory);
+    return true;
+  }
+  if (!attach()) document.addEventListener('DOMContentLoaded', attach, { once: true });
+})();
+</script>
 {% endblock %}

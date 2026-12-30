@@ -2302,6 +2302,17 @@ def link_tutor(student_id):
 
         target_tutor_id = current_user.id
         student.mentor_id = target_tutor_id
+        try:
+            db.session.flush()
+            from app.realtime.events import emit_student_event
+            emit_student_event(
+                'student.updated',
+                student,
+                actor_id=current_user.id,
+                extra_payload={'action': 'link_tutor', 'tutor_id': target_tutor_id},
+            )
+        except Exception:
+            pass
         db.session.commit()
 
         return jsonify({
@@ -2335,7 +2346,19 @@ def unlink_student_tutor(student_id):
         if not student:
             return jsonify({'status': 'error', 'message': 'Ученик не найден в БД'}), 404
 
+        prev_mentor_id = student.mentor_id
         student.mentor_id = None
+        try:
+            from app.realtime.events import emit_student_event
+            emit_student_event(
+                'student.updated',
+                student,
+                mentor_id=prev_mentor_id,
+                actor_id=current_user.id,
+                extra_payload={'action': 'unlink_tutor', 'tutor_id': None},
+            )
+        except Exception:
+            pass
         db.session.commit()
         print(f"[UNLINK_TUTOR DEBUG] SUCCESS! student_id={student.student_id} is now unlinked (mentor_id = None)\n")
 
@@ -2384,8 +2407,27 @@ def admin_update_user(user_id):
         if is_active_val is not None:
             target_user.is_active = bool(is_active_val)
 
+        try:
+            from app.models import Student as _LiveStudent
+            from app.realtime.events import emit_student_event
+            _st = _LiveStudent.query.filter_by(user_id=target_user.id).first()
+            emit_student_event(
+                'student.updated',
+                _st,
+                student_user_id=target_user.id,
+                student_name=target_user.full_name or target_user.username,
+                actor_id=current_user.id,
+                extra_payload={
+                    'action': 'admin_update_user',
+                    'username': target_user.username,
+                    'email': target_user.email or '',
+                    'role': target_user.role or '',
+                    'is_active': bool(target_user.is_active),
+                },
+            )
+        except Exception:
+            pass
         db.session.commit()
-        print(f"[USER_UPDATE DEBUG] SUCCESS! User {target_user.username} updated to role={target_user.role}\n")
         return jsonify({
             'status': 'success',
             'success': True,
@@ -3140,6 +3182,26 @@ def upload_material_api():
         created_at=moscow_now()
     )
     db.session.add(material)
+    db.session.flush()
+    try:
+        from app.realtime.events import emit_file_event
+        emit_file_event(
+            'file.uploaded',
+            file_id=material.id,
+            title=material.title,
+            category=material.category,
+            teacher_id=material.teacher_id,
+            is_visible_to_students=bool(material.is_visible_to_students),
+            actor_id=current_user.id,
+            extra_payload={
+                'original_filename': material.original_filename or '',
+                'formatted_size': material.formatted_size or '',
+                'file_extension': material.file_extension or '',
+                'tags': material.tags or '',
+            },
+        )
+    except Exception:
+        pass
     db.session.commit()
 
     return jsonify({
@@ -3192,7 +3254,22 @@ def delete_material_api(material_id):
         except Exception as e:
             current_app.logger.warning(f"Could not delete physical file {file_full_path}: {e}")
 
+    mat_meta = (material.id, material.title, material.category, material.teacher_id, bool(material.is_visible_to_students))
     db.session.delete(material)
+    try:
+        from app.realtime.events import emit_file_event
+        emit_file_event(
+            'file.deleted',
+            file_id=mat_meta[0],
+            title=mat_meta[1],
+            category=mat_meta[2],
+            teacher_id=mat_meta[3],
+            is_visible_to_students=False,
+            was_visible_to_students=mat_meta[4],
+            actor_id=current_user.id,
+        )
+    except Exception:
+        pass
     db.session.commit()
 
     return jsonify({
@@ -3213,12 +3290,33 @@ def toggle_material_visibility_api(material_id):
     if active_role not in ['admin', 'creator'] and material.teacher_id != current_user.id:
         return jsonify({'status': 'error', 'message': 'Чужой материал нельзя редактировать'}), 403
 
+    was_visible = bool(material.is_visible_to_students)
     data = request.get_json(silent=True) or {}
     if 'is_visible_to_students' in data:
         material.is_visible_to_students = bool(data['is_visible_to_students'])
     else:
         material.is_visible_to_students = not material.is_visible_to_students
 
+    try:
+        from app.realtime.events import emit_file_event
+        emit_file_event(
+            'file.updated',
+            file_id=material.id,
+            title=material.title,
+            category=material.category,
+            teacher_id=material.teacher_id,
+            is_visible_to_students=bool(material.is_visible_to_students),
+            was_visible_to_students=was_visible,
+            actor_id=current_user.id,
+            extra_payload={
+                'original_filename': material.original_filename or '',
+                'formatted_size': material.formatted_size or '',
+                'file_extension': material.file_extension or '',
+                'tags': material.tags or '',
+            },
+        )
+    except Exception:
+        pass
     db.session.commit()
 
     return jsonify({
@@ -5013,6 +5111,17 @@ def api_parent_link_child():
     )
     db.session.add(new_tie)
     try:
+        from app.realtime.events import emit_family_event
+        emit_family_event(
+            'family.tie_created',
+            parent_id=current_user.id,
+            student_user_id=student.id,
+            student_name=student.full_name or student.username,
+            actor_id=current_user.id,
+        )
+    except Exception:
+        pass
+    try:
         db.session.commit()
     except Exception as e:
         db.session.rollback()
@@ -5040,6 +5149,18 @@ def api_parent_unlink_child(student_id):
         return jsonify({'success': False, 'message': 'Связь с указанным учеником не найдена.'}), 404
 
     db.session.delete(tie)
+    try:
+        from app.realtime.events import emit_family_event
+        _stu_u = User.query.get(student_id)
+        emit_family_event(
+            'family.tie_removed',
+            parent_id=current_user.id,
+            student_user_id=student_id,
+            student_name=(_stu_u.full_name or _stu_u.username) if _stu_u else '',
+            actor_id=current_user.id,
+        )
+    except Exception:
+        pass
     try:
         db.session.commit()
     except Exception as e:

@@ -1,4 +1,4 @@
-"""Single Source of Truth for Student /dashboard SSR and GET /api/live/dashboard-summary (v3.38.1)."""
+"""Single Source of Truth for Student /dashboard SSR and GET /api/live/dashboard-summary (v3.39.0)."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
@@ -8,8 +8,9 @@ from zoneinfo import ZoneInfo
 from app.utils.datetime_utc import effective_timezone_name
 from app.utils.timezone import format_viewer_dt, utc_now
 
-ACTIVE_FRESHNESS_SECONDS = 6 * 3600
+ACTIVE_FRESHNESS_SECONDS = 12 * 3600
 UPCOMING_GRACE_MINUTES = 15
+_MOSCOW_TZ = ZoneInfo("Europe/Moscow")
 
 
 def _resolve_viewer_tz(viewer_user: Any) -> tuple[str, ZoneInfo]:
@@ -21,11 +22,47 @@ def _resolve_viewer_tz(viewer_user: Any) -> tuple[str, ZoneInfo]:
         return "Europe/Moscow", ZoneInfo("Europe/Moscow")
 
 
+def _to_utc(dt: datetime | None, *, naive_tz: ZoneInfo = timezone.utc) -> datetime | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=naive_tz).astimezone(timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 def _to_local(dt: datetime | None, user_tz: ZoneInfo) -> datetime | None:
     if dt is None:
         return None
     aware = dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
     return aware.astimezone(user_tz)
+
+
+def _lesson_activity_ts_utc(lesson: Any) -> datetime | None:
+    """Фактическая метка последнего запуска/обновления урока для отсечения зомби-уроков.
+
+    - Если урок явно запущен (started_at задан) — берём max(started_at, updated_at).
+      (Naive started_at от transition_lesson_status хранится в московском времени.)
+    - Если started_at пуст — считаем updated_at сигналом активности только если строка
+      действительно обновлялась после создания (> 2 сек от created_at); иначе берём lesson_date.
+    """
+    started_utc = _to_utc(getattr(lesson, "started_at", None), naive_tz=_MOSCOW_TZ)
+    updated_utc = _to_utc(getattr(lesson, "updated_at", None), naive_tz=timezone.utc)
+    created_utc = _to_utc(getattr(lesson, "created_at", None), naive_tz=timezone.utc)
+    lesson_date_utc = _to_utc(getattr(lesson, "lesson_date", None), naive_tz=timezone.utc)
+
+    if started_utc is not None:
+        candidates = [started_utc]
+        if updated_utc is not None:
+            candidates.append(updated_utc)
+        return max(candidates)
+
+    if updated_utc is not None and created_utc is not None:
+        if (updated_utc - created_utc).total_seconds() > 2.0:
+            return updated_utc
+    elif updated_utc is not None and created_utc is None:
+        return updated_utc
+
+    return lesson_date_utc or updated_utc or created_utc
 
 
 def serialize_lesson_card(lesson: Any | None, viewer_user: Any, tz_name: str | None = None) -> dict[str, Any] | None:
@@ -43,7 +80,7 @@ def serialize_lesson_card(lesson: Any | None, viewer_user: Any, tz_name: str | N
         "duration": int(getattr(lesson, "duration", 60) or 60),
         "lesson_format": getattr(lesson, "lesson_format", None) or "",
         "date_label": date_label,
-        "room_url": f"/lesson/{int(lesson.lesson_id)}/classroom",
+        "room_url": f"/lesson/{int(lesson.lesson_id)}/room",
     }
 
 
@@ -76,25 +113,39 @@ def build_student_dashboard_live_state(
             "counts": {"pending": 0, "on_review": 0, "graded": 0},
         }
 
-    # 1. Активный урок: самый свежий in_progress и СТРОГО в пределах сегодняшнего дня или ±6 часов
-    #    (исключает зависшие «призрачные» уроки с прошлых дней от другого преподавателя/сида).
+    # 1. Приоритет 1 — in_progress (Идёт сейчас):
+    #    НИКОГДА не отбрасываем урок из-за того, что его плановый lesson_date — завтра или 8ч назад.
+    #    Отсекаем старые забытые зомби-уроки строго по фактическому времени старта/обновления (≤ 12 часов)
+    #    и сортируем по updated_at DESC, lesson_id DESC.
     active_lesson = None
     in_progress_rows = (
         Lesson.query.filter(
             Lesson.student_id == student.student_id,
             Lesson.status == "in_progress",
         )
-        .order_by(Lesson.lesson_date.desc().nullslast(), Lesson.lesson_id.desc())
+        .order_by(Lesson.updated_at.desc().nullslast(), Lesson.lesson_id.desc())
         .all()
     )
+    active_candidates: list[tuple[datetime, int, Any]] = []
     for cand in in_progress_rows:
-        cand_local = _to_local(cand.lesson_date, user_tz)
-        if cand_local is None:
-            active_lesson = cand
-            break
-        if cand_local.date() == now_local.date() or abs((now_local - cand_local).total_seconds()) < ACTIVE_FRESHNESS_SECONDS:
-            active_lesson = cand
-            break
+        act_ts = _lesson_activity_ts_utc(cand)
+        if act_ts is None:
+            active_candidates.append((now, int(cand.lesson_id), cand))
+            continue
+        age_seconds = (now - act_ts).total_seconds()
+        cand_local = _to_local(getattr(cand, "lesson_date", None), user_tz)
+        is_same_day_no_start = (
+            getattr(cand, "started_at", None) is None
+            and cand_local is not None
+            and cand_local.date() == now_local.date()
+        )
+        # Не отсекаем слегка будущие метки (возможный skew TZ/часов) и сегодняшние без started_at;
+        # старые зомби-уроки (> 12ч от последнего старта/обновления) отсекаем строго.
+        if age_seconds <= ACTIVE_FRESHNESS_SECONDS or is_same_day_no_start:
+            active_candidates.append((act_ts, int(cand.lesson_id), cand))
+    if active_candidates:
+        active_candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        active_lesson = active_candidates[0][2]
 
     # 2. Ближайший предстоящий урок (planned/scheduled, с небольшим окном опоздания, ASC)
     lesson_candidates = (

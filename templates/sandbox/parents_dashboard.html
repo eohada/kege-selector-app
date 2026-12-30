@@ -53,7 +53,7 @@
                 </div>
                 {% else %}
                 <!-- LIST OF LINKED CHILDREN CARDS -->
-                <div class="flex flex-col gap-6">
+                <div class="flex flex-col gap-6" data-boo-live-parent-children>
                     {% for child in children %}
                     <div class="bg-[#F4F7FA] border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] rounded-[2rem] p-6 sm:p-8 flex flex-col gap-6 hover:border-amber-300 transition-colors">
                         
@@ -325,7 +325,7 @@ async function submitLinkChild(event) {
         if (response.ok && data.success) {
             closeLinkChildModal();
             showToast(data.message || 'Профиль ребёнка успешно привязан!', 'success');
-            setTimeout(() => window.location.reload(), 800);
+            if (typeof window.__booLiveRefreshParent === 'function') window.__booLiveRefreshParent();
         } else {
             errDiv.textContent = data.message || 'Произошла ошибка при привязке.';
             errDiv.classList.remove('hidden');
@@ -373,7 +373,7 @@ async function executeUnlinkChild() {
         closeUnlinkModal();
         if (response.ok && data.success) {
             showToast('Профиль ребёнка отвязан.', 'success');
-            setTimeout(() => window.location.reload(), 800);
+            if (typeof window.__booLiveRefreshParent === 'function') window.__booLiveRefreshParent();
         } else {
             showToast(data.message || 'Ошибка отвязки профиля.', 'error');
         }
@@ -459,12 +459,51 @@ async function executeUnlinkChild() {
             } catch (_) {}
         }, 180);
     }
+    function softRefreshParentAll() {
+        if (t) clearTimeout(t);
+        t = setTimeout(async () => {
+            try {
+                const resp = await fetch(window.location.href, {
+                    credentials: 'same-origin',
+                    cache: 'no-store',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                });
+                if (!resp.ok) return;
+                const doc = new DOMParser().parseFromString(await resp.text(), 'text/html');
+                const curChildren = document.querySelector('[data-boo-live-parent-children]');
+                const nextChildren = doc.querySelector('[data-boo-live-parent-children]');
+                if (curChildren && nextChildren) {
+                    curChildren.innerHTML = nextChildren.innerHTML;
+                    if (window.BooLive) window.BooLive.pulse(curChildren, 'accent');
+                } else {
+                    const curMain = document.querySelector('main');
+                    const nextMain = doc.querySelector('main');
+                    if (curMain && nextMain && (!curChildren || !nextChildren)) {
+                        curMain.innerHTML = nextMain.innerHTML;
+                    }
+                }
+                const cur = document.querySelector('[data-boo-live-parent-upcoming]');
+                const next = doc.querySelector('[data-boo-live-parent-upcoming]');
+                if (cur && next) {
+                    cur.innerHTML = next.innerHTML;
+                    if (window.BooLive) window.BooLive.pulse(cur, 'accent');
+                }
+            } catch (_) {}
+            refreshParentWorks(null);
+        }, 140);
+    }
+    window.__booLiveRefreshParent = softRefreshParentAll;
     function attach() {
         refreshParentWorks(null);
         if (!window.BooLive) return false;
         window.BooLive.on('schedule.*', softRefreshUpcoming);
         window.BooLive.on('assignment.*', refreshParentWorks);
         window.BooLive.on('submission.*', refreshParentWorks);
+        window.BooLive.on('family.*', softRefreshParentAll);
+        window.BooLive.on('student.updated', softRefreshParentAll);
+        window.BooLive.on('balance.updated', softRefreshParentAll);
+        window.BooLive.on('file.shared_to_student', softRefreshParentAll);
+        window.BooLive.on('reconnect', softRefreshParentAll);
         return true;
     }
     if (!attach()) document.addEventListener('DOMContentLoaded', attach, { once: true });

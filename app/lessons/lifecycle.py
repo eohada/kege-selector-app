@@ -327,6 +327,8 @@ def transition_lesson_status(
 
     old_started_at = lesson.started_at
     lesson.status = target
+    from app.utils.timezone import utc_now as _utc_now
+    lesson.updated_at = _utc_now()
     if target == "in_progress":
         lesson.started_at = _moscow_naive(started_at or moscow_now())
     elif target in {"planned", "cancelled"} and previous == "in_progress":

@@ -713,7 +713,7 @@
         const nameInput = document.getElementById('tpl-name');
         const name = (nameInput ? nameInput.value : '').trim();
         if (!name) {
-            alert('Укажите название шаблона');
+            if (window.BooLive?.toast) window.BooLive.toast({ title: 'Проверьте форму', body: 'Укажите название шаблона', kind: 'warning' });
             return;
         }
 
@@ -740,14 +740,16 @@
                 if (templateActionType === 'generator') {
                     window.location.href = '/task-generator?template_id=' + templateId;
                 } else {
-                    window.location.href = '/library?tab=lesson_templates';
+                    if (typeof switchTab === 'function') switchTab('lesson_templates');
+                    softRefreshLibrary();
+                    if (window.BooLive?.toast) window.BooLive.toast({ title: 'Шаблон создан', kind: 'success' });
                 }
             } else {
-                alert(data.message || 'Ошибка создания шаблона');
+                if (window.BooLive?.toast) window.BooLive.toast({ title: 'Ошибка', body: data.message || 'Ошибка создания шаблона', kind: 'error' });
             }
         } catch (err) {
             console.error(err);
-            alert('Сетевая ошибка при создании шаблона');
+            if (window.BooLive?.toast) window.BooLive.toast({ title: 'Ошибка сети', body: 'Сетевая ошибка при создании шаблона', kind: 'error' });
         }
     }
 
@@ -860,7 +862,7 @@
         const fileInput = document.getElementById('file-input');
         
         if (!fileInput.files || !fileInput.files[0]) {
-            alert('Пожалуйста, выберите файл для загрузки');
+            if (window.BooLive?.toast) window.BooLive.toast({ title: 'Файл не выбран', body: 'Пожалуйста, выберите файл для загрузки', kind: 'warning' });
             return;
         }
 
@@ -878,14 +880,22 @@
             });
             const data = await response.json();
             if (response.ok && data.status === 'success') {
-                window.location.href = '/library?tab=materials';
+                form.reset();
+                const dl = document.getElementById('dropzone-label');
+                const ds = document.getElementById('dropzone-sub');
+                if (dl) dl.innerText = 'Перетащите файл сюда или нажмите';
+                if (ds) ds.innerText = 'PDF, DOCX, Python, Excel, архивы';
+                btnText.innerText = 'Загрузить материал';
+                closeMobileUploader();
+                softRefreshLibrary();
+                if (window.BooLive?.toast) window.BooLive.toast({ title: 'Материал загружен', kind: 'success' });
             } else {
-                alert(data.message || 'Ошибка загрузки файла');
+                if (window.BooLive?.toast) window.BooLive.toast({ title: 'Ошибка загрузки', body: data.message || 'Ошибка загрузки файла', kind: 'error' });
                 btnText.innerText = 'Загрузить материал';
             }
         } catch (err) {
             console.error(err);
-            alert('Сетевая ошибка при загрузке файла');
+            if (window.BooLive?.toast) window.BooLive.toast({ title: 'Ошибка сети', body: 'Сетевая ошибка при загрузке файла', kind: 'error' });
             btnText.innerText = 'Загрузить материал';
         }
     }
@@ -907,14 +917,18 @@
             });
             const data = await response.json();
             if (response.ok && data.status === 'success') {
-                window.location.href = '/library?tab=theory';
+                form.reset();
+                btnText.innerText = 'Сохранить теорию';
+                closeMobileUploader();
+                softRefreshLibrary();
+                if (window.BooLive?.toast) window.BooLive.toast({ title: 'Теория сохранена', kind: 'success' });
             } else {
-                alert(data.message || 'Ошибка сохранения теории');
+                if (window.BooLive?.toast) window.BooLive.toast({ title: 'Ошибка', body: data.message || 'Ошибка сохранения теории', kind: 'error' });
                 btnText.innerText = 'Сохранить теорию';
             }
         } catch (err) {
             console.error(err);
-            alert('Сетевая ошибка при сохранении теории');
+            if (window.BooLive?.toast) window.BooLive.toast({ title: 'Ошибка сети', body: 'Сетевая ошибка при сохранении теории', kind: 'error' });
             btnText.innerText = 'Сохранить теорию';
         }
     }
@@ -945,9 +959,15 @@
     }
 
     async function confirmDeleteMaterial(materialId, title) {
-        if (!confirm(`Удалить "${title}"?`)) {
-            return;
-        }
+        const ok = window.BooLive?.confirm
+            ? await window.BooLive.confirm({
+                title: 'Удалить материал?',
+                message: `Материал «${title}» будет удалён без возможности восстановления.`,
+                confirmText: 'Удалить',
+                danger: true,
+            })
+            : false;
+        if (!ok) return;
         try {
             const response = await fetch(`/api/teacher/materials/${materialId}`, {
                 method: 'DELETE',
@@ -958,18 +978,59 @@
             const data = await response.json();
             if (response.ok && data.status === 'success') {
                 const item = document.querySelector(`.roster-item[data-id="${materialId}"]`);
-                if (item) {
+                if (item && window.BooLive?.exit) {
+                    window.BooLive.exit(item, () => { item.remove(); filterRosters(); });
+                } else if (item) {
                     item.remove();
+                    filterRosters();
                 }
-                filterRosters();
+                if (window.BooLive?.toast) window.BooLive.toast({ title: 'Материал удалён', kind: 'success' });
             } else {
-                alert(data.message || 'Не удалось удалить');
+                if (window.BooLive?.toast) window.BooLive.toast({ title: 'Ошибка', body: data.message || 'Не удалось удалить', kind: 'error' });
             }
         } catch (err) {
             console.error(err);
-            alert('Сетевая ошибка при удалении');
+            if (window.BooLive?.toast) window.BooLive.toast({ title: 'Ошибка сети', body: 'Сетевая ошибка при удалении', kind: 'error' });
         }
     }
+
+    let _libLiveTimer = null;
+    let _libReqSeq = 0;
+    function softRefreshLibrary() {
+        if (_libLiveTimer) clearTimeout(_libLiveTimer);
+        _libLiveTimer = setTimeout(async () => {
+            const mySeq = ++_libReqSeq;
+            try {
+                const resp = await fetch(window.location.href, {
+                    credentials: 'same-origin',
+                    cache: 'no-store',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                });
+                if (!resp.ok || mySeq !== _libReqSeq) return;
+                const doc = new DOMParser().parseFromString(await resp.text(), 'text/html');
+                if (mySeq !== _libReqSeq) return;
+                ['roster-materials', 'roster-lesson_templates', 'roster-theory'].forEach((id) => {
+                    const cur = document.getElementById(id);
+                    const next = doc.getElementById(id);
+                    if (cur && next) {
+                        cur.innerHTML = next.innerHTML;
+                        if (window.BooLive?.pulse) window.BooLive.pulse(cur, 'accent');
+                    }
+                });
+                if (typeof filterRosters === 'function') filterRosters();
+            } catch (_) {}
+        }, 120);
+    }
+
+    (function wireBooLiveLibrary() {
+        function attach() {
+            if (!window.BooLive) return false;
+            window.BooLive.on('file.*', softRefreshLibrary);
+            window.BooLive.on('reconnect', softRefreshLibrary);
+            return true;
+        }
+        if (!attach()) document.addEventListener('DOMContentLoaded', attach, { once: true });
+    })();
 </script>
 <script src="{{ url_for('static', filename='js/student-storage.js') }}?v={{ asset_ver('js/student-storage.js') }}"></script>
 <script>
