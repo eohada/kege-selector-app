@@ -5204,11 +5204,14 @@ def admin_telegram_links():
         'total_comments': 0,
         'avg_rating': None,
     }
+    release_audience_counts = {'students': 0, 'tutors': 0, 'parents': 0, 'admins': 0}
     try:
         from app.telegram.release_feedback import get_all_releases_feedback_summary
+        from app.telegram.release_updates import get_audience_counts
         fb_summary = get_all_releases_feedback_summary()
         release_totals = fb_summary['totals']
         release_proposals = fb_summary['items']
+        release_audience_counts = get_audience_counts()
     except Exception as rp_err:
         logger.warning('Release proposals read skipped: %s', rp_err)
         try:
@@ -5225,6 +5228,7 @@ def admin_telegram_links():
         kind_options=kind_options,
         release_proposals=release_proposals,
         release_totals=release_totals,
+        release_audience_counts=release_audience_counts,
         admin_tz=admin_tz,
     )
 

@@ -418,13 +418,36 @@ def _compute_stats_from_bucket(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def get_release_feedback_stats(proposal_id: int) -> dict[str, Any]:
-    from app.telegram.release_updates import ReleaseUpdateProposal, format_tomsk
+    from app.telegram.release_updates import (
+        AUDIENCE_META,
+        ROLE_AUDIENCES,
+        ReleaseUpdateProposal,
+        _delivery_rows_for_proposal,
+        format_tomsk,
+        get_audience_counts,
+        get_effective_sent_audiences,
+        normalize_audience_key,
+    )
 
     proposal = db.session.get(ReleaseUpdateProposal, int(proposal_id))
     _, bucket = _load_bucket(proposal_id, for_update=False)
     stats = _compute_stats_from_bucket(bucket)
     delivery_map = _delivery_counts_by_proposal()
     deliv = delivery_map.get(int(proposal_id), {'total': 0, 'sent': 0, 'pending': 0, 'failed': 0})
+
+    sent_audiences: list[str] = []
+    delivered_by_audience: dict[str, int] = {}
+    if proposal:
+        p_rows = _delivery_rows_for_proposal(proposal.id)
+        sent_audiences = get_effective_sent_audiences(proposal, p_rows)
+        for r in p_rows:
+            dk = str(r.dedupe_key or '')
+            if ':copy_' in dk or dk.startswith('release_update_test:'):
+                continue
+            meta = (r.payload or {}).get('meta') or {}
+            ak = normalize_audience_key(meta.get('release_audience') or meta.get('release_variant'))
+            if ak:
+                delivered_by_audience[ak] = delivered_by_audience.get(ak, 0) + 1
 
     return {
         'proposal': {
@@ -434,20 +457,34 @@ def get_release_feedback_stats(proposal_id: int) -> dict[str, Any]:
             'title': (proposal.title or f'Обновление {proposal.version}') if proposal else f'Релиз #{proposal_id}',
             'status': str(proposal.status or 'draft').lower() if proposal else 'unknown',
             'audience': str(proposal.audience or 'both').lower() if proposal else 'both',
+            'sent_audiences': sent_audiences,
+            'delivered_by_audience': delivered_by_audience,
             'silent': bool(proposal.silent) if proposal else False,
             'sent_count': int(proposal.sent_count or 0) if proposal else 0,
             'sent_label': format_tomsk(proposal.sent_at) if proposal and proposal.sent_at else '',
             'created_label': format_tomsk(proposal.created_at) if proposal and proposal.created_at else '',
             'text_students': (proposal.text_students or '') if proposal else '',
             'text_teachers': (proposal.text_teachers or '') if proposal else '',
+            'text_parents': (getattr(proposal, 'text_parents', '') or '') if proposal else '',
+            'text_admins': (getattr(proposal, 'text_admins', '') or '') if proposal else '',
         },
+        'audience_counts': get_audience_counts(),
+        'audience_meta': [
+            {'key': k, 'label': AUDIENCE_META[k]['label'], 'field': AUDIENCE_META[k]['field']}
+            for k in ROLE_AUDIENCES
+        ],
         'deliveries': deliv,
         **stats,
     }
 
 
 def get_all_releases_feedback_summary() -> dict[str, Any]:
-    from app.telegram.release_updates import ReleaseUpdateProposal, format_tomsk
+    from app.telegram.release_updates import (
+        AUDIENCE_META,
+        ReleaseUpdateProposal,
+        format_tomsk,
+        get_effective_sent_audiences,
+    )
 
     proposals = ReleaseUpdateProposal.query.order_by(ReleaseUpdateProposal.id.desc()).all()
     if not proposals:
@@ -492,6 +529,8 @@ def get_all_releases_feedback_summary() -> dict[str, Any]:
         cnt_all_reactions += st['total_reactions']
         cnt_all_comments += st['comment_count']
 
+        sent_auds = get_effective_sent_audiences(p)
+        sent_aud_labels = [AUDIENCE_META[k]['label'] for k in sent_auds if k in AUDIENCE_META]
         items.append({
             'id': p.id,
             'version': p.version,
@@ -499,6 +538,8 @@ def get_all_releases_feedback_summary() -> dict[str, Any]:
             'title': p.title or f'Обновление {p.version}',
             'status': str(p.status or 'draft').lower(),
             'audience': str(p.audience or 'both').lower(),
+            'sent_audiences': sent_auds,
+            'sent_audience_labels': sent_aud_labels,
             'silent': bool(p.silent),
             'sent_count': int(p.sent_count or 0),
             'delivered_sent': deliv['sent'],
@@ -507,6 +548,8 @@ def get_all_releases_feedback_summary() -> dict[str, Any]:
             'created_label': format_tomsk(p.created_at) if p.created_at else '',
             'text_students': p.text_students or '',
             'text_teachers': p.text_teachers or '',
+            'text_parents': getattr(p, 'text_parents', '') or '',
+            'text_admins': getattr(p, 'text_admins', '') or '',
             'emoji_counts': st['emoji_counts'],
             'total_reactions': st['total_reactions'],
             'rating_count': st['rating_count'],

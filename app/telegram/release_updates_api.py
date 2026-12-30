@@ -78,11 +78,15 @@ def update_release_update(proposal_id: int):
         proposal.text_students = str(data['text_students'] or '').strip()
     if 'text_teachers' in data:
         proposal.text_teachers = str(data['text_teachers'] or '').strip()
+    if 'text_parents' in data:
+        proposal.text_parents = str(data['text_parents'] or '').strip()
+    if 'text_admins' in data:
+        proposal.text_admins = str(data['text_admins'] or '').strip()
     if 'version' in data and str(data['version']).strip():
         proposal.version = str(data['version']).strip()[:32]
-    if 'audience' in data and data['audience'] in {'students', 'teachers', 'both', 'selected'}:
+    if 'audience' in data and data['audience'] in {'students', 'teachers', 'tutors', 'parents', 'admins', 'both', 'selected'}:
         proposal.audience = data['audience']
-    if 'variant' in data and data['variant'] in {'auto', 'students', 'teachers'}:
+    if 'variant' in data and data['variant'] in {'auto', 'students', 'teachers', 'tutors', 'parents', 'admins'}:
         proposal.variant = data['variant']
     if 'silent' in data:
         proposal.silent = bool(data['silent'])
@@ -96,6 +100,18 @@ def send_release_update(proposal_id: int):
     if denied:
         return denied
     data = request.get_json(silent=True) or {}
+    audiences = data.get('audiences')
+    if audiences is not None:
+        if not isinstance(audiences, list):
+            return jsonify({'ok': False, 'error': 'invalid_audiences'}), 400
+        res = dispatch_proposal(
+            proposal_id,
+            audiences=audiences,
+            silent=data.get('silent'),
+            send_creator_copy=bool(data.get('send_creator_copy', False)),
+        )
+        status = int(res.pop('status_code', 200 if res.get('ok') else 409))
+        return jsonify(res), status
     audience = data.get('audience')
     if audience not in {None, 'students', 'teachers', 'both', 'selected'}:
         return jsonify({'ok': False, 'error': 'invalid_audience'}), 400

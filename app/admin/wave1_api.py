@@ -1082,6 +1082,12 @@ def admin_telegram_retry_delivery(delivery_id: int):
 # 5. RELEASE UPDATE FEEDBACK ANALYTICS & CSV EXPORT
 # ===========================================================================
 
+def _require_creator():
+    if not (current_user.is_authenticated and current_user.is_creator()):
+        return jsonify({'ok': False, 'success': False, 'message': 'Действие доступно только Создателю'}), 403
+    return None
+
+
 @admin_bp.route('/admin/telegram-links/releases/<int:proposal_id>/feedback', methods=['GET'])
 @login_required
 def admin_release_feedback_detail(proposal_id: int):
@@ -1092,7 +1098,100 @@ def admin_release_feedback_detail(proposal_id: int):
     data = get_release_feedback_stats(proposal_id)
     if data['proposal']['status'] == 'unknown' and not data['responses']:
         return jsonify({'ok': False, 'message': 'Релиз не найден'}), 404
-    return jsonify({'ok': True, **data})
+    return jsonify({'ok': True, 'can_manage': bool(current_user.is_creator()), **data})
+
+
+@admin_bp.route('/admin/telegram-links/releases/<int:proposal_id>', methods=['PATCH'])
+@login_required
+def admin_release_update_edit(proposal_id: int):
+    denied = _require_creator()
+    if denied:
+        return denied
+    from app.telegram.release_updates import (
+        AUDIENCE_META,
+        ReleaseUpdateProposal,
+        get_effective_sent_audiences,
+    )
+    from app.telegram.release_feedback import get_release_feedback_stats
+
+    proposal = db.session.get(ReleaseUpdateProposal, proposal_id)
+    if not proposal:
+        return jsonify({'ok': False, 'message': 'Релиз не найден'}), 404
+    if proposal.status in {'cancelled', 'sending'}:
+        return jsonify({'ok': False, 'message': 'Этот релиз нельзя редактировать'}), 409
+
+    data = request.get_json(silent=True) or {}
+    if 'title' in data:
+        proposal.title = str(data.get('title') or '').strip()[:200]
+    if 'silent' in data:
+        proposal.silent = bool(data.get('silent'))
+
+    sent_set = set(get_effective_sent_audiences(proposal))
+    editable_fields = {
+        'students': 'text_students',
+        'tutors': 'text_teachers',
+        'parents': 'text_parents',
+        'admins': 'text_admins',
+    }
+    updated_labels = []
+    for aud_key, field in editable_fields.items():
+        if field in data:
+            if aud_key in sent_set and proposal.status == 'sent':
+                continue
+            setattr(proposal, field, str(data.get(field) or '').strip())
+            updated_labels.append(AUDIENCE_META[aud_key]['label'])
+
+    db.session.commit()
+    try:
+        from app.realtime.events import publish_event
+        publish_event('admin.release_updated', {'proposal_id': proposal.id, 'version': proposal.version})
+    except Exception:
+        pass
+
+    fresh = get_release_feedback_stats(proposal.id)
+    msg = 'Изменения сохранены'
+    if updated_labels:
+        msg = f'Сохранено: {", ".join(updated_labels)}'
+    return jsonify({'ok': True, 'message': msg, 'can_manage': True, **fresh})
+
+
+@admin_bp.route('/admin/telegram-links/releases/<int:proposal_id>/send', methods=['POST'])
+@login_required
+def admin_release_update_send(proposal_id: int):
+    denied = _require_creator()
+    if denied:
+        return denied
+    from app.telegram.release_updates import AUDIENCE_META, dispatch_proposal_audiences
+    from app.telegram.release_feedback import get_release_feedback_stats
+
+    data = request.get_json(silent=True) or {}
+    audiences = data.get('audiences')
+    if not isinstance(audiences, list):
+        return jsonify({'ok': False, 'message': 'Укажите список ролей для отправки.'}), 400
+
+    res = dispatch_proposal_audiences(
+        proposal_id,
+        audiences,
+        silent=bool(data.get('silent', False)) if 'silent' in data else None,
+        send_creator_copy=bool(data.get('send_creator_copy', False)),
+    )
+    status_code = int(res.pop('status_code', 200 if res.get('ok') else 409))
+    if not res.get('ok'):
+        return jsonify({'ok': False, 'message': res.get('error') or 'Не удалось отправить релиз', **res}), status_code
+
+    disp_labels = [AUDIENCE_META[a]['label'] for a in res.get('dispatched_audiences', []) if a in AUDIENCE_META]
+    fresh = get_release_feedback_stats(proposal_id)
+    try:
+        from app.realtime.events import publish_event
+        publish_event('admin.release_sent', {
+            'proposal_id': proposal_id,
+            'sent_audiences': res.get('sent_audiences', []),
+            'sent_count': res.get('sent_count', 0),
+        })
+    except Exception:
+        pass
+    msg = f'Отправлено ({res.get("sent_count", 0)} сообщ.): {", ".join(disp_labels)}'
+    return jsonify({'ok': True, 'message': msg, 'can_manage': True, **res, **fresh}), 200
 
 
 @admin_bp.route('/admin/telegram-links/releases/<int:proposal_id>/feedback.csv', methods=['GET'])

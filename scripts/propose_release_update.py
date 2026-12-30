@@ -34,10 +34,16 @@ def main() -> int:
     parser.add_argument('--title', required=True, help='Short Russian title')
     parser.add_argument('--students-text', help='Human-readable text for students')
     parser.add_argument('--students-file', help='Path to file with students text')
-    parser.add_argument('--teachers-text', help='Human-readable text for teachers/creator')
+    parser.add_argument('--teachers-text', help='Human-readable text for teachers/tutors')
     parser.add_argument('--teachers-file', help='Path to file with teachers text')
+    parser.add_argument('--parents-text', help='Human-readable text for parents')
+    parser.add_argument('--parents-file', help='Path to file with parents text')
+    parser.add_argument('--admins-text', '--admin-summary', dest='admins_text', help='Internal text for admins (chief_admin/admin)')
+    parser.add_argument('--admins-file', help='Path to file with admins text')
     parser.add_argument('--sha', help='Git commit SHA')
     parser.add_argument('--no-send', action='store_true', help='Only create DB row without sending card')
+    parser.add_argument('--draft-only', action='store_true', help='Alias for --no-send: strictly save draft without Telegram send')
+    parser.add_argument('--allow-html', action='store_true', help='Skip legacy plain-text copy validator for Telegram HTML drafts')
     args = parser.parse_args()
 
     from wsgi import app
@@ -51,6 +57,8 @@ def main() -> int:
 
     students_text = _read_text_arg(args.students_text, args.students_file)
     teachers_text = _read_text_arg(args.teachers_text, args.teachers_file)
+    parents_text = _read_text_arg(args.parents_text, args.parents_file)
+    admins_text = _read_text_arg(args.admins_text, args.admins_file)
 
     version = args.version
     if args.bump:
@@ -58,24 +66,26 @@ def main() -> int:
     if not version:
         version = read_version()
 
-    copy_errors = (
-        validate_release_copy(students_text, field_name='text_students', version=version)
-        + validate_release_copy(teachers_text, field_name='text_teachers', version=version)
-    )
-    if copy_errors:
-        print('ERROR: Нарушены правила канонического стиля предложки:', file=sys.stderr)
-        print('  Ожидаемый формат:', file=sys.stderr)
-        print(f'    Вышло обновление {version} на boostudy.ru', file=sys.stderr)
-        print('    ', file=sys.stderr)
-        print('    - Первый пункт без точки в конце', file=sys.stderr)
-        print('    - Второй пункт', file=sys.stderr)
-        print('    ', file=sys.stderr)
-        print(f'    {RELEASE_FEEDBACK_CTA}', file=sys.stderr)
-        for err in copy_errors:
-            print(f'  - {err}', file=sys.stderr)
-        return 2
+    if not args.allow_html:
+        copy_errors = (
+            validate_release_copy(students_text, field_name='text_students', version=version)
+            + validate_release_copy(teachers_text, field_name='text_teachers', version=version)
+        )
+        if copy_errors:
+            print('ERROR: Нарушены правила канонического стиля предложки:', file=sys.stderr)
+            print('  Ожидаемый формат:', file=sys.stderr)
+            print(f'    Вышло обновление {version} на boostudy.ru', file=sys.stderr)
+            print('    ', file=sys.stderr)
+            print('    - Первый пункт без точки в конце', file=sys.stderr)
+            print('    - Второй пункт', file=sys.stderr)
+            print('    ', file=sys.stderr)
+            print(f'    {RELEASE_FEEDBACK_CTA}', file=sys.stderr)
+            for err in copy_errors:
+                print(f'  - {err}', file=sys.stderr)
+            return 2
 
     sha = _detect_sha(args.sha)
+    send_card = not (args.no_send or args.draft_only)
 
     with app.app_context():
         proposal = create_proposal(
@@ -83,11 +93,16 @@ def main() -> int:
             title=args.title,
             text_students=students_text,
             text_teachers=teachers_text,
+            text_parents=parents_text,
+            text_admins=admins_text,
             git_sha=sha,
-            send_card=not args.no_send,
-            validate_copy=True,
+            send_card=send_card,
+            validate_copy=not args.allow_html,
         )
-        print(f'PROPOSAL_CREATED id={proposal.id} version={proposal.version} status={proposal.status} msg_id={proposal.creator_message_id}')
+        print(
+            f'PROPOSAL_CREATED id={proposal.id} version={proposal.version} '
+            f'status={proposal.status} sent_count={proposal.sent_count} msg_id={proposal.creator_message_id}'
+        )
     return 0
 
 

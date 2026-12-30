@@ -23,7 +23,7 @@ if str(ROOT) not in sys.path:
 
 from app.qa.catalog_sync import VALID_PRIORITIES, load_catalog_yaml
 
-MIN_CASES = 530
+MIN_CASES = 560
 MIN_MODULES = 20
 MIN_STEP_LEN = 12
 SANDBOX_PW_MARKER = os.environ.get("SANDBOX_DEFAULT_PASSWORD") or "SandboxQA!2026"

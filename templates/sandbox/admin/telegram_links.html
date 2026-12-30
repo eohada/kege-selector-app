@@ -330,11 +330,13 @@
       <span class="adm-badge adm-tabular">{{ rel_list|length }} записей</span>
     </div>
     <div class="adm-table-wrap">
+{% set rel_counts = release_audience_counts if release_audience_counts is defined else {'students': 0, 'tutors': 0, 'parents': 0, 'admins': 0} %}
       <table class="adm-table" id="tg-releases-table">
         <thead>
           <tr>
             <th>Версия</th>
             <th>Статус</th>
+            <th>Аудитории</th>
             <th>Дата</th>
             <th>Доставлено</th>
             <th>Средняя оценка</th>
@@ -346,26 +348,40 @@
         <tbody>
           {% for rp in rel_list %}
           {% set ec = rp.emoji_counts if rp.emoji_counts is defined else {'like': 0, 'dislike': 0, 'fire': 0, 'cry': 0} %}
+          {% set aud_labels = rp.sent_audience_labels if rp.sent_audience_labels is defined else [] %}
           <tr class="is-clickable rel-row"
               data-rel-id="{{ rp.id }}"
               data-rel-status="{{ rp.status }}"
-              data-rel-search="{{ ('v' ~ rp.version ~ ' ' ~ rp.title ~ ' ' ~ (rp.git_sha or '') ~ ' ' ~ (rp.text_students or '') ~ ' ' ~ (rp.text_teachers or ''))|lower }}"
+              data-rel-search="{{ ('v' ~ rp.version ~ ' ' ~ rp.title ~ ' ' ~ (rp.git_sha or '') ~ ' ' ~ (rp.text_students or '') ~ ' ' ~ (rp.text_teachers or '') ~ ' ' ~ (rp.text_parents or '') ~ ' ' ~ (rp.text_admins or ''))|lower }}"
               data-rp-payload='{{ rp|tojson|forceescape }}'
               onclick="openReleasePreviewDrawer(this)">
             <td>
               <div style="display:flex;align-items:center;gap:8px">
                 <span class="adm-code-chip">v{{ rp.version }}</span>
                 <div style="min-width:0">
-                  <div style="font-weight:600;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ rp.title }}</div>
+                  <div style="font-weight:600;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ rp.title }}</div>
                   {% if rp.git_sha %}<div class="adm-mono adm-subtle" style="font-size:11px">{{ rp.git_sha }}</div>{% endif %}
                 </div>
               </div>
             </td>
             <td>
-              <span class="adm-badge {% if rp.status == 'sent' %}adm-badge-success{% elif rp.status == 'cancelled' %}adm-badge-danger{% elif rp.status == 'scheduled' %}adm-badge-sky{% else %}adm-badge-warning{% endif %}">{{ rp.status }}</span>
+              <span class="adm-badge rel-status-badge {% if rp.status == 'sent' %}adm-badge-success{% elif rp.status == 'cancelled' %}adm-badge-danger{% elif rp.status == 'scheduled' %}adm-badge-sky{% else %}adm-badge-warning{% endif %}">{{ 'черновик' if rp.status == 'draft' else ('отправлен' if rp.status == 'sent' else ('запланирован' if rp.status == 'scheduled' else ('отменён' if rp.status == 'cancelled' else rp.status))) }}</span>
+            </td>
+            <td class="rel-aud-cell">
+              {% if aud_labels %}
+                <div style="display:flex;flex-wrap:wrap;gap:4px;max-width:220px">
+                  {% for al in aud_labels %}
+                    <span class="adm-badge adm-badge-accent" style="height:20px;font-size:10.5px;padding:0 7px">{{ al }}</span>
+                  {% endfor %}
+                </div>
+              {% elif rp.status == 'draft' %}
+                <span class="adm-badge adm-badge-warning" style="height:20px;font-size:10.5px;padding:0 7px">Ожидает отправки</span>
+              {% else %}
+                <span class="adm-subtle">—</span>
+              {% endif %}
             </td>
             <td class="adm-mono adm-subtle" style="font-size:11.5px;white-space:nowrap">{{ rp.sent_label if rp.status == 'sent' and rp.sent_label else rp.created_label }}</td>
-            <td class="adm-tabular">{% if rp.delivered_total is defined and rp.delivered_total > 0 %}{{ rp.delivered_sent }} / {{ rp.delivered_total }}{% else %}{{ rp.sent_count }}{% endif %}</td>
+            <td class="adm-tabular rel-deliv-cell">{% if rp.delivered_total is defined and rp.delivered_total > 0 %}{{ rp.delivered_sent }} / {{ rp.delivered_total }}{% else %}{{ rp.sent_count }}{% endif %}</td>
             <td class="adm-tabular">
               {% if rp.rating_avg is defined and rp.rating_avg is not none %}
               <span class="adm-badge adm-badge-warning"><i class="ph ph-star"></i><span>{{ "%.2f"|format(rp.rating_avg) }} ({{ rp.rating_count }})</span></span>
@@ -385,11 +401,11 @@
               <span class="adm-badge {% if (rp.comment_count|default(0)) > 0 %}adm-badge-sky{% endif %}"><i class="ph ph-chat-text"></i><span>{{ rp.comment_count|default(0) }}</span></span>
             </td>
             <td class="is-right">
-              <button type="button" class="adm-btn adm-btn-secondary" style="height:28px;padding:0 10px;font-size:12px" onclick="event.stopPropagation(); openReleasePreviewDrawer(this.closest('tr'))">Подробнее</button>
+              <button type="button" class="adm-btn adm-btn-secondary" style="height:28px;padding:0 10px;font-size:12px" onclick="event.stopPropagation(); openReleasePreviewDrawer(this.closest('tr'))">{% if rp.status == 'draft' %}Открыть и отправить{% else %}Подробнее{% endif %}</button>
             </td>
           </tr>
           {% else %}
-          <tr><td colspan="8" class="adm-empty"><i class="ph ph-megaphone"></i><div>Записей об обновлениях пока нет.</div></td></tr>
+          <tr><td colspan="9" class="adm-empty"><i class="ph ph-megaphone"></i><div>Записей об обновлениях пока нет.</div></td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -429,7 +445,7 @@
 
 <!-- ===== DRAWER: ПРЕДПРОСМОТР РЕЛИЗА ===== -->
 <div id="tg-release-drawer" class="adm-drawer-backdrop" aria-hidden="true">
-  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="tgr-title" style="width:min(520px,100vw)">
+  <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="tgr-title" style="width:min(640px,100vw)">
     <div class="adm-drawer-head">
       <h2 id="tgr-title" class="adm-drawer-title">Релиз</h2>
       <button type="button" class="adm-icon-btn" onclick="AdminV2.closeDrawer('tg-release-drawer')" aria-label="Закрыть"><i class="ph ph-x"></i></button>
@@ -518,8 +534,61 @@
   }
   a.tg-preview-kbd-btn:hover { border-color: var(--adm-sky, #38bdf8); color: var(--adm-sky, #38bdf8); }
   .tg-preview-kbd-btn.is-cb { cursor: default; opacity: 0.92; }
+  .rel-aud-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .rel-aud-tab {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 11px; border-radius: 8px;
+    border: 1px solid var(--adm-border);
+    background: var(--adm-surface-2);
+    color: var(--adm-text-muted);
+    font-size: 12px; font-weight: 600; cursor: pointer;
+    transition: border-color .15s ease, background .15s ease, color .15s ease;
+  }
+  .rel-aud-tab:hover { border-color: var(--adm-border-strong, var(--adm-border)); color: var(--adm-text); }
+  .rel-aud-tab.is-active {
+    background: var(--adm-accent-soft, rgba(99, 102, 241, 0.14));
+    border-color: var(--adm-accent);
+    color: var(--adm-text);
+  }
+  .rel-aud-dot { width: 7px; height: 7px; border-radius: 99px; background: var(--adm-text-subtle, #64748b); }
+  .rel-aud-dot.is-ready { background: var(--adm-accent); }
+  .rel-aud-dot.is-sent { background: var(--adm-success); }
+  .rel-dispatch-card {
+    margin-top: 14px; padding: 13px; border-radius: 10px;
+    border: 1px solid var(--adm-border); background: var(--adm-surface);
+  }
+  .rel-aud-checks {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px; margin: 10px 0 12px;
+  }
+  @media (max-width: 520px) { .rel-aud-checks { grid-template-columns: 1fr; } }
+  .rel-aud-check {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 9px 11px; border-radius: 8px;
+    border: 1px solid var(--adm-border); background: var(--adm-surface-2);
+    cursor: pointer; user-select: none; font-size: 12.5px; color: var(--adm-text);
+    transition: border-color .15s ease, background .15s ease;
+  }
+  .rel-aud-check:hover { border-color: var(--adm-accent); }
+  .rel-aud-check.is-checked {
+    border-color: var(--adm-accent);
+    background: var(--adm-accent-soft, rgba(99, 102, 241, 0.12));
+  }
+  .rel-aud-check.is-disabled { opacity: 0.68; cursor: not-allowed; }
+  .rel-aud-check input[type="checkbox"] {
+    width: 15px; height: 15px; accent-color: var(--adm-accent); cursor: inherit; flex-shrink: 0;
+  }
+  .rel-aud-check-main { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600; }
+  .rel-aud-count { font-size: 11.5px; color: var(--adm-text-muted); white-space: nowrap; }
+  .rel-silent-row {
+    display: flex; align-items: center; gap: 8px; font-size: 12px;
+    color: var(--adm-text-muted); margin-bottom: 12px; cursor: pointer;
+  }
+  .rel-silent-row input { accent-color: var(--adm-accent); width: 14px; height: 14px; }
 </style>
 <script>
+const __BOO_DEFAULT_REL_COUNTS = {{ (release_audience_counts if release_audience_counts is defined else {'students': 0, 'tutors': 0, 'parents': 0, 'admins': 0})|tojson|safe }};
+const __BOO_CAN_MANAGE_RELEASES = {{ (current_user.is_authenticated and current_user.is_creator())|tojson|safe }};
 (function () {
   function esc(v) {
     return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -673,6 +742,261 @@
     }).join('');
   }
 
+  const REL_AUDIENCES = [
+    { key: 'students', label: 'Ученики', field: 'text_students', icon: 'ph-student' },
+    { key: 'tutors', label: 'Преподаватели', field: 'text_teachers', icon: 'ph-chalkboard-teacher' },
+    { key: 'parents', label: 'Родители', field: 'text_parents', icon: 'ph-users-three' },
+    { key: 'admins', label: 'Администраторы', field: 'text_admins', icon: 'ph-shield-star' },
+  ];
+  const REL_STATUS_RU = {
+    draft: 'черновик',
+    sent: 'отправлен',
+    scheduled: 'запланирован',
+    cancelled: 'отменён',
+    sending: 'отправляется',
+  };
+  let activeRelAudKey = 'admins';
+  let activeRelPreviewMode = 'tg';
+  let activeRelCanManage = Boolean(__BOO_CAN_MANAGE_RELEASES);
+  let activeRelCounts = Object.assign({ students: 0, tutors: 0, parents: 0, admins: 0 }, __BOO_DEFAULT_REL_COUNTS || {});
+
+  function _relAudMeta(key) {
+    return REL_AUDIENCES.find((a) => a.key === key) || REL_AUDIENCES[0];
+  }
+
+  function _relBuildPreviewHtml(proposal, audKey) {
+    const meta = _relAudMeta(audKey);
+    const bodyRaw = String((proposal && proposal[meta.field]) || '').trim();
+    if (!bodyRaw) return '<span class="adm-subtle">Текст для этой аудитории пока не заполнен.</span>';
+    const header = `<b>Обновление BooStudy v${esc(proposal.version || '')}</b>${proposal.title ? `\n<b>${esc(proposal.title)}</b>` : ''}`;
+    return sanitizeTelegramHtml(`${header}\n\n${bodyRaw}`);
+  }
+
+  function _updateReleaseTableRow(detail) {
+    const p = detail?.proposal;
+    if (!p || !p.id) return;
+    const tr = document.querySelector(`#tg-releases-table tbody tr.rel-row[data-rel-id="${p.id}"]`);
+    if (!tr) return;
+    tr.setAttribute('data-rel-status', p.status || 'draft');
+    const stBadge = tr.querySelector('.rel-status-badge');
+    if (stBadge) {
+      stBadge.className = 'adm-badge rel-status-badge ' + (
+        p.status === 'sent' ? 'adm-badge-success' :
+        p.status === 'cancelled' ? 'adm-badge-danger' :
+        p.status === 'scheduled' ? 'adm-badge-sky' : 'adm-badge-warning'
+      );
+      stBadge.textContent = REL_STATUS_RU[p.status] || p.status;
+    }
+    const audCell = tr.querySelector('.rel-aud-cell');
+    if (audCell) {
+      const sentAuds = Array.isArray(p.sent_audiences) ? p.sent_audiences : [];
+      if (sentAuds.length) {
+        audCell.innerHTML = `<div style="display:flex;flex-wrap:wrap;gap:4px;max-width:220px">${sentAuds.map((k) => `<span class="adm-badge adm-badge-accent" style="height:20px;font-size:10.5px;padding:0 7px">${esc(_relAudMeta(k).label)}</span>`).join('')}</div>`;
+      } else if (p.status === 'draft') {
+        audCell.innerHTML = '<span class="adm-badge adm-badge-warning" style="height:20px;font-size:10.5px;padding:0 7px">Ожидает отправки</span>';
+      } else {
+        audCell.innerHTML = '<span class="adm-subtle">—</span>';
+      }
+    }
+    const delivCell = tr.querySelector('.rel-deliv-cell');
+    if (delivCell) {
+      const d = detail.deliveries || {};
+      delivCell.textContent = (d.total > 0) ? `${d.sent} / ${d.total}` : String(p.sent_count || 0);
+    }
+    try {
+      const prevPayload = JSON.parse(tr.getAttribute('data-rp-payload') || '{}');
+      const sentAuds = Array.isArray(p.sent_audiences) ? p.sent_audiences : [];
+      const merged = Object.assign({}, prevPayload, p, {
+        sent_audience_labels: sentAuds.map((k) => _relAudMeta(k).label),
+        delivered_sent: detail.deliveries?.sent ?? prevPayload.delivered_sent ?? 0,
+        delivered_total: detail.deliveries?.total ?? prevPayload.delivered_total ?? 0,
+      });
+      tr.setAttribute('data-rp-payload', JSON.stringify(merged));
+    } catch (_) {}
+  }
+
+  function _renderReleaseAudiencePane() {
+    const p = activeReleaseData?.proposal;
+    if (!p) return;
+    const sentSet = new Set(Array.isArray(p.sent_audiences) ? p.sent_audiences : []);
+    const meta = _relAudMeta(activeRelAudKey);
+    const val = String(p[meta.field] || '');
+    const isSentAud = sentSet.has(meta.key) && p.status === 'sent';
+    const isReadonly = !activeRelCanManage || isSentAud || p.status === 'cancelled' || p.status === 'sending';
+
+    document.querySelectorAll('#tgr-aud-tabs .rel-aud-tab').forEach((btn) => {
+      const k = btn.getAttribute('data-aud-key');
+      btn.classList.toggle('is-active', k === activeRelAudKey);
+      const dot = btn.querySelector('.rel-aud-dot');
+      if (dot) {
+        const m = _relAudMeta(k);
+        const hasText = Boolean(String(p[m.field] || '').trim());
+        dot.className = 'rel-aud-dot' + (sentSet.has(k) ? ' is-sent' : (hasText ? ' is-ready' : ''));
+      }
+    });
+
+    const lbl = document.getElementById('tgr-active-aud-label');
+    if (lbl) {
+      lbl.textContent = `Версия: ${meta.label}` + (isSentAud ? ' (уже отправлена)' : '');
+    }
+
+    const tgBox = document.getElementById('tgr-rel-preview-tg');
+    const rawBox = document.getElementById('tgr-rel-preview-raw');
+    if (tgBox) {
+      tgBox.innerHTML = _relBuildPreviewHtml(p, activeRelAudKey);
+      tgBox.hidden = activeRelPreviewMode !== 'tg';
+    }
+    if (rawBox) {
+      const header = `<b>Обновление BooStudy v${p.version || ''}</b>${p.title ? `\n<b>${p.title}</b>` : ''}`;
+      rawBox.textContent = val.trim() ? `${header}\n\n${val.trim()}` : '—';
+      rawBox.hidden = activeRelPreviewMode !== 'raw';
+    }
+
+    document.querySelectorAll('#tgr-preview-mode button').forEach((b) => {
+      b.classList.toggle('is-active', b.getAttribute('data-mode') === activeRelPreviewMode);
+    });
+
+    const editorWrap = document.getElementById('tgr-editor-wrap');
+    const ta = document.getElementById('tgr-aud-textarea');
+    const saveBtn = document.getElementById('tgr-save-text-btn');
+    if (editorWrap && ta) {
+      editorWrap.hidden = !activeRelCanManage;
+      ta.value = val;
+      ta.disabled = isReadonly;
+      if (saveBtn) saveBtn.disabled = isReadonly;
+    }
+    _syncReleaseDispatchSummary();
+  }
+
+  function _syncReleaseDispatchSummary() {
+    const p = activeReleaseData?.proposal;
+    if (!p) return;
+    const checks = Array.from(document.querySelectorAll('#tgr-aud-checks input[type="checkbox"][data-aud-key]'));
+    const chosen = [];
+    let totalRecipients = 0;
+    checks.forEach((cb) => {
+      const label = cb.closest('.rel-aud-check');
+      if (label) label.classList.toggle('is-checked', cb.checked && !cb.disabled);
+      if (cb.checked && !cb.disabled) {
+        const k = cb.getAttribute('data-aud-key');
+        chosen.push(k);
+        totalRecipients += Number(activeRelCounts[k] || 0);
+      }
+    });
+    const sendBtn = document.getElementById('tgr-send-selected-btn');
+    const summary = document.getElementById('tgr-dispatch-summary');
+    if (summary) {
+      if (!chosen.length) {
+        summary.textContent = 'Отметьте хотя бы одну роль для отправки.';
+      } else {
+        const names = chosen.map((k) => _relAudMeta(k).label).join(', ');
+        summary.textContent = `Выбрано: ${names} · получателей: ${totalRecipients} чел.`;
+      }
+    }
+    if (sendBtn) {
+      sendBtn.disabled = !activeRelCanManage || !chosen.length;
+    }
+  }
+
+  window.switchReleaseAudTab = function (audKey) {
+    activeRelAudKey = audKey;
+    _renderReleaseAudiencePane();
+  };
+
+  window.switchReleasePreviewMode = function (mode) {
+    activeRelPreviewMode = mode === 'raw' ? 'raw' : 'tg';
+    _renderReleaseAudiencePane();
+  };
+
+  window.onReleaseTextareaInput = function () {
+    const p = activeReleaseData?.proposal;
+    const ta = document.getElementById('tgr-aud-textarea');
+    if (!p || !ta) return;
+    const meta = _relAudMeta(activeRelAudKey);
+    p[meta.field] = ta.value;
+    const tgBox = document.getElementById('tgr-rel-preview-tg');
+    const rawBox = document.getElementById('tgr-rel-preview-raw');
+    if (tgBox) tgBox.innerHTML = _relBuildPreviewHtml(p, activeRelAudKey);
+    if (rawBox) {
+      const header = `<b>Обновление BooStudy v${p.version || ''}</b>${p.title ? `\n<b>${p.title}</b>` : ''}`;
+      rawBox.textContent = ta.value.trim() ? `${header}\n\n${ta.value.trim()}` : '—';
+    }
+  };
+
+  window.onReleaseAudienceCheckChange = function () {
+    _syncReleaseDispatchSummary();
+  };
+
+  window.saveReleaseAudienceText = async function (btn) {
+    const p = activeReleaseData?.proposal;
+    const ta = document.getElementById('tgr-aud-textarea');
+    if (!p || !ta) return;
+    const meta = _relAudMeta(activeRelAudKey);
+    const body = {};
+    body[meta.field] = ta.value;
+    const runner = window.BooLive?.action;
+    if (!runner) return;
+    const res = await runner(`/admin/telegram-links/releases/${p.id}`, {
+      method: 'PATCH',
+      body,
+      button: btn,
+      successMessage: `Текст «${meta.label}» сохранён`,
+    });
+    if (res.ok && res.data?.proposal) {
+      activeReleaseData = res.data;
+      activeRelCounts = Object.assign({ students: 0, tutors: 0, parents: 0, admins: 0 }, res.data.audience_counts || activeRelCounts);
+      _updateReleaseTableRow(res.data);
+      _renderReleaseAudiencePane();
+    }
+  };
+
+  window.sendSelectedReleaseAudiences = async function (btn) {
+    const p = activeReleaseData?.proposal;
+    if (!p) return;
+    const chosen = Array.from(document.querySelectorAll('#tgr-aud-checks input[type="checkbox"][data-aud-key]:checked:not(:disabled)'))
+      .map((cb) => cb.getAttribute('data-aud-key'));
+    if (!chosen.length) {
+      AdminV2.toast('Выберите хотя бы одну роль для отправки.', 'warning');
+      return;
+    }
+    for (const k of chosen) {
+      const meta = _relAudMeta(k);
+      if (!String(p[meta.field] || '').trim()) {
+        AdminV2.toast(`Для роли «${meta.label}» текст пуст. Заполните его перед отправкой.`, 'error');
+        activeRelAudKey = k;
+        _renderReleaseAudiencePane();
+        return;
+      }
+    }
+    const labels = chosen.map((k) => `${_relAudMeta(k).label} (${Number(activeRelCounts[k] || 0)} чел.)`).join(', ');
+    const total = chosen.reduce((acc, k) => acc + Number(activeRelCounts[k] || 0), 0);
+    const silent = Boolean(document.getElementById('tgr-silent-send')?.checked);
+    const confirmFn = window.BooLive?.confirm || AdminV2.confirm;
+    const ok = await confirmFn({
+      title: `Отправить релиз v${p.version}?`,
+      message: `Каждая выбранная роль получит строго свою версию в @boostudy_bot.\n\nРоли: ${labels}.\nВсего получателей: ${total} чел.${silent ? '\nРежим: тихая отправка (без звука).' : ''}`,
+      confirmText: 'Отправить в Telegram',
+      cancelText: 'Отмена',
+    });
+    if (!ok) return;
+
+    const runner = window.BooLive?.action;
+    if (!runner) return;
+    const res = await runner(`/admin/telegram-links/releases/${p.id}/send`, {
+      method: 'POST',
+      body: { audiences: chosen, silent },
+      button: btn,
+    });
+    if (res.ok && res.data?.proposal) {
+      AdminV2.toast(res.data.message || 'Патчнот отправлен выбранным ролям', 'success');
+      activeReleaseData = res.data;
+      activeRelCounts = Object.assign({ students: 0, tutors: 0, parents: 0, admins: 0 }, res.data.audience_counts || activeRelCounts);
+      _updateReleaseTableRow(res.data);
+      const tr = document.querySelector(`#tg-releases-table tbody tr.rel-row[data-rel-id="${p.id}"]`);
+      if (tr) await window.openReleasePreviewDrawer(tr, { keepTab: 'texts' });
+    }
+  };
+
   window.switchReleaseDrawerTab = function (tab, btn) {
     btn.closest('.adm-segmented')?.querySelectorAll('button').forEach((b) => b.classList.toggle('is-active', b === btn));
     const aEl = document.getElementById('tgr-pane-analytics');
@@ -687,30 +1011,41 @@
     _renderReleaseResponsesList();
   };
 
-  window.openReleasePreviewDrawer = async function (tr) {
+  window.openReleasePreviewDrawer = async function (tr, opts) {
     try {
       const rp = JSON.parse(tr.getAttribute('data-rp-payload') || '{}');
       document.getElementById('tgr-title').textContent = `Обновление v${rp.version || ''}`;
       const body = document.getElementById('tgr-body');
-      body.innerHTML = '<div class="adm-subtle" style="padding:16px 0">Загрузка статистики отзывов…</div>';
+      body.innerHTML = '<div class="adm-subtle" style="padding:16px 0">Загрузка релиза…</div>';
       AdminV2.openDrawer('tg-release-drawer');
 
       let detail = null;
       try {
-        const res = await fetch(`/admin/telegram-links/releases/${rp.id}/feedback`);
+        const res = await fetch(`/admin/telegram-links/releases/${rp.id}/feedback`, { headers: { Accept: 'application/json' } });
         if (res.ok) detail = await res.json();
       } catch (_) {}
 
       const p = detail?.proposal || rp;
+      if (typeof detail?.can_manage === 'boolean') activeRelCanManage = detail.can_manage;
+      if (detail?.audience_counts) activeRelCounts = Object.assign({ students: 0, tutors: 0, parents: 0, admins: 0 }, detail.audience_counts);
+
       const ec = detail?.emoji_counts || rp.emoji_counts || { like: 0, dislike: 0, fire: 0, cry: 0 };
       const dist = detail?.rating_dist || rp.rating_dist || { '5': 0, '4': 0, '3': 0, '2': 0, '1': 0 };
       const rCnt = detail?.rating_count || rp.rating_count || 0;
       const rAvg = detail?.rating_avg !== undefined ? detail.rating_avg : rp.rating_avg;
       const totalReac = (ec.like || 0) + (ec.dislike || 0) + (ec.fire || 0) + (ec.cry || 0);
       const deliv = detail?.deliveries || { sent: rp.delivered_sent || rp.sent_count || 0, total: rp.delivered_total || rp.sent_count || 0 };
+      const sentAuds = Array.isArray(p.sent_audiences) ? p.sent_audiences : [];
+      const sentSet = new Set(sentAuds);
 
-      activeReleaseData = detail || { responses: [] };
+      activeReleaseData = detail || { proposal: p, responses: [] };
+      if (!activeReleaseData.proposal) activeReleaseData.proposal = p;
       activeReleaseFilter = 'all';
+
+      const defaultTab = (opts && opts.keepTab) ? opts.keepTab : ((p.status === 'draft' || p.status === 'scheduled') ? 'texts' : 'analytics');
+      if (String(p.text_admins || '').trim()) activeRelAudKey = 'admins';
+      else if (String(p.text_students || '').trim()) activeRelAudKey = 'students';
+      else activeRelAudKey = 'tutors';
 
       const pct = (n, tot) => tot > 0 ? Math.round((n / tot) * 100) : 0;
       const barsHtml = [5, 4, 3, 2, 1].map((star) => {
@@ -741,13 +1076,40 @@
           </div>`;
       }).join('');
 
+      const audTabsHtml = REL_AUDIENCES.map((a) => {
+        const hasText = Boolean(String(p[a.field] || '').trim());
+        const dotCls = sentSet.has(a.key) ? ' is-sent' : (hasText ? ' is-ready' : '');
+        return `<button type="button" class="rel-aud-tab" data-aud-key="${a.key}" onclick="switchReleaseAudTab('${a.key}')"><span class="rel-aud-dot${dotCls}"></span><i class="ph ${a.icon}"></i><span>${a.label}</span></button>`;
+      }).join('');
+
+      const checksHtml = REL_AUDIENCES.map((a) => {
+        const cnt = Number(activeRelCounts[a.key] || 0);
+        const alreadySent = sentSet.has(a.key);
+        const hasText = Boolean(String(p[a.field] || '').trim());
+        const disabled = alreadySent || !activeRelCanManage || p.status === 'cancelled';
+        const checked = !alreadySent && hasText && activeRelCanManage && p.status !== 'cancelled';
+        return `
+          <label class="rel-aud-check${checked ? ' is-checked' : ''}${disabled ? ' is-disabled' : ''}">
+            <span class="rel-aud-check-main">
+              <input type="checkbox" data-aud-key="${a.key}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''} onchange="onReleaseAudienceCheckChange()">
+              <span>${a.label}</span>
+            </span>
+            <span class="rel-aud-count adm-tabular">${alreadySent ? 'Отправлено' : `${cnt} чел.`}</span>
+          </label>`;
+      }).join('');
+
+      const sentBadgesHtml = sentAuds.length
+        ? sentAuds.map((k) => `<span class="adm-badge adm-badge-success" style="height:20px;font-size:10.5px">${esc(_relAudMeta(k).label)}</span>`).join('')
+        : (p.status === 'draft' ? '<span class="adm-badge adm-badge-warning" style="height:20px;font-size:10.5px">Ожидает отправки</span>' : '');
+
       body.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px">
-          <div style="display:flex;flex-wrap:wrap;gap:6px">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
             <span class="adm-badge adm-badge-accent adm-mono">v${esc(p.version)}</span>
-            <span class="adm-badge">${esc(p.status)}</span>
+            <span class="adm-badge">${esc(REL_STATUS_RU[p.status] || p.status)}</span>
             <span class="adm-badge adm-tabular"><i class="ph ph-paper-plane-tilt"></i><span>${deliv.sent} / ${Math.max(deliv.total, p.sent_count || 0)}</span></span>
             ${p.git_sha ? `<span class="adm-badge adm-mono">${esc(p.git_sha)}</span>` : ''}
+            ${sentBadgesHtml}
           </div>
           <a href="/admin/telegram-links/releases/${esc(p.id)}/feedback.csv" class="adm-btn adm-btn-secondary" style="height:28px;padding:0 10px;font-size:12px;text-decoration:none">
             <i class="ph ph-download-simple"></i><span>Экспорт CSV</span>
@@ -755,11 +1117,11 @@
         </div>
 
         <div class="adm-segmented" style="margin-bottom:12px;display:inline-flex">
-          <button type="button" class="is-active" onclick="switchReleaseDrawerTab('analytics', this)">Аналитика</button>
-          <button type="button" onclick="switchReleaseDrawerTab('texts', this)">Тексты рассылки</button>
+          <button type="button" class="${defaultTab === 'analytics' ? 'is-active' : ''}" onclick="switchReleaseDrawerTab('analytics', this)">Аналитика</button>
+          <button type="button" class="${defaultTab === 'texts' ? 'is-active' : ''}" onclick="switchReleaseDrawerTab('texts', this)">Тексты и отправка</button>
         </div>
 
-        <div id="tgr-pane-analytics">
+        <div id="tgr-pane-analytics" ${defaultTab === 'analytics' ? '' : 'hidden'}>
           <div style="display:grid;grid-template-columns:110px 1fr;gap:14px;align-items:center;padding:12px;border:1px solid var(--adm-border);border-radius:10px;background:var(--adm-surface);margin-bottom:12px">
             <div style="text-align:center">
               <div style="font-size:28px;font-weight:800;line-height:1" class="adm-tabular">${rAvg !== null && rAvg !== undefined ? Number(rAvg).toFixed(2) : '—'}</div>
@@ -782,16 +1144,69 @@
           <div id="tgr-responses-list" style="display:flex;flex-direction:column;gap:8px"></div>
         </div>
 
-        <div id="tgr-pane-texts" hidden>
-          <div class="adm-label" style="margin-bottom:5px">Версия для учеников</div>
-          <div style="padding:11px 13px;border-radius:8px;border:1px solid var(--adm-border);background:var(--adm-surface-2);font-size:12.5px;line-height:1.55;white-space:pre-wrap;margin-bottom:13px">${esc(p.text_students || '—')}</div>
-          <div class="adm-label" style="margin-bottom:5px">Версия для преподавателей</div>
-          <div style="padding:11px 13px;border-radius:8px;border:1px solid var(--adm-border);background:var(--adm-surface-2);font-size:12.5px;line-height:1.55;white-space:pre-wrap">${esc(p.text_teachers || '—')}</div>
+        <div id="tgr-pane-texts" ${defaultTab === 'texts' ? '' : 'hidden'}>
+          <div id="tgr-aud-tabs" class="rel-aud-tabs" role="tablist">${audTabsHtml}</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+            <span id="tgr-active-aud-label" class="adm-label" style="margin:0">Версия</span>
+            <div id="tgr-preview-mode" class="adm-segmented" role="group" aria-label="Режим предпросмотра релиза">
+              <button type="button" data-mode="tg" class="is-active" onclick="switchReleasePreviewMode('tg')" style="height:24px;padding:0 9px;font-size:11px">Как в Telegram</button>
+              <button type="button" data-mode="raw" onclick="switchReleasePreviewMode('raw')" style="height:24px;padding:0 9px;font-size:11px">Raw</button>
+            </div>
+          </div>
+          <div id="tgr-rel-preview-tg" class="tg-preview-bubble" style="margin-bottom:10px"></div>
+          <pre id="tgr-rel-preview-raw" class="adm-mono" style="margin:0 0 10px;padding:11px 13px;border-radius:8px;border:1px solid var(--adm-border);background:var(--adm-surface-2);font-size:11.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word" hidden></pre>
+
+          <div id="tgr-editor-wrap" ${activeRelCanManage ? '' : 'hidden'}>
+            <div class="adm-field" style="margin-bottom:6px">
+              <label class="adm-label" for="tgr-aud-textarea">Редактирование текста (Telegram HTML: &lt;b&gt;, &lt;i&gt;, &lt;code&gt;)</label>
+              <textarea id="tgr-aud-textarea" rows="4" class="adm-textarea" style="font-size:12px;line-height:1.45;padding:8px 10px" oninput="onReleaseTextareaInput()"></textarea>
+            </div>
+            <div style="display:flex;justify-content:flex-end">
+              <button type="button" id="tgr-save-text-btn" class="adm-btn adm-btn-secondary" style="height:30px;font-size:12px" onclick="saveReleaseAudienceText(this)">
+                <i class="ph ph-floppy-disk"></i><span>Сохранить текст</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="rel-dispatch-card" style="margin-top:10px;padding:10px 12px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+              <div class="adm-label" style="margin:0">Выборочная отправка по ролям</div>
+              <span class="adm-subtle" style="font-size:11px">Каждая роль получит строго свою версию</span>
+            </div>
+            <div id="tgr-aud-checks" class="rel-aud-checks" style="margin:8px 0 8px;gap:6px">${checksHtml}</div>
+            <label class="rel-silent-row" style="margin-bottom:8px">
+              <input type="checkbox" id="tgr-silent-send" ${p.silent ? 'checked' : ''}>
+              <span>Тихая отправка (без звукового уведомления)</span>
+            </label>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+              <span id="tgr-dispatch-summary" class="adm-subtle" style="font-size:12px"></span>
+              <button type="button" id="tgr-send-selected-btn" class="adm-btn adm-btn-primary" style="height:32px;font-size:12px" onclick="sendSelectedReleaseAudiences(this)">
+                <i class="ph ph-paper-plane-tilt"></i><span>Отправить выбранным ролям</span>
+              </button>
+            </div>
+            ${!activeRelCanManage ? '<div class="adm-subtle" style="font-size:11.5px;margin-top:8px">Запуск рассылки и редактирование текстов доступны только Создателю.</div>' : ''}
+          </div>
+          <div style="height:44px" aria-hidden="true"></div>
         </div>
       `;
+      _renderReleaseAudiencePane();
       _renderReleaseResponsesList();
     } catch (_) {}
   };
+
+  (function initReleaseQueryParam() {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get('tab') === 'releases') {
+        window.switchTgTab('releases');
+        const rid = sp.get('release');
+        if (rid) {
+          const tr = document.querySelector(`#tg-releases-table tbody tr.rel-row[data-rel-id="${rid}"]`);
+          if (tr) setTimeout(() => window.openReleasePreviewDrawer(tr), 120);
+        }
+      }
+    } catch (_) {}
+  })();
 
   function sanitizeTelegramHtml(raw) {
     const src = String(raw || '');

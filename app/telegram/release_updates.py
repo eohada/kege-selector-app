@@ -17,7 +17,50 @@ VERSION_FILE = Path(__file__).resolve().parents[2] / 'VERSION'
 TOMSK_TZ = ZoneInfo('Asia/Tomsk')
 RECIPIENTS_PAGE_SIZE = 8
 AUDIENCES = ('students', 'teachers', 'both', 'selected')
-VARIANTS = ('auto', 'students', 'teachers')
+ROLE_AUDIENCES = ('students', 'tutors', 'parents', 'admins')
+AUDIENCE_META = {
+    'students': {
+        'label': 'Ученики',
+        'short_label': 'Ученики',
+        'field': 'text_students',
+        'roles': ('student',),
+    },
+    'tutors': {
+        'label': 'Преподаватели',
+        'short_label': 'Преподаватели',
+        'field': 'text_teachers',
+        'roles': ('tutor', 'teacher'),
+    },
+    'parents': {
+        'label': 'Родители',
+        'short_label': 'Родители',
+        'field': 'text_parents',
+        'roles': ('parent',),
+    },
+    'admins': {
+        'label': 'Администраторы',
+        'short_label': 'Администраторы',
+        'field': 'text_admins',
+        'roles': ('chief_admin', 'admin'),
+    },
+}
+_AUDIENCE_ALIASES = {
+    'student': 'students',
+    'students': 'students',
+    'tutor': 'tutors',
+    'tutors': 'tutors',
+    'teacher': 'tutors',
+    'teachers': 'tutors',
+    'parent': 'parents',
+    'parents': 'parents',
+    'admin': 'admins',
+    'admins': 'admins',
+    'chief_admin': 'admins',
+}
+VARIANTS = ('auto', 'students', 'teachers', 'parents', 'admins')
+_ALLOWED_TG_TAGS = frozenset({'b', 'strong', 'i', 'em', 'u', 's', 'code', 'pre', 'a', 'blockquote'})
+_TG_TAG_RE = re.compile(r'<(/?)([a-zA-Z][a-zA-Z0-9]*)(\s[^<>]*)?>')
+_HREF_ATTR_RE = re.compile(r'href\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))', re.IGNORECASE)
 RELEASE_FEEDBACK_CTA = (
     'Оцените, насколько удобно и важно это обновление, '
     'где 1 - бесполезно, стало только хуже, 5 - удобно, теперь учиться приятнее'
@@ -33,6 +76,9 @@ class ReleaseUpdateProposal(db.Model):
     title = db.Column(db.String(200), nullable=False, default='')
     text_students = db.Column(db.Text, nullable=False, default='')
     text_teachers = db.Column(db.Text, nullable=False, default='')
+    text_parents = db.Column(db.Text, nullable=False, default='')
+    text_admins = db.Column(db.Text, nullable=False, default='')
+    sent_audiences = db.Column(db.JSON, nullable=True)
     status = db.Column(db.String(24), nullable=False, default='draft', index=True)
     send_mode = db.Column(db.String(16), nullable=False, default='all')
     audience = db.Column(db.String(16), nullable=False, default='both')
@@ -140,20 +186,81 @@ def quick_schedule_time(slot: str, now_utc: datetime | None = None) -> datetime:
     raise ValueError(f'Unknown schedule slot: {slot}')
 
 
-def build_message_for_user(
+def sanitize_telegram_html(raw: str) -> str:
+    """Escape untrusted HTML while preserving safe Telegram Bot API formatting tags."""
+    src = str(raw or '')
+    if not src:
+        return ''
+    out: list[str] = []
+    pos = 0
+    open_stack: list[str] = []
+    for m in _TG_TAG_RE.finditer(src):
+        if m.start() > pos:
+            out.append(html.escape(src[pos:m.start()], quote=False))
+        is_close = bool(m.group(1))
+        tag = m.group(2).lower()
+        attrs = m.group(3) or ''
+        if tag in _ALLOWED_TG_TAGS:
+            if is_close:
+                if tag in open_stack:
+                    while open_stack:
+                        top = open_stack.pop()
+                        out.append(f'</{top}>')
+                        if top == tag:
+                            break
+                else:
+                    out.append(html.escape(m.group(0), quote=False))
+            elif tag == 'a':
+                hm = _HREF_ATTR_RE.search(attrs)
+                href = (hm.group(1) or hm.group(2) or hm.group(3) or '').strip() if hm else ''
+                if re.match(r'^https?://', href, re.IGNORECASE):
+                    safe_href = html.escape(href, quote=True)
+                    out.append(f'<a href="{safe_href}">')
+                    open_stack.append('a')
+                else:
+                    out.append(html.escape(m.group(0), quote=False))
+            else:
+                out.append(f'<{tag}>')
+                open_stack.append(tag)
+        else:
+            out.append(html.escape(m.group(0), quote=False))
+        pos = m.end()
+    if pos < len(src):
+        out.append(html.escape(src[pos:], quote=False))
+    while open_stack:
+        out.append(f'</{open_stack.pop()}>')
+    return ''.join(out)
+
+
+def normalize_audience_key(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    return _AUDIENCE_ALIASES.get(str(raw).strip().lower())
+
+
+def get_audience_text(proposal: ReleaseUpdateProposal, audience_key: str) -> str:
+    norm = normalize_audience_key(audience_key) or audience_key
+    meta = AUDIENCE_META.get(norm)
+    if not meta:
+        return ''
+    return str(getattr(proposal, meta['field'], '') or '').strip()
+
+
+def set_audience_text(proposal: ReleaseUpdateProposal, audience_key: str, value: str) -> None:
+    norm = normalize_audience_key(audience_key)
+    meta = AUDIENCE_META.get(norm or '')
+    if meta:
+        setattr(proposal, meta['field'], str(value or '').strip())
+
+
+def build_message_for_audience(
     proposal: ReleaseUpdateProposal,
-    user: User,
+    audience_key: str,
     *,
-    variant: str = 'auto',
     copy_label: str | None = None,
-) -> tuple[str, str]:
-    """Return (html_text, effective_variant) where effective_variant is 'students' or 'teachers'."""
-    role = str(getattr(user, 'role', 'student')).lower()
-    if variant in {'students', 'teachers'}:
-        eff = variant
-    else:
-        eff = 'students' if role == 'student' else 'teachers'
-    body = proposal.text_students if eff == 'students' else proposal.text_teachers
+) -> str:
+    norm = normalize_audience_key(audience_key) or 'students'
+    body = get_audience_text(proposal, norm)
     parts = []
     if copy_label:
         parts.append(f'<i>{html.escape(copy_label)}</i>')
@@ -161,7 +268,41 @@ def build_message_for_user(
     if proposal.title:
         header += f'\n<b>{html.escape(proposal.title)}</b>'
     parts.append(header)
-    return '\n'.join(parts) + f'\n\n{html.escape((body or "").strip())}', eff
+    return '\n'.join(parts) + f'\n\n{sanitize_telegram_html(body)}'
+
+
+def build_message_for_user(
+    proposal: ReleaseUpdateProposal,
+    user: User,
+    *,
+    variant: str = 'auto',
+    copy_label: str | None = None,
+) -> tuple[str, str]:
+    """Return (html_text, effective_variant)."""
+    role = str(getattr(user, 'role', 'student')).lower()
+    if variant in {'students', 'teachers', 'tutors', 'parents', 'admins'}:
+        eff = variant
+    else:
+        if role == 'student':
+            eff = 'students'
+        elif role == 'parent' and get_audience_text(proposal, 'parents'):
+            eff = 'parents'
+        elif role in {'chief_admin', 'admin'} and get_audience_text(proposal, 'admins'):
+            eff = 'admins'
+        else:
+            eff = 'teachers'
+    if eff == 'teachers':
+        body = (proposal.text_teachers or '').strip()
+    else:
+        body = get_audience_text(proposal, eff)
+    parts = []
+    if copy_label:
+        parts.append(f'<i>{html.escape(copy_label)}</i>')
+    header = f'<b>Обновление BooStudy v{html.escape(proposal.version)}</b>'
+    if proposal.title:
+        header += f'\n<b>{html.escape(proposal.title)}</b>'
+    parts.append(header)
+    return '\n'.join(parts) + f'\n\n{sanitize_telegram_html(body)}', eff
 
 
 def get_linked_recipients() -> list[tuple[User, UserProfile]]:
@@ -176,6 +317,75 @@ def get_linked_recipients() -> list[tuple[User, UserProfile]]:
         .all()
     )
     return list(rows)
+
+
+def get_audience_recipients(audience_key: str) -> list[tuple[User, UserProfile]]:
+    """Return eligible active Telegram-linked recipients strictly for one role audience."""
+    norm = normalize_audience_key(audience_key)
+    meta = AUDIENCE_META.get(norm or '')
+    if not meta:
+        return []
+    allowed_roles = set(meta['roles'])
+    rows = (
+        db.session.query(User, UserProfile)
+        .join(UserProfile, UserProfile.user_id == User.id)
+        .filter(
+            User.is_active.is_(True),
+            User.role.in_(tuple(allowed_roles)),
+            UserProfile.telegram_chat_id.isnot(None),
+            UserProfile.telegram_blocked_at.is_(None),
+            db.or_(
+                UserProfile.telegram_notifications_enabled.is_(True),
+                UserProfile.telegram_notifications_enabled.is_(None),
+            ),
+        )
+        .order_by(User.id.asc())
+        .all()
+    )
+    return list(rows)
+
+
+def get_audience_counts() -> dict[str, int]:
+    return {aud: len(get_audience_recipients(aud)) for aud in ROLE_AUDIENCES}
+
+
+def get_effective_sent_audiences(
+    proposal: ReleaseUpdateProposal,
+    rows: list[TelegramDelivery] | None = None,
+) -> list[str]:
+    """Return canonical list of audiences already sent for this proposal (backward compatible)."""
+    stored = getattr(proposal, 'sent_audiences', None)
+    found: set[str] = set()
+    if isinstance(stored, list):
+        for item in stored:
+            norm = normalize_audience_key(item)
+            if norm:
+                found.add(norm)
+    if rows is None and proposal.status == 'sent' and not found:
+        rows = _delivery_rows_for_proposal(proposal.id)
+    if rows:
+        for r in rows:
+            dk = str(r.dedupe_key or '')
+            if ':copy_' in dk or dk.startswith('release_update_test:'):
+                continue
+            meta = (r.payload or {}).get('meta') or {}
+            aud = normalize_audience_key(meta.get('release_audience') or meta.get('release_variant'))
+            if aud:
+                found.add(aud)
+    if proposal.status == 'sent' and not found:
+        legacy_aud = str(getattr(proposal, 'audience', '') or '').lower()
+        if legacy_aud == 'students':
+            found.add('students')
+        elif legacy_aud in {'teachers', 'tutors'}:
+            found.add('tutors')
+        elif legacy_aud == 'both':
+            found.update({'students', 'tutors'})
+        else:
+            for part in legacy_aud.split(','):
+                norm = normalize_audience_key(part)
+                if norm:
+                    found.add(norm)
+    return [a for a in ROLE_AUDIENCES if a in found]
 
 
 def build_delivery_plan(
@@ -465,6 +675,8 @@ def create_proposal(
     title: str,
     text_students: str,
     text_teachers: str,
+    text_parents: str = '',
+    text_admins: str = '',
     git_sha: str = '',
     send_card: bool = True,
     validate_copy: bool = False,
@@ -482,6 +694,9 @@ def create_proposal(
         title=(title or '').strip()[:200],
         text_students=(text_students or '').strip(),
         text_teachers=(text_teachers or '').strip(),
+        text_parents=(text_parents or '').strip(),
+        text_admins=(text_admins or '').strip(),
+        sent_audiences=[],
         status='draft',
         send_mode='all',
         audience='both',
@@ -513,15 +728,217 @@ def create_proposal(
     return proposal
 
 
+def _existing_delivered_user_ids(proposal_id: int) -> set[int]:
+    """Return user IDs that already have a real (non-copy, non-test) delivery for this proposal."""
+    rows = _delivery_rows_for_proposal(proposal_id)
+    out: set[int] = set()
+    for r in rows:
+        dk = str(r.dedupe_key or '')
+        if ':copy_' in dk or dk.startswith('release_update_test:'):
+            continue
+        out.add(int(r.user_id))
+    return out
+
+
+def dispatch_proposal_audiences(
+    proposal_id: int,
+    audiences: list[str],
+    *,
+    silent: bool | None = None,
+    send_creator_copy: bool = False,
+) -> dict:
+    """Selectively dispatch a release proposal to chosen role audiences with dedupe & follow-up support."""
+    from app.telegram.delivery import enqueue_delivery
+
+    proposal = db.session.get(ReleaseUpdateProposal, int(proposal_id))
+    if not proposal:
+        return {'ok': False, 'error': 'not_found', 'status_code': 404, 'sent_count': 0}
+    if proposal.status in {'cancelled', 'sending'}:
+        return {'ok': False, 'error': f'already_{proposal.status}', 'status_code': 409, 'sent_count': 0}
+
+    normalized: list[str] = []
+    invalid: list[str] = []
+    for raw in (audiences or []):
+        norm = normalize_audience_key(raw)
+        if not norm:
+            invalid.append(str(raw))
+        elif norm not in normalized:
+            normalized.append(norm)
+    if invalid:
+        return {
+            'ok': False,
+            'error': f'Неизвестные аудитории: {", ".join(invalid)}',
+            'status_code': 400,
+            'sent_count': 0,
+        }
+    if not normalized:
+        return {
+            'ok': False,
+            'error': 'Выберите хотя бы одну роль для отправки.',
+            'status_code': 400,
+            'sent_count': 0,
+        }
+
+    existing_rows = _delivery_rows_for_proposal(proposal.id)
+    already_sent_auds = set(get_effective_sent_audiences(proposal, existing_rows))
+    pending_auds = [a for a in normalized if a not in already_sent_auds]
+    skipped_auds = [a for a in normalized if a in already_sent_auds]
+
+    if not pending_auds:
+        return {
+            'ok': False,
+            'error': 'Выбранные роли уже получили этот релиз.',
+            'status_code': 409,
+            'sent_count': 0,
+            'skipped_audiences': skipped_auds,
+            'sent_audiences': [a for a in ROLE_AUDIENCES if a in already_sent_auds],
+        }
+
+    # Validate non-empty copy strictly for every audience being dispatched now.
+    for aud in pending_auds:
+        if not get_audience_text(proposal, aud):
+            label = AUDIENCE_META[aud]['label']
+            return {
+                'ok': False,
+                'error': f'Для аудитории «{label}» текст пуст. Заполните его перед отправкой.',
+                'error_code': 'empty_text_for_audience',
+                'audience': aud,
+                'status_code': 400,
+                'sent_count': 0,
+            }
+
+    eff_silent = bool(proposal.silent if silent is None else silent)
+    already_user_ids = {
+        int(r.user_id)
+        for r in existing_rows
+        if ':copy_' not in str(r.dedupe_key or '') and not str(r.dedupe_key or '').startswith('release_update_test:')
+    }
+    sent_now_user_ids: set[int] = set()
+
+    from app.telegram.release_feedback import build_release_feedback_keyboard
+    feedback_markup = build_release_feedback_keyboard(proposal.id)
+
+    enqueued = 0
+    enqueued_by_aud: dict[str, int] = {a: 0 for a in pending_auds}
+    for aud in pending_auds:
+        msg_text = build_message_for_audience(proposal, aud)
+        for user, _prof in get_audience_recipients(aud):
+            uid = int(user.id)
+            if uid in already_user_ids or uid in sent_now_user_ids:
+                continue
+            dedupe_key = f'release_update:{proposal.id}:{uid}:{aud}'
+            enqueue_delivery(
+                uid,
+                msg_text,
+                kind='release_update',
+                priority='normal',
+                dedupe_key=dedupe_key,
+                reply_markup=feedback_markup,
+                disable_notification=eff_silent,
+                meta={
+                    'release_update_id': proposal.id,
+                    'release_version': proposal.version,
+                    'release_variant': aud,
+                    'release_audience': aud,
+                    'recipient_role': str(getattr(user, 'role', 'student')).lower(),
+                },
+            )
+            sent_now_user_ids.add(uid)
+            enqueued += 1
+            enqueued_by_aud[aud] += 1
+
+    if send_creator_copy:
+        creator = get_creator_user()
+        if creator:
+            c_prof = UserProfile.query.filter_by(user_id=creator.id).first()
+            if c_prof and c_prof.telegram_chat_id and int(creator.id) not in sent_now_user_ids:
+                for aud in pending_auds:
+                    aud_label = AUDIENCE_META[aud]['label']
+                    copy_text = build_message_for_audience(
+                        proposal,
+                        aud,
+                        copy_label=f'Копия рассылки · {aud_label}',
+                    )
+                    enqueue_delivery(
+                        creator.id,
+                        copy_text,
+                        kind='release_update',
+                        priority='normal',
+                        dedupe_key=f'release_update:{proposal.id}:{creator.id}:copy_{aud}',
+                        reply_markup=feedback_markup,
+                        disable_notification=eff_silent,
+                        meta={
+                            'release_update_id': proposal.id,
+                            'release_version': proposal.version,
+                            'release_variant': aud,
+                            'release_audience': aud,
+                            'recipient_role': 'creator',
+                            'is_copy': True,
+                        },
+                    )
+
+    updated_sent_auds = [a for a in ROLE_AUDIENCES if a in (already_sent_auds | set(pending_auds))]
+    proposal.sent_audiences = updated_sent_auds
+    proposal.silent = eff_silent
+    proposal.status = 'sent'
+    proposal.sent_at = utc_now()
+    proposal.audience = ','.join(updated_sent_auds)[:16] if len(','.join(updated_sent_auds)) <= 16 else 'multi'
+    proposal.send_mode = 'all'
+    proposal.sent_count = len(already_user_ids | sent_now_user_ids)
+    db.session.commit()
+
+    refreshed_rows = _delivery_rows_for_proposal(proposal.id)
+    delivered_by_aud: dict[str, int] = {}
+    for r in refreshed_rows:
+        dk = str(r.dedupe_key or '')
+        if ':copy_' in dk or dk.startswith('release_update_test:'):
+            continue
+        meta = (r.payload or {}).get('meta') or {}
+        ak = normalize_audience_key(meta.get('release_audience') or meta.get('release_variant'))
+        if ak:
+            delivered_by_aud[ak] = delivered_by_aud.get(ak, 0) + 1
+
+    logger.info(
+        'release_update_selective_dispatched version=%s dispatched=%s skipped=%s sent_now=%d total_recipients=%d',
+        proposal.version,
+        ','.join(pending_auds),
+        ','.join(skipped_auds),
+        enqueued,
+        proposal.sent_count,
+    )
+    return {
+        'ok': True,
+        'status_code': 200,
+        'sent_count': enqueued,
+        'total_sent_count': int(proposal.sent_count or 0),
+        'silent': eff_silent,
+        'dispatched_audiences': pending_auds,
+        'skipped_audiences': skipped_auds,
+        'sent_audiences': updated_sent_auds,
+        'enqueued_by_audience': enqueued_by_aud,
+        'delivered_by_audience': delivered_by_aud,
+        'status': proposal.status,
+    }
+
+
 def dispatch_proposal(
     proposal_id: int,
     *,
     send_mode: str | None = None,
     audience: str | None = None,
+    audiences: list[str] | None = None,
     silent: bool | None = None,
     target_user_ids: list[int] | None = None,
     variant: str | None = None,
+    send_creator_copy: bool = False,
 ) -> dict:
+    if audiences is not None:
+        return dispatch_proposal_audiences(
+            proposal_id,
+            audiences,
+            silent=silent,
+            send_creator_copy=send_creator_copy,
+        )
     from app.telegram.delivery import enqueue_delivery
 
     proposal = db.session.get(ReleaseUpdateProposal, int(proposal_id))
@@ -756,7 +1173,9 @@ def reopen_proposal(proposal_id: int) -> dict:
 
 
 def serialize_proposal_summary(proposal: ReleaseUpdateProposal) -> dict:
-    stats = _delivery_stats(_delivery_rows_for_proposal(proposal.id))
+    rows = _delivery_rows_for_proposal(proposal.id)
+    stats = _delivery_stats(rows)
+    sent_auds = get_effective_sent_audiences(proposal, rows)
     return {
         'id': proposal.id,
         'version': proposal.version,
@@ -764,6 +1183,7 @@ def serialize_proposal_summary(proposal: ReleaseUpdateProposal) -> dict:
         'title': proposal.title,
         'status': proposal.status,
         'audience': getattr(proposal, 'audience', 'both') or 'both',
+        'sent_audiences': sent_auds,
         'variant': getattr(proposal, 'variant', 'auto') or 'auto',
         'silent': bool(proposal.silent),
         'scheduled_for': proposal.scheduled_for.isoformat() if proposal.scheduled_for else None,
@@ -839,6 +1259,9 @@ def serialize_proposal_detail(proposal: ReleaseUpdateProposal) -> dict:
     base.update({
         'text_students': proposal.text_students,
         'text_teachers': proposal.text_teachers,
+        'text_parents': getattr(proposal, 'text_parents', '') or '',
+        'text_admins': getattr(proposal, 'text_admins', '') or '',
+        'audience_counts': get_audience_counts(),
         'target_user_ids': proposal.target_user_ids or [],
         'stats': _delivery_stats(rows),
         'deliveries': deliveries,
