@@ -106,14 +106,14 @@ def test_creator_profile_self_view(tmp_path, monkeypatch):
             full_name="Егор Охада",
         )
         creator_id = creator.id
-        ctx = build_creator_showcase_context(creator, creator, now_date=date(2026, 12, 30), task_count=15385, app_version="3.36.1")
+        ctx = build_creator_showcase_context(creator, creator, now_date=date(2026, 12, 30), task_count=15385, app_version="3.36.2")
         assert ctx is not None
         assert ctx["level"] == 777
         assert ctx["streak"]["days"] == 486
         assert len(ctx["achievements"]) == 6
         assert ctx["tg_display"] == "@eohada"
         assert ctx["tasks_display"] == "15 385+"
-        assert ctx["app_version"] == "3.36.1"
+        assert ctx["app_version"] == "3.36.2"
 
     client = app.test_client()
     with app.app_context():
@@ -140,6 +140,7 @@ def test_creator_profile_self_view(tmp_path, monkeypatch):
     showcase_start = html.index('id="creator-cosmos-universe"')
     showcase_end = html.index("</main>", showcase_start)
     showcase_html = html[showcase_start:showcase_end]
+    assert "cc-cosmic-mascot" not in showcase_html
     assert "сибир" not in showcase_html.lower()
     assert "Космическая подпись" not in html
     assert "Вечная Зима Сибири" not in html

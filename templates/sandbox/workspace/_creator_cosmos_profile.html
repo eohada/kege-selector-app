@@ -52,10 +52,12 @@
   <div class="cc-aurora" aria-hidden="true"></div>
 
   <div class="cc-content">
-    <!-- ==================== 1. COMPACT HERO ==================== -->
+    <!-- ==================== 1. COMPACT 2-TIER HERO ==================== -->
     <header class="cc-glass-card cc-hero">
-      <div class="cc-hero-row">
-        <div class="cc-hero-left">
+      <div class="cc-hero-orbit-accent" aria-hidden="true"></div>
+
+      <div class="cc-hero-top">
+        <div class="cc-hero-identity">
           <div class="cc-avatar-orbit">
             <div class="cc-orbit-ring" aria-hidden="true"></div>
             <div class="cc-avatar-frame">
@@ -91,72 +93,29 @@
               <span class="cc-pill">{{ creator_showcase.email }}</span>
               {% endif %}
             </div>
-
-            <div class="cc-bio-line">
-              <span class="cc-bio-icon">{{ cc_icon('quote', 13) }}</span>
-              <span>{{ creator_showcase.bio }}</span>
-            </div>
           </div>
         </div>
 
-        <div class="cc-hero-right">
-          <div class="cc-hero-actions">
-            <div class="cc-hero-actions-row">
-              <button id="cc-fx-toggle" type="button" class="cc-btn cc-btn-fx" aria-pressed="true" title="Включить или выключить снег и звёздную пыль">
-                {{ cc_icon('snowflake', 13) }}
-                <span id="cc-fx-toggle-label">Снег: Вкл</span>
-              </button>
-            </div>
-            {% if creator_showcase.show_owner_actions %}
-            <div class="cc-hero-actions-row">
-              <button type="button" onclick="openProfileEditModal()" class="cc-btn">
-                {{ cc_icon('edit', 13) }}
-                <span>Редактировать</span>
-              </button>
-              <a href="{{ url_for('auth.logout') }}" class="cc-btn cc-btn-danger" title="Выйти из аккаунта">
-                {{ cc_icon('logout', 13) }}
-                <span>Выйти</span>
-              </a>
-            </div>
-            {% endif %}
-          </div>
-
-          <div id="cc-cosmic-mascot" class="cc-mascot-wrap" role="img" aria-label="Ледяной призрак BooStudy">
-            <svg class="cc-mascot-svg" viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <defs>
-                <radialGradient id="ccIceAura" cx="50%" cy="48%" r="50%">
-                  <stop offset="0%" stop-color="#bae6fd" stop-opacity="0.52"/>
-                  <stop offset="60%" stop-color="#c7d2fe" stop-opacity="0.22"/>
-                  <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
-                </radialGradient>
-                <linearGradient id="ccIceBody" x1="56" y1="32" x2="128" y2="146" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stop-color="#ffffff"/>
-                  <stop offset="56%" stop-color="#e0f2fe"/>
-                  <stop offset="100%" stop-color="#c7d2fe"/>
-                </linearGradient>
-                <linearGradient id="ccIceCrown" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stop-color="#38bdf8"/>
-                  <stop offset="100%" stop-color="#6366f1"/>
-                </linearGradient>
-              </defs>
-              <circle cx="90" cy="90" r="78" fill="url(#ccIceAura)"/>
-              <path d="M26 98C24 76 54 58 96 56C130 54 154 64 156 80" stroke="#7dd3fc" stroke-width="1.6" stroke-linecap="round" opacity="0.55"/>
-              <path d="M90 36C62 36 46 58 46 86V126C46 132 52 135 57 131L68 122L79 133C82 136 86 136 89 133L90 131L91 133C94 136 98 136 101 133L112 122L123 131C128 135 134 132 134 126V86C134 58 118 36 90 36Z" fill="url(#ccIceBody)" stroke="#bae6fd" stroke-width="1.5"/>
-              <path d="M74 39L77 25L85 32L90 21L95 32L103 25L106 39Z" fill="url(#ccIceCrown)"/>
-              <ellipse cx="77" cy="83" rx="6.5" ry="8.5" fill="#1e293b"/>
-              <ellipse cx="103" cy="83" rx="6.5" ry="8.5" fill="#1e293b"/>
-              <circle cx="75" cy="79.5" r="2.4" fill="#ffffff"/>
-              <circle cx="101" cy="79.5" r="2.4" fill="#ffffff"/>
-              <ellipse cx="66" cy="93" rx="5" ry="3" fill="#818cf8" opacity="0.28"/>
-              <ellipse cx="114" cy="93" rx="5" ry="3" fill="#38bdf8" opacity="0.28"/>
-              <path d="M84 95C87 99 93 99 96 95" stroke="#1e293b" stroke-width="2.4" stroke-linecap="round"/>
-              <path d="M156 80C158 102 126 122 84 124C50 126 28 115 26 98" stroke="#818cf8" stroke-width="1.8" stroke-linecap="round" opacity="0.62"/>
-              <circle cx="138" cy="101" r="4" fill="#38bdf8"/>
-              <polygon points="34,54 39,46 44,54 39,62" fill="#7dd3fc" opacity="0.85"/>
-              <polygon points="140,48 144,41 148,48 144,55" fill="#a5b4fc" opacity="0.85"/>
-            </svg>
-          </div>
+        <div class="cc-hero-actions">
+          <button id="cc-fx-toggle" type="button" class="cc-btn cc-btn-fx cc-btn-pill" aria-pressed="true" title="Включить или выключить снег и звёздную пыль">
+            {{ cc_icon('snowflake', 13) }}
+            <span id="cc-fx-toggle-label">Снег: Вкл</span>
+          </button>
+          {% if creator_showcase.show_owner_actions %}
+          <button type="button" onclick="openProfileEditModal()" class="cc-btn">
+            {{ cc_icon('edit', 13) }}
+            <span>Редактировать</span>
+          </button>
+          <a href="{{ url_for('auth.logout') }}" class="cc-btn cc-btn-muted" title="Выйти из аккаунта">
+            {{ cc_icon('logout', 13) }}
+            <span>Выйти</span>
+          </a>
+          {% endif %}
         </div>
+      </div>
+
+      <div class="cc-hero-bio-row">
+        <p class="cc-hero-bio">{{ creator_showcase.bio }}</p>
       </div>
     </header>
 

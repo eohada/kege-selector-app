@@ -19,7 +19,6 @@
     const fxBtn = document.getElementById('cc-fx-toggle');
     const fxLabel = document.getElementById('cc-fx-toggle-label');
     const lvlTrigger = document.getElementById('cc-lvl777-trigger');
-    const mascot = document.getElementById('cc-cosmic-mascot');
 
     // ---------------- Snow Preference ----------------
     let savedFx = null;
@@ -334,7 +333,6 @@
     }
 
     if (lvlTrigger) lvlTrigger.addEventListener('click', () => burstIceSparks(lvlTrigger));
-    if (mascot) mascot.addEventListener('click', () => burstIceSparks(mascot));
 
     // ---------------- Achievement Detail Modal ----------------
     const modal = document.getElementById('cc-ach-modal');
