@@ -846,7 +846,7 @@
       const d = await r.json().catch(() => ({}));
       if (r.ok && d.ok) {
         AdminV2.toast(d.message || 'Юзернеймы обновлены', 'success');
-        window.setTimeout(() => window.location.reload(), 500);
+        AdminV2.refreshPageSmooth();
       } else {
         AdminV2.toast(d.error || 'Не удалось обновить юзернеймы', 'error');
       }

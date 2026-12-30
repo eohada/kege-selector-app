@@ -1146,3 +1146,232 @@ def emit_task_bank_event(
             publish_live_event(event_type, entity=entity, payload=payload, rooms=sorted(rooms), actor_id=actor_id)
     except Exception as exc:
         logger.warning("BooStudy Live emit_task_bank_event failed (%s): %s", event_type, exc)
+
+
+# ---------------------------------------------------------------------------
+# Stage 4 (v3.40.0): Auth force-logout / role-changed, Admin v2 & QA Center
+# ---------------------------------------------------------------------------
+
+ADMIN_LIVE_ROOMS = ("role:creator", "role:chief_admin", "role:admin")
+QA_LIVE_ROOMS = ("role:creator", "role:chief_admin", "role:admin", "role:chief_tester", "role:tester")
+_SENSITIVE_KEYS = frozenset({
+    "password", "password_hash", "temp_password", "token", "secret",
+    "secret_key", "csrf_token", "api_key", "authorization", "cookie",
+    "session_id", "reset_token", "access_token", "refresh_token",
+})
+
+
+def _sanitize_live_payload(payload: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        return {}
+    clean: dict[str, Any] = {}
+    for k, v in payload.items():
+        lk = str(k or "").strip().lower()
+        if lk in _SENSITIVE_KEYS or lk.endswith(("_password", "_secret", "_token", "_hash")):
+            continue
+        if isinstance(v, dict):
+            clean[k] = _sanitize_live_payload(v)
+        elif isinstance(v, (str, int, float, bool)) or v is None:
+            clean[k] = v[:300] if isinstance(v, str) else v
+        elif isinstance(v, list):
+            clean[k] = [
+                (_sanitize_live_payload(x) if isinstance(x, dict) else (x[:160] if isinstance(x, str) else x))
+                for x in v[:40]
+                if isinstance(x, (str, int, float, bool, dict)) or x is None
+            ]
+    return clean
+
+
+def emit_auth_force_logout(
+    user_id: int,
+    *,
+    reason: str = "banned",
+    message: str | None = None,
+    actor_id: int | None = None,
+    defer_to_commit: bool = False,
+) -> None:
+    """Мгновенный отзыв сессии/бан: строго в личную комнату <env>:user:<target_uid>."""
+    try:
+        uid = int(user_id or 0)
+        if uid <= 0:
+            return
+        payload: dict[str, Any] = {
+            "user_id": uid,
+            "reason": str(reason or "banned")[:64],
+            "message": str(message or "Доступ к аккаунту приостановлен")[:200],
+        }
+        entity = {"kind": "user", "id": uid}
+        rooms = [f"user:{uid}"]
+        if defer_to_commit:
+            enqueue_live_event("auth.force_logout", entity=entity, payload=payload, rooms=rooms, actor_id=actor_id)
+        else:
+            publish_live_event("auth.force_logout", entity=entity, payload=payload, rooms=rooms, actor_id=actor_id)
+    except Exception as exc:
+        logger.warning("BooStudy Live emit_auth_force_logout failed: %s", exc)
+
+
+def emit_auth_role_changed(
+    user_id: int,
+    *,
+    old_role: str = "",
+    new_role: str = "",
+    actor_id: int | None = None,
+    defer_to_commit: bool = False,
+) -> None:
+    """Мгновенное уведомление об обновлении роли/прав доступа пользователя."""
+    try:
+        uid = int(user_id or 0)
+        if uid <= 0:
+            return
+        payload: dict[str, Any] = {
+            "user_id": uid,
+            "old_role": str(old_role or "")[:40],
+            "new_role": str(new_role or "")[:40],
+            "message": "Права доступа обновлены",
+        }
+        entity = {"kind": "user", "id": uid}
+        rooms = [f"user:{uid}"]
+        if defer_to_commit:
+            enqueue_live_event("auth.role_changed", entity=entity, payload=payload, rooms=rooms, actor_id=actor_id)
+        else:
+            publish_live_event("auth.role_changed", entity=entity, payload=payload, rooms=rooms, actor_id=actor_id)
+    except Exception as exc:
+        logger.warning("BooStudy Live emit_auth_role_changed failed: %s", exc)
+
+
+def emit_admin_event(
+    event_type: str,
+    *,
+    entity_kind: str = "admin",
+    entity_id: int | str | None = None,
+    payload: dict[str, Any] | None = None,
+    actor_id: int | None = None,
+    defer_to_commit: bool = False,
+) -> None:
+    """Публикует admin.* строго для role:creator, role:chief_admin, role:admin без утечки секретов."""
+    try:
+        safe_payload = _sanitize_live_payload(payload)
+        entity: dict[str, Any] = {"kind": str(entity_kind or "admin")}
+        if entity_id is not None:
+            entity["id"] = entity_id
+        rooms = list(ADMIN_LIVE_ROOMS)
+        if defer_to_commit:
+            enqueue_live_event(event_type, entity=entity, payload=safe_payload, rooms=rooms, actor_id=actor_id)
+        else:
+            publish_live_event(event_type, entity=entity, payload=safe_payload, rooms=rooms, actor_id=actor_id)
+    except Exception as exc:
+        logger.warning("BooStudy Live emit_admin_event failed (%s): %s", event_type, exc)
+
+
+def emit_admin_user_banned_cascade(
+    user: Any,
+    *,
+    is_active: bool = False,
+    reason: str = "banned",
+    actor_id: int | None = None,
+) -> None:
+    """Полный каскад бана/разбана после db.session.commit():
+    - при бане: auth.force_logout целевому пользователю;
+    - admin.user_banned / admin.user_updated админам;
+    - student.updated преподавателю(ям) ученика, чтобы он сразу исчез/обновился в /students.
+    """
+    try:
+        uid = int(getattr(user, "id", 0) or 0)
+        if uid <= 0:
+            return
+        uname = str(getattr(user, "username", "") or "")
+        role = str(getattr(user, "role", "") or "")
+        full_name = str(getattr(user, "full_name", "") or uname)
+        if not is_active:
+            emit_auth_force_logout(uid, reason=reason, actor_id=actor_id, defer_to_commit=False)
+            emit_admin_event(
+                "admin.user_banned",
+                entity_kind="user",
+                entity_id=uid,
+                payload={"user_id": uid, "username": uname, "role": role, "full_name": full_name, "is_active": False, "reason": reason},
+                actor_id=actor_id,
+                defer_to_commit=False,
+            )
+        else:
+            emit_admin_event(
+                "admin.user_updated",
+                entity_kind="user",
+                entity_id=uid,
+                payload={"user_id": uid, "username": uname, "role": role, "full_name": full_name, "is_active": True},
+                actor_id=actor_id,
+                defer_to_commit=False,
+            )
+
+        # Если это ученик — уведомим преподавателя(ей) через student.updated / student.deleted
+        try:
+            from app.models import Enrollment, Student
+
+            st = Student.query.filter_by(user_id=uid).first()
+            teacher_ids: set[int] = set()
+            for enr in Enrollment.query.with_entities(Enrollment.tutor_id).filter_by(student_id=uid).all():
+                if enr and enr[0]:
+                    teacher_ids.add(int(enr[0]))
+            if st is not None or role == "student":
+                rooms: set[str] = {"role:creator"}
+                for tid in teacher_ids:
+                    rooms.add(f"user:{tid}")
+                ev_type = "student.updated" if is_active else "student.deleted"
+                payload = {
+                    "student_id": int(getattr(st, "student_id", 0) or 0) or None,
+                    "student_user_id": uid,
+                    "name": str(getattr(st, "name", "") or full_name)[:160],
+                    "is_active": bool(is_active),
+                    "reason": "banned" if not is_active else "restored",
+                }
+                publish_live_event(
+                    ev_type,
+                    entity={"kind": "student", "id": int(getattr(st, "student_id", 0) or uid)},
+                    payload=payload,
+                    rooms=sorted(rooms),
+                    actor_id=actor_id,
+                )
+        except Exception as exc:
+            logger.debug("student cascade on ban skipped: %s", exc)
+    except Exception as exc:
+        logger.warning("BooStudy Live emit_admin_user_banned_cascade failed: %s", exc)
+
+
+def emit_qa_event(
+    event_type: str,
+    *,
+    entity_kind: str = "qa",
+    entity_id: int | str | None = None,
+    payload: dict[str, Any] | None = None,
+    actor_id: int | None = None,
+    target_envs: tuple[str, ...] | None = None,
+    defer_to_commit: bool = False,
+) -> None:
+    """Публикует qa.* СТРОГО в QA-комнаты (creator, chief_admin, admin, chief_tester, tester).
+
+    Для QA-bridge (prod <-> sandbox) в production/sandbox автоматически доставляет событие
+    в ОБА окружения (`prod` и `sandbox`) исключительно в QA-комнаты без смешивания
+    обычных пользовательских комнат.
+    """
+    try:
+        safe_payload = _sanitize_live_payload(payload)
+        entity: dict[str, Any] = {"kind": str(entity_kind or "qa")}
+        if entity_id is not None:
+            entity["id"] = entity_id
+
+        if target_envs is not None:
+            envs = tuple(e for e in target_envs if e in VALID_ENVS)
+        else:
+            cur = get_live_env()
+            if cur in ("prod", "sandbox"):
+                envs = ("prod", "sandbox")
+            else:
+                envs = (cur,)
+
+        rooms = list(QA_LIVE_ROOMS)
+        for ev_env in envs:
+            if defer_to_commit:
+                enqueue_live_event(event_type, entity=entity, payload=safe_payload, rooms=rooms, actor_id=actor_id, env=ev_env)
+            else:
+                publish_live_event(event_type, entity=entity, payload=safe_payload, rooms=rooms, actor_id=actor_id, env=ev_env)
+    except Exception as exc:
+        logger.warning("BooStudy Live emit_qa_event failed (%s): %s", event_type, exc)

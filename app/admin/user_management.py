@@ -358,6 +358,22 @@ def api_users_update(user_id):
 
     if new_role != old_role:
         notify_role_changed(user, old_role, new_role, actor=current_user)
+    try:
+        from app.realtime.events import emit_admin_event, emit_admin_user_banned_cascade, emit_auth_role_changed
+        if 'is_active' in changes:
+            emit_admin_user_banned_cascade(user, is_active=bool(user.is_active), reason='api_update', actor_id=current_user.id)
+        else:
+            emit_admin_event(
+                'admin.user_updated',
+                entity_kind='user',
+                entity_id=user.id,
+                payload={'user_id': user.id, 'username': user.username, 'role': user.role, 'is_active': bool(user.is_active), 'changes': changes},
+                actor_id=current_user.id,
+            )
+        if new_role != old_role:
+            emit_auth_role_changed(user.id, old_role=old_role, new_role=new_role, actor_id=current_user.id)
+    except Exception as exc:
+        logger.debug('BooStudy Live api_users_update emit skipped: %s', exc)
     return jsonify({'success': True, 'message': 'User updated successfully'}), 200
 
 
@@ -436,6 +452,11 @@ def api_users_activate(user_id):
         logger.error('Administrative status update failed (%s)', type(exc).__name__)
         return jsonify({'success': False, 'error': 'Unable to update user status'}), 500
 
+    try:
+        from app.realtime.events import emit_admin_user_banned_cascade
+        emit_admin_user_banned_cascade(user, is_active=bool(is_active), reason='api_activate', actor_id=current_user.id)
+    except Exception as exc:
+        logger.debug('BooStudy Live api_users_activate emit skipped: %s', exc)
     action = 'activated' if is_active else 'deactivated'
     return jsonify({'success': True, 'message': f'User {action} successfully', 'is_active': bool(user.is_active)}), 200
 

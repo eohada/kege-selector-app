@@ -894,6 +894,17 @@ def handle_qa_callback_sync(user: User | None, callback_data: str) -> dict[str, 
             rr.notes = f"[В работе из Telegram-бота] {rr.notes or rr.reason or ''}".strip()[:4000]
             rr.updated_at = moscow_now()
             db.session.commit()
+            try:
+                from app.realtime.events import emit_qa_event
+                emit_qa_event(
+                    "qa.block_updated",
+                    entity_kind="qa_block",
+                    entity_id=rr.id,
+                    payload={"block_id": rr.id, "run_id": rr.test_run_id, "test_case_id": rr.test_case_id, "status": "IN_PROGRESS", "actor_username": user.username},
+                    actor_id=user.id,
+                )
+            except Exception as exc:
+                logger.debug("qa bot block_updated emit skipped: %s", exc)
             text = (
                 f"<b>QA · BLOCK #{rr.id}</b>\n"
                 f"<b>Статус:</b> В работе\n"

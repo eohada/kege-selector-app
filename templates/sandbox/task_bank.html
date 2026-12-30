@@ -3122,7 +3122,9 @@ async function insertQueueToLesson() {
     }
   }
 
-  const promptId = prompt('Укажите ID урока для вставки (или оставьте пустым для копирования ID):', '');
+  const promptId = window.BooLive && typeof window.BooLive.prompt === 'function'
+    ? await window.BooLive.prompt({ title: 'Вставка в урок', message: 'Укажите ID урока для вставки (или оставьте пустым для копирования ID):', placeholder: 'ID урока' })
+    : '';
   if (promptId && promptId.trim()) {
     try {
       const res = await fetch(`/lesson/${encodeURIComponent(promptId.trim())}/tasks/insert`, {

@@ -2806,9 +2806,12 @@ function closeManageStreakModal() {
   }, 300);
 }
 
-function resetStudentStreak() {
+async function resetStudentStreak() {
   if (!CURRENT_STUDENT_ID) return;
-  if (!confirm('Вы уверены, что хотите сбросить стрик ученика до 0?')) return;
+  const ok = window.BooLive && typeof window.BooLive.confirm === 'function'
+    ? await window.BooLive.confirm({ title: 'Сброс стрика', message: 'Вы уверены, что хотите сбросить стрик ученика до 0?', confirmText: 'Сбросить', danger: true })
+    : true;
+  if (!ok) return;
   fetch(`/student/${CURRENT_STUDENT_ID}/streak`, {
     method: 'POST',
     headers: profileApiHeaders('application/json'),

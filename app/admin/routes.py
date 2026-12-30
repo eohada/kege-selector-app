@@ -1464,6 +1464,17 @@ def toggle_maintenance():
             pass
 
         db.session.commit()
+        try:
+            from app.realtime.events import emit_admin_event
+            emit_admin_event(
+                'admin.maintenance_toggled',
+                entity_kind='maintenance',
+                entity_id=status.id,
+                payload={'is_enabled': bool(status.is_enabled), 'message': status.message or ''},
+                actor_id=current_user.id,
+            )
+        except Exception:
+            pass
         
         msg = f'Режим технических работ {"включен" if status.is_enabled else "выключен"}'
         
@@ -2213,6 +2224,19 @@ def admin_user_delete(user_id):
         db.session.delete(user)
         db.session.commit()
 
+        try:
+            from app.realtime.events import emit_admin_event, emit_auth_force_logout
+            emit_auth_force_logout(user_id, reason='deleted', message='Аккаунт удалён', actor_id=current_user.id)
+            emit_admin_event(
+                'admin.user_deleted',
+                entity_kind='user',
+                entity_id=user_id,
+                payload={'user_id': user_id, 'username': username},
+                actor_id=current_user.id,
+            )
+        except Exception:
+            pass
+
         audit_logger.log(
             action='delete_user',
             entity='User',
@@ -2530,6 +2554,17 @@ def _approve_single_pending_user(user_id: int) -> tuple[bool, str]:
     if st:
         st.is_active = True
     db.session.commit()
+    try:
+        from app.realtime.events import emit_admin_event
+        emit_admin_event(
+            'admin.application_updated',
+            entity_kind='user',
+            entity_id=u.id,
+            payload={'user_id': u.id, 'username': u.username, 'role': u.role, 'decision': 'approved'},
+            actor_id=current_user.id,
+        )
+    except Exception:
+        pass
     audit_logger.log(
         action='registration_approved',
         entity='User',
@@ -2558,6 +2593,17 @@ def _reject_single_pending_user(user_id: int) -> tuple[bool, str]:
         db.session.rollback()
         logger.warning('Failed to delete rejected pending user %s: %s', uid, exc)
         return False, 'Не удалось удалить заявку'
+    try:
+        from app.realtime.events import emit_admin_event
+        emit_admin_event(
+            'admin.application_updated',
+            entity_kind='user',
+            entity_id=uid,
+            payload={'user_id': uid, 'username': uname, 'role': role, 'decision': 'rejected'},
+            actor_id=current_user.id,
+        )
+    except Exception:
+        pass
     audit_logger.log(
         action='registration_rejected',
         entity='User',
@@ -3244,6 +3290,7 @@ def admin_user_edit(user_id):
                     return redirect(url_for('admin.admin_user_edit', user_id=user.id))
             
             old_role = user.role
+            old_is_active = bool(user.is_active)
             if role and role != old_role:
                 ok, reason = actor_can_assign_role(current_user, user, role)
                 if not ok:
@@ -3263,6 +3310,8 @@ def admin_user_edit(user_id):
             elif not UserRole.query.filter_by(user_id=user.id).first():
                 db.session.add(UserRole(user_id=user.id, role=user.role))
             user.is_active = is_active
+            if (old_is_active and not is_active) or (role and role != old_role):
+                user.session_version = int(getattr(user, 'session_version', 0) or 0) + 1
             
             if current_user.is_creator():
                 custom_perms = {}
@@ -3432,6 +3481,22 @@ def admin_user_edit(user_id):
                     notify_role_changed(user, old_role, role, actor=current_user)
                 elif relations_changed:
                     notify_relations_changed(user, actor=current_user)
+                try:
+                    from app.realtime.events import emit_admin_event, emit_admin_user_banned_cascade, emit_auth_role_changed
+                    if old_is_active != bool(is_active):
+                        emit_admin_user_banned_cascade(user, is_active=bool(is_active), reason='admin_edit', actor_id=current_user.id)
+                    else:
+                        emit_admin_event(
+                            'admin.user_updated',
+                            entity_kind='user',
+                            entity_id=user.id,
+                            payload={'user_id': user.id, 'username': user.username, 'role': user.role, 'full_name': user.full_name, 'is_active': bool(user.is_active)},
+                            actor_id=current_user.id,
+                        )
+                    if role and role != old_role:
+                        emit_auth_role_changed(user.id, old_role=old_role, new_role=role, actor_id=current_user.id)
+                except Exception:
+                    pass
             except Exception as commit_error:
                 db.session.rollback()
                 logger.error(f"Error committing changes for user {user.id}: {commit_error}", exc_info=True)
@@ -3871,6 +3936,18 @@ def admin_users_create():
         db.session.rollback()
         return jsonify({'success': False, 'message': 'Конфликт уникальности (логин, email или Telegram Chat ID уже занят).'}), 400
 
+    try:
+        from app.realtime.events import emit_admin_event
+        emit_admin_event(
+            'admin.user_created',
+            entity_kind='user',
+            entity_id=new_user.id,
+            payload={'user_id': new_user.id, 'username': new_user.username, 'full_name': new_user.full_name, 'role': new_user.role, 'is_active': bool(new_user.is_active)},
+            actor_id=current_user.id,
+        )
+    except Exception:
+        pass
+
     audit_logger.log_event(
         'create_user',
         user_id=current_user.id,
@@ -3966,6 +4043,17 @@ def admin_permissions_toggle():
     else:
         permission.is_enabled = enabled
     db.session.commit()
+    try:
+        from app.realtime.events import emit_admin_event
+        emit_admin_event(
+            'admin.permissions_updated',
+            entity_kind='permission',
+            entity_id=f'{role}:{perm_key}',
+            payload={'role': role, 'permission_key': perm_key, 'enabled': bool(permission.is_enabled)},
+            actor_id=current_user.id,
+        )
+    except Exception:
+        pass
     
     audit_logger.log_event('toggle_permission', user_id=current_user.id, details={'perm_key': perm_key, 'role': role, 'enabled': enabled})
     return jsonify({'success': True, 'enabled': permission.is_enabled, 'message': 'Права обновлены.'})
@@ -4430,6 +4518,11 @@ def admin_promocodes_create():
         )
         db.session.add(promo)
         db.session.commit()
+        try:
+            from app.realtime.events import emit_admin_event
+            emit_admin_event('admin.economy_updated', entity_kind='promocode', entity_id=promo.id, payload={'kind': 'promocode', 'action': 'create', 'code': code, 'is_active': True}, actor_id=current_user.id)
+        except Exception:
+            pass
         flash(f'Промокод {code} успешно создан!', 'success')
     except Exception as e:
         db.session.rollback()
@@ -4448,6 +4541,11 @@ def admin_promocodes_toggle(promo_id: int):
     promo = PromoCode.query.get_or_404(promo_id)
     promo.is_active = not promo.is_active
     db.session.commit()
+    try:
+        from app.realtime.events import emit_admin_event
+        emit_admin_event('admin.economy_updated', entity_kind='promocode', entity_id=promo.id, payload={'kind': 'promocode', 'action': 'toggle', 'code': promo.code, 'is_active': bool(promo.is_active)}, actor_id=current_user.id)
+    except Exception:
+        pass
     return jsonify({'success': True, 'is_active': promo.is_active})
 
 
@@ -4483,6 +4581,11 @@ def admin_promocodes_update(promo_id: int):
         if 'is_active' in request.form:
             promo.is_active = request.form.get('is_active', '').strip().lower() in {'on', 'true', '1', 'yes'}
         db.session.commit()
+        try:
+            from app.realtime.events import emit_admin_event
+            emit_admin_event('admin.economy_updated', entity_kind='promocode', entity_id=promo.id, payload={'kind': 'promocode', 'action': 'update', 'code': promo.code, 'is_active': bool(promo.is_active)}, actor_id=current_user.id)
+        except Exception:
+            pass
         flash(f'Промокод {promo.code} обновлён.', 'success')
     except (TypeError, ValueError):
         db.session.rollback()
@@ -4501,10 +4604,21 @@ def admin_promocodes_delete(promo_id: int):
     if PromoCodeUsage.query.filter_by(promocode_id=promo.id).first():
         promo.is_active = False
         db.session.commit()
+        try:
+            from app.realtime.events import emit_admin_event
+            emit_admin_event('admin.economy_updated', entity_kind='promocode', entity_id=promo.id, payload={'kind': 'promocode', 'action': 'deactivate', 'code': promo.code}, actor_id=current_user.id)
+        except Exception:
+            pass
         flash('Использованный промокод деактивирован: история сохранена.', 'success')
     else:
+        pid, pcode = promo.id, promo.code
         db.session.delete(promo)
         db.session.commit()
+        try:
+            from app.realtime.events import emit_admin_event
+            emit_admin_event('admin.economy_updated', entity_kind='promocode', entity_id=pid, payload={'kind': 'promocode', 'action': 'delete', 'code': pcode}, actor_id=current_user.id)
+        except Exception:
+            pass
         flash('Промокод удалён.', 'success')
     return redirect(url_for('admin.admin_promocodes_list'))
 
@@ -4614,6 +4728,11 @@ def admin_tariffs_create():
         )
         db.session.add(plan)
         db.session.commit()
+        try:
+            from app.realtime.events import emit_admin_event
+            emit_admin_event('admin.economy_updated', entity_kind='tariff', entity_id=plan.plan_id, payload={'kind': 'tariff', 'action': 'create', 'title': plan.title, 'is_active': bool(plan.is_active)}, actor_id=current_user.id)
+        except Exception:
+            pass
         flash(f'Тариф «{plan.title}» успешно создан.', 'success')
     except (TypeError, ValueError) as e:
         db.session.rollback()
@@ -4669,6 +4788,11 @@ def admin_tariffs_edit(plan_id: int):
         plan.is_active = request.form.get('is_active') in {'on', '1', 'true'}
 
         db.session.commit()
+        try:
+            from app.realtime.events import emit_admin_event
+            emit_admin_event('admin.economy_updated', entity_kind='tariff', entity_id=plan.plan_id, payload={'kind': 'tariff', 'action': 'update', 'title': plan.title, 'is_active': bool(plan.is_active)}, actor_id=current_user.id)
+        except Exception:
+            pass
         flash(f'Тариф «{plan.title}» успешно обновлен.', 'success')
     except (TypeError, ValueError) as e:
         db.session.rollback()
@@ -4691,6 +4815,11 @@ def admin_tariffs_toggle(plan_id: int):
     plan = TariffPlan.query.get_or_404(plan_id)
     plan.is_active = not plan.is_active
     db.session.commit()
+    try:
+        from app.realtime.events import emit_admin_event
+        emit_admin_event('admin.economy_updated', entity_kind='tariff', entity_id=plan.plan_id, payload={'kind': 'tariff', 'action': 'toggle', 'title': plan.title, 'is_active': bool(plan.is_active)}, actor_id=current_user.id)
+    except Exception:
+        pass
     status_str = 'опубликован на витрине' if plan.is_active else 'снят с витрины и скрыт в архив'
     if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json:
         return jsonify({
@@ -4716,10 +4845,21 @@ def admin_tariffs_delete(plan_id: int):
     if has_subscriptions:
         plan.is_active = False
         db.session.commit()
+        try:
+            from app.realtime.events import emit_admin_event
+            emit_admin_event('admin.economy_updated', entity_kind='tariff', entity_id=plan.plan_id, payload={'kind': 'tariff', 'action': 'archive', 'title': plan.title}, actor_id=current_user.id)
+        except Exception:
+            pass
         flash(f'Тариф «{plan.title}» используется в подписках учеников, поэтому он был деактивирован (перемещен в архив).', 'warning')
     else:
+        pid, ptitle = plan.plan_id, plan.title
         db.session.delete(plan)
         db.session.commit()
+        try:
+            from app.realtime.events import emit_admin_event
+            emit_admin_event('admin.economy_updated', entity_kind='tariff', entity_id=pid, payload={'kind': 'tariff', 'action': 'delete', 'title': ptitle}, actor_id=current_user.id)
+        except Exception:
+            pass
         flash(f'Тариф «{plan.title}» безвозвратно удален.', 'success')
 
     return redirect(url_for('admin.admin_tariffs_list'))
@@ -5216,6 +5356,17 @@ def admin_telegram_unlink(user_id: int):
     if hasattr(profile, 'telegram_link_version'):
         profile.telegram_link_version = int(profile.telegram_link_version or 0) + 1
     db.session.commit()
+    try:
+        from app.realtime.events import emit_admin_event
+        emit_admin_event(
+            'admin.telegram_updated',
+            entity_kind='telegram_link',
+            entity_id=user.id,
+            payload={'user_id': user.id, 'username': user.username, 'action': 'unlink'},
+            actor_id=current_user.id,
+        )
+    except Exception:
+        pass
     try:
         revoke_session(int(user_id), all_sessions=True)
     except Exception:

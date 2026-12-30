@@ -285,6 +285,6 @@ def compute_allowed_rooms(claims: dict[str, Any]) -> list[str]:
     rooms = [f"{env}:user:{uid}"]
     for child_uid in fids:
         rooms.append(f"{env}:family_of:{int(child_uid)}")
-    if role in ("creator", "chief_admin", "admin", "chief_tester"):
+    if role in ("creator", "chief_admin", "admin", "chief_tester", "tester"):
         rooms.append(f"{env}:role:{role}")
     return sorted(set(rooms))

@@ -1039,8 +1039,11 @@ async function submitCreateUser(e) {
     const res = await fetch('/admin/users/create', { method: 'POST', headers: { 'X-CSRFToken': AdminV2.getCsrfToken(), 'Accept': 'application/json' }, body: new FormData(document.getElementById('create-user-form')) });
     const data = await res.json();
     AdminV2.closeDrawer('user-create-drawer-backdrop');
-    if (res.ok && data.success) { AdminV2.toast(data.message || 'Пользователь создан', 'success'); window.setTimeout(() => window.location.reload(), 600); }
-    else AdminV2.toast(data.message || 'Ошибка создания', 'error');
+    if (res.ok && data.success) {
+      AdminV2.toast(data.message || 'Пользователь создан', 'success');
+      document.getElementById('create-user-form')?.reset();
+      await refreshUsersSectionSmooth({ highlightUserId: data.user_id, isNew: true });
+    } else AdminV2.toast(data.message || 'Ошибка создания', 'error');
   } catch (_) { AdminV2.toast('Ошибка сети', 'error'); }
 }
 
@@ -1061,8 +1064,10 @@ async function submitEditUser(e) {
     const res = await fetch(`/admin/users/${id}/edit`, { method: 'POST', headers: { 'X-CSRFToken': AdminV2.getCsrfToken(), 'Accept': 'application/json' }, body: new FormData(document.getElementById('edit-user-form')) });
     const data = await res.json();
     AdminV2.closeDrawer('user-edit-drawer-backdrop');
-    if (res.ok && data.success) { AdminV2.toast(data.message || 'Профиль обновлён', 'success'); window.setTimeout(() => window.location.reload(), 600); }
-    else AdminV2.toast(data.message || 'Ошибка обновления', 'error');
+    if (res.ok && data.success) {
+      AdminV2.toast(data.message || 'Профиль обновлён', 'success');
+      await refreshUsersSectionSmooth({ highlightUserId: data.user_id || id, isNew: false });
+    } else AdminV2.toast(data.message || 'Ошибка обновления', 'error');
   } catch (_) { AdminV2.toast('Ошибка сети', 'error'); }
 }
 
@@ -1254,5 +1259,102 @@ async function bulkPendingAction(action) {
     AdminV2.toast('Ошибка сети', 'error');
   }
 }
+
+/* ── BooStudy Live: мгновенное обновление /admin/users без F5 ── */
+let _usersLiveRefreshInFlight = false;
+let _usersLiveRefreshQueued = false;
+let _usersLiveDebounceTimer = null;
+
+async function refreshUsersSectionSmooth(opts) {
+  if (_usersLiveRefreshInFlight) { _usersLiveRefreshQueued = true; return; }
+  _usersLiveRefreshInFlight = true;
+  const o = opts || {};
+  try {
+    const resp = await fetch(window.location.href, {
+      credentials: 'same-origin',
+      headers: { 'Cache-Control': 'no-cache', 'X-Boo-Live-Partial': '1' },
+    });
+    if (!resp.ok) return;
+    const html = await resp.text();
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+
+    // Обновляем строки таблицы пользователей, сохраняя поиск/фильтр/выбранную строку
+    const oldBody = document.getElementById('user-table-body');
+    const newBody = doc.getElementById('user-table-body');
+    if (oldBody && newBody) {
+      const selectedId = oldBody.querySelector('.user-row.is-selected')?.dataset.userId || '';
+      oldBody.innerHTML = newBody.innerHTML;
+      if (selectedId) {
+        oldBody.querySelector(`.user-row[data-user-id="${CSS.escape(selectedId)}"]`)?.classList.add('is-selected');
+      }
+      if (typeof filterUsers === 'function') filterUsers();
+      if (typeof syncBulkSelection === 'function') syncBulkSelection();
+      if (o.highlightUserId) {
+        const targetRow = oldBody.querySelector(`.user-row[data-user-id="${CSS.escape(String(o.highlightUserId))}"]`);
+        if (targetRow && window.BooLive) {
+          if (o.isNew) window.BooLive.enter(targetRow);
+          else window.BooLive.pulse(targetRow, 'success');
+        }
+      }
+    }
+
+    // Обновляем таблицу заявок и все счётчики / бейджи (сохраняя активную роль!)
+    const oldPend = document.getElementById('pending-table-body');
+    const newPend = doc.getElementById('pending-table-body');
+    if (oldPend && newPend) oldPend.innerHTML = newPend.innerHTML;
+    ['pending-tab-badge', 'u-stat-total', 'u-stat-active', 'u-stat-blocked'].forEach((id) => {
+      const curEl = document.getElementById(id);
+      const nextEl = doc.getElementById(id);
+      if (curEl && nextEl && curEl.textContent !== nextEl.textContent) {
+        curEl.textContent = nextEl.textContent;
+        curEl.className = nextEl.className;
+        if (window.BooLive) window.BooLive.pulse(curEl);
+      }
+    });
+    const curUsersTab = document.getElementById('main-tab-users');
+    const nextUsersTab = doc.getElementById('main-tab-users');
+    if (curUsersTab && nextUsersTab && curUsersTab.innerHTML !== nextUsersTab.innerHTML) {
+      const wasActive = curUsersTab.classList.contains('is-active');
+      curUsersTab.innerHTML = nextUsersTab.innerHTML;
+      curUsersTab.classList.toggle('is-active', wasActive);
+    }
+    const curRoleFilter = document.getElementById('users-role-filter');
+    const nextRoleFilter = doc.getElementById('users-role-filter');
+    if (curRoleFilter && nextRoleFilter) {
+      const activeRole = curRoleFilter.querySelector('.is-active')?.dataset.role || 'all';
+      curRoleFilter.innerHTML = nextRoleFilter.innerHTML;
+      curRoleFilter.querySelectorAll('button').forEach((b) => {
+        b.classList.toggle('is-active', (b.dataset.role || 'all') === activeRole);
+      });
+    }
+    if (typeof syncPendingBulkBar === 'function') syncPendingBulkBar();
+  } catch (_) {
+    // fail-open
+  } finally {
+    _usersLiveRefreshInFlight = false;
+    if (_usersLiveRefreshQueued) {
+      _usersLiveRefreshQueued = false;
+      refreshUsersSectionSmooth();
+    }
+  }
+}
+
+function scheduleUsersLiveRefresh(opts) {
+  if (_usersLiveDebounceTimer) clearTimeout(_usersLiveDebounceTimer);
+  _usersLiveDebounceTimer = setTimeout(() => refreshUsersSectionSmooth(opts), 180);
+}
+
+(function initAdminUsersLive() {
+  function attach() {
+    if (!window.BooLive || typeof window.BooLive.on !== 'function') return;
+    window.BooLive.on('admin.user_created', (evt) => scheduleUsersLiveRefresh({ highlightUserId: evt?.payload?.user_id, isNew: true }));
+    window.BooLive.on('admin.user_updated', (evt) => scheduleUsersLiveRefresh({ highlightUserId: evt?.payload?.user_id, isNew: false }));
+    window.BooLive.on('admin.user_banned', (evt) => scheduleUsersLiveRefresh({ highlightUserId: evt?.payload?.user_id, isNew: false }));
+    window.BooLive.on('admin.user_deleted', () => scheduleUsersLiveRefresh());
+    window.BooLive.on('admin.application_updated', () => scheduleUsersLiveRefresh());
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attach, { once: true });
+  else attach();
+})();
 </script>
 {% endblock %}

@@ -273,7 +273,7 @@ async function runPromosBulk(action) {
     const r = await fetch('/admin/promocodes/bulk', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': AdminV2.getCsrfToken() }, body: JSON.stringify({ action, promo_ids: ids }) });
     const d = await r.json();
     if (!r.ok || !d.ok) return AdminV2.toast(d.message || 'Ошибка', 'error');
-    AdminV2.toast(d.message, 'success'); window.setTimeout(() => window.location.reload(), 400);
+    AdminV2.toast(d.message, 'success'); AdminV2.refreshPageSmooth();
   } catch (_) { AdminV2.toast('Ошибка сети', 'error'); }
 }
 

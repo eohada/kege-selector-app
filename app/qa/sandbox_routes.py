@@ -704,6 +704,11 @@ def qa_bridge_mutate():
             return jsonify({"success": False, "error": "text required"}), 400
         db.session.add(BugReportComment(bug_report_id=br.id, text=txt[:4000]))
         db.session.commit()
+        try:
+            from app.realtime.events import emit_qa_event
+            emit_qa_event("qa.bug_updated", entity_kind="qa_bug", entity_id=br.id, payload={"bug_id": br.id, "title": br.title, "status": br.status, "comment_preview": txt[:180], "actor_username": data.get("actor_username")})
+        except Exception:
+            pass
         return jsonify({"success": True, "bug": serialize_bug_report(br, include_screenshot=False)})
     if op == "list_runs":
         runs = QATestRun.query.order_by(QATestRun.id.desc()).all()
@@ -746,6 +751,11 @@ def qa_bridge_mutate():
     if op == "sync_catalog":
         from app.qa.catalog_sync import sync_qa_catalog
         res = sync_qa_catalog(archive_legacy=True)
+        try:
+            from app.realtime.events import emit_qa_event
+            emit_qa_event("qa.catalog_synced", entity_kind="qa_catalog", payload={"synced": res.get("total") or res.get("synced")})
+        except Exception:
+            pass
         return jsonify({"success": True, **res})
     if op == "record_run_result":
         try:
@@ -770,15 +780,27 @@ def qa_bridge_mutate():
         br = db.session.get(BugReport, int(data.get("id") or 0))
         if not br:
             return jsonify({"success": False, "error": "not found"}), 404
+        bid = br.id
         db.session.delete(br)
         db.session.commit()
+        try:
+            from app.realtime.events import emit_qa_event
+            emit_qa_event("qa.bug_deleted", entity_kind="qa_bug", entity_id=bid, payload={"bug_id": bid})
+        except Exception:
+            pass
         return jsonify({"success": True})
     if op == "delete_run":
         run = db.session.get(QATestRun, int(data.get("id") or 0))
         if not run:
             return jsonify({"success": False, "error": "not found"}), 404
+        rid = run.id
         db.session.delete(run)
         db.session.commit()
+        try:
+            from app.realtime.events import emit_qa_event
+            emit_qa_event("qa.run_deleted", entity_kind="qa_run", entity_id=rid, payload={"run_id": rid})
+        except Exception:
+            pass
         return jsonify({"success": True})
     if op == "build_fix_prompt":
         ids = [int(x) for x in (data.get("ids") or []) if str(x).isdigit()]
@@ -813,6 +835,50 @@ def _bridge_or_local(op: str, payload: dict[str, Any]):
         if remote is not None:
             return remote, True
     return None, False
+
+
+@qa_sandbox_bp.route("/api/qa/snapshot", methods=["GET"])
+@login_required
+def qa_snapshot():
+    """Live snapshot endpoint for zero-reload QA Center updates (bridge-transparent on sandbox)."""
+    _require_qa_api()
+    if is_sandbox_mode():
+        remote = bridge_call("GET", "/internal/qa-bridge/data", timeout=10)
+        if remote and remote.get("success"):
+            return jsonify(remote)
+    ensure_qa_v333_schema()
+    tc_rows = (
+        TestCase.query
+        .filter((TestCase.is_archived.is_(False)) | (TestCase.is_archived.is_(None)))
+        .order_by(TestCase.area.asc(), TestCase.id.asc())
+        .all()
+    )
+    br_rows = BugReport.query.order_by(BugReport.id.desc()).all()
+    run_rows = QATestRun.query.order_by(QATestRun.id.desc()).all()
+    tc_ser = [serialize_test_case(t) for t in tc_rows]
+    run_ser = [serialize_test_run(r, include_results=True) for r in run_rows]
+    active_blocks = collect_active_blocks(include_screenshot=False)
+    module_heatmap = compute_module_heatmap(tc_ser, run_ser)
+    passed = sum(1 for t in tc_rows if str(t.status or "").upper() == "PASSED")
+    open_b = [b for b in br_rows if str(b.status or "").upper() in {"NEW", "IN_PROGRESS", "RETEST", "REOPENED", "OPEN"}]
+    return jsonify({
+        "success": True,
+        "stats": {
+            "total_tests": len(tc_rows),
+            "passed_tests": passed,
+            "open_bugs": len(open_b),
+            "active_blocks": len(active_blocks),
+            "bugs_critical": sum(1 for b in open_b if str(getattr(b, "severity", "") or "").lower() in {"critical", "blocker", "high", "major"}),
+            "bugs_major": sum(1 for b in open_b if str(getattr(b, "severity", "") or "").lower() in {"medium", "normal"}),
+            "active_testers": User.query.filter(User.role.in_(["tester", "chief_tester"])).count(),
+            "total_runs": len(run_rows),
+        },
+        "test_cases": tc_ser,
+        "bug_reports": [serialize_bug_report(b, include_screenshot=False) for b in br_rows],
+        "active_blocks": active_blocks,
+        "module_heatmap": module_heatmap,
+        "test_runs": run_ser,
+    })
 
 
 @qa_sandbox_bp.route("/api/qa/runs", methods=["GET"])
@@ -936,6 +1002,11 @@ def qa_runs_delete(run_id: int):
         return jsonify({"success": False, "error": "Прогон не найден"}), 404
     db.session.delete(run)
     db.session.commit()
+    try:
+        from app.realtime.events import emit_qa_event
+        emit_qa_event("qa.run_deleted", entity_kind="qa_run", entity_id=run_id, payload={"run_id": run_id}, actor_id=current_user.id)
+    except Exception:
+        pass
     return jsonify({"success": True})
 
 
@@ -1033,6 +1104,11 @@ def qa_bugs_delete(bug_id: int):
         return jsonify({"success": False, "error": "Баг-репорт не найден"}), 404
     db.session.delete(br)
     db.session.commit()
+    try:
+        from app.realtime.events import emit_qa_event
+        emit_qa_event("qa.bug_deleted", entity_kind="qa_bug", entity_id=bug_id, payload={"bug_id": bug_id}, actor_id=current_user.id)
+    except Exception:
+        pass
     return jsonify({"success": True})
 
 
@@ -1054,6 +1130,17 @@ def qa_bugs_add_comment(bug_id: int):
         return jsonify({"success": False, "error": "Баг-репорт не найден"}), 404
     db.session.add(BugReportComment(bug_report_id=br.id, author_id=current_user.id, text=text[:4000]))
     db.session.commit()
+    try:
+        from app.realtime.events import emit_qa_event
+        emit_qa_event(
+            "qa.bug_updated",
+            entity_kind="qa_bug",
+            entity_id=br.id,
+            payload={"bug_id": br.id, "title": br.title, "status": br.status, "comment_preview": text[:180], "actor_username": getattr(current_user, "username", None)},
+            actor_id=current_user.id,
+        )
+    except Exception:
+        pass
     return jsonify({"success": True, "bug": serialize_bug_report(br, include_screenshot=False)})
 
 
@@ -1169,6 +1256,11 @@ def qa_catalog_sync_endpoint():
     try:
         from app.qa.catalog_sync import sync_qa_catalog
         res = sync_qa_catalog(archive_legacy=True)
+        try:
+            from app.realtime.events import emit_qa_event
+            emit_qa_event("qa.catalog_synced", entity_kind="qa_catalog", payload={"synced": res.get("total") or res.get("synced")}, actor_id=current_user.id)
+        except Exception:
+            pass
         return jsonify({"success": True, **res})
     except Exception as exc:
         db.session.rollback()

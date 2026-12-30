@@ -650,7 +650,7 @@ async function submitMergeTopics(e) {
     if (res.ok && data.ok) {
       AdminV2.closeDrawer('merge-topic-drawer');
       AdminV2.toast(data.message || 'Темы объединены', 'success');
-      window.setTimeout(() => window.location.reload(), 500);
+      AdminV2.refreshPageSmooth();
     } else {
       AdminV2.toast(data.message || 'Ошибка слияния', 'error');
     }
@@ -690,7 +690,7 @@ async function submitTopicForm(e) {
     if (res.ok && (data.success || data.status === 'ok')) {
       AdminV2.closeDrawer('topic-drawer');
       AdminV2.toast(id ? 'Тема обновлена' : 'Тема создана', 'success');
-      window.setTimeout(() => window.location.reload(), 450);
+      AdminV2.refreshPageSmooth();
     } else {
       AdminV2.toast(data.error || data.message || 'Ошибка', 'error');
     }
@@ -705,7 +705,7 @@ async function deleteTopic(id, name) {
     const data = await res.json();
     if (res.ok && (data.success || data.status === 'ok')) {
       AdminV2.toast('Тема удалена', 'success');
-      window.setTimeout(() => window.location.reload(), 400);
+      AdminV2.refreshPageSmooth();
     } else {
       AdminV2.toast(data.error || data.message || 'Ошибка', 'error');
     }

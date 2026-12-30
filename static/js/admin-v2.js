@@ -371,6 +371,74 @@
     });
   }
 
+  let _admLiveInFlight = false;
+  let _admLiveQueued = false;
+  let _admLiveTimer = null;
+
+  async function refreshPageSmooth() {
+    if (_admLiveInFlight) { _admLiveQueued = true; return; }
+    // Не срываем открытый drawer или фокус ввода внутри формы
+    const hasOpenDrawer = Boolean(document.querySelector('.adm-drawer-backdrop.is-open, .qa-modal-backdrop.is-open, .qa-drawer.is-open'));
+    const active = document.activeElement;
+    const isTyping = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable) && active.type !== 'search';
+    if (hasOpenDrawer || isTyping) return;
+    _admLiveInFlight = true;
+    try {
+      const resp = await fetch(window.location.href, {
+        credentials: 'same-origin',
+        headers: { 'Cache-Control': 'no-cache', 'X-Boo-Live-Partial': '1' },
+      });
+      if (!resp.ok) return;
+      const html = await resp.text();
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const curMain = document.querySelector('main.adm-content, main, .adm-main');
+      const nextMain = doc.querySelector('main.adm-content, main, .adm-main');
+      if (curMain && nextMain) {
+        const scrollY = window.scrollY;
+        const searchVal = document.querySelector('input[type="search"], .adm-search input')?.value || '';
+        curMain.innerHTML = nextMain.innerHTML;
+        if (searchVal) {
+          const inp = curMain.querySelector('input[type="search"], .adm-search input');
+          if (inp) { inp.value = searchVal; inp.dispatchEvent(new Event('input', { bubbles: true })); }
+        }
+        window.scrollTo({ top: scrollY, behavior: 'instant' });
+        if (window.BooLive) window.BooLive.pulse(curMain);
+      }
+    } catch (_) {
+      // fail-open
+    } finally {
+      _admLiveInFlight = false;
+      if (_admLiveQueued) {
+        _admLiveQueued = false;
+        refreshPageSmooth();
+      }
+    }
+  }
+
+  function scheduleAdminLiveRefresh() {
+    if (_admLiveTimer) clearTimeout(_admLiveTimer);
+    _admLiveTimer = setTimeout(refreshPageSmooth, 220);
+  }
+
+  function initAdminLiveSubscriptions() {
+    const p = window.location.pathname || '';
+    if (!p.startsWith('/admin/')) return;
+    // users.html и qa_dashboard.html имеют собственные точечные обработчики
+    if (p.startsWith('/admin/users') || p.startsWith('/admin/testers')) return;
+    if (!window.BooLive || typeof window.BooLive.on !== 'function') return;
+    if (p.startsWith('/admin/tariffs') || p.startsWith('/admin/promocodes')) {
+      window.BooLive.on('admin.economy_updated', scheduleAdminLiveRefresh);
+    } else if (p.startsWith('/admin/permissions')) {
+      window.BooLive.on('admin.permissions_updated', scheduleAdminLiveRefresh);
+    } else if (p.startsWith('/admin/telegram-links')) {
+      window.BooLive.on('admin.telegram_updated', scheduleAdminLiveRefresh);
+    } else if (p.startsWith('/admin/diagnostics')) {
+      window.BooLive.on('admin.maintenance_toggled', scheduleAdminLiveRefresh);
+    } else if (p.startsWith('/admin/audit')) {
+      window.BooLive.on('admin.*', scheduleAdminLiveRefresh);
+    }
+  }
+
   window.getCsrfToken = getCsrfToken;
   window.AdminV2 = {
     getCsrfToken,
@@ -378,6 +446,7 @@
     toggleTheme, applyTheme, currentTheme, toggleSidebar,
     copyText, toast, confirm: confirmDialog, prompt: promptDialog,
     avatarClass, initials, highlightJson,
+    refreshPageSmooth,
   };
   window.AdminUI = { toast, confirm: confirmDialog, prompt: promptDialog, applyTheme, toggleTheme, currentTheme };
   window.booToast = toast;
@@ -385,6 +454,10 @@
   window.booConfirm = confirmDialog;
   window.booPrompt = promptDialog;
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initShell);
-  else initShell();
+  function bootAll() {
+    initShell();
+    initAdminLiveSubscriptions();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootAll);
+  else bootAll();
 })();

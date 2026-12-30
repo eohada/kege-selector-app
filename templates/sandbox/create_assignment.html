@@ -1499,9 +1499,12 @@ function handleDragEnd(e) {
   });
 }
 
-function removeTaskFromAssignment(idx) {
+async function removeTaskFromAssignment(idx) {
   if (pageData.hasAnswers) {
-    if (!confirm('У учеников уже есть ответы на задания в этой работе. Удаление задания может повлиять на их результаты.\n\nУдалить задание?')) {
+    const ok = window.BooLive && typeof window.BooLive.confirm === 'function'
+      ? await window.BooLive.confirm({ title: 'Удаление задания', message: 'У учеников уже есть ответы на задания в этой работе. Удаление задания может повлиять на их результаты. Удалить задание?', confirmText: 'Удалить', danger: true })
+      : true;
+    if (!ok) {
       return;
     }
   }

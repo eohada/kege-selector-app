@@ -273,6 +273,23 @@ def admin_users_bulk():
         logger.error('Bulk user action error: %s', exc, exc_info=True)
         return jsonify({'ok': False, 'success': False, 'message': 'Ошибка выполнения массового действия'}), 500
 
+    try:
+        from app.realtime.events import emit_admin_event, emit_admin_user_banned_cascade, emit_auth_force_logout
+        if action == 'block':
+            for u in targets:
+                if u.id in affected_ids:
+                    emit_admin_user_banned_cascade(u, is_active=False, reason='bulk_block', actor_id=current_user.id)
+        elif action == 'unblock':
+            for u in targets:
+                if u.id in affected_ids:
+                    emit_admin_user_banned_cascade(u, is_active=True, reason='bulk_unblock', actor_id=current_user.id)
+        elif action == 'delete':
+            for uid in affected_ids:
+                emit_auth_force_logout(uid, reason='deleted', message='Аккаунт удалён', actor_id=current_user.id)
+                emit_admin_event('admin.user_deleted', entity_kind='user', entity_id=uid, payload={'user_id': uid}, actor_id=current_user.id)
+    except Exception as exc:
+        logger.debug('BooStudy Live bulk user emit skipped: %s', exc)
+
     audit_logger.log(
         action=f'users_bulk_{action}',
         entity='User',
@@ -329,6 +346,17 @@ def admin_user_toggle_active(user_id: int):
         logger.error('Toggle active failed for user_id=%s: %s', user_id, exc)
         return jsonify({'ok': False, 'success': False, 'message': 'Ошибка сохранения статуса'}), 500
 
+    try:
+        from app.realtime.events import emit_admin_user_banned_cascade
+        emit_admin_user_banned_cascade(
+            user,
+            is_active=bool(new_active),
+            reason='banned' if not new_active else 'unbanned',
+            actor_id=current_user.id,
+        )
+    except Exception as exc:
+        logger.debug('BooStudy Live toggle-active emit skipped: %s', exc)
+
     audit_logger.log(
         action='user_status_toggle',
         entity='User',
@@ -368,6 +396,24 @@ def admin_user_reset_password(user_id: int):
         db.session.rollback()
         logger.error('Password reset failed for user_id=%s: %s', user_id, exc)
         return jsonify({'ok': False, 'success': False, 'message': 'Ошибка сброса пароля'}), 500
+
+    try:
+        from app.realtime.events import emit_admin_event, emit_auth_force_logout
+        emit_auth_force_logout(
+            user.id,
+            reason='password_reset',
+            message='Пароль сброшен администратором. Войдите заново.',
+            actor_id=current_user.id,
+        )
+        emit_admin_event(
+            'admin.user_updated',
+            entity_kind='user',
+            entity_id=user.id,
+            payload={'user_id': user.id, 'username': user.username, 'password_reset': True},
+            actor_id=current_user.id,
+        )
+    except Exception as exc:
+        logger.debug('BooStudy Live reset-password emit skipped: %s', exc)
 
     audit_logger.log(
         action='user_password_reset',

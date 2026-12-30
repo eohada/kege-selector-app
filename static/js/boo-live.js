@@ -20,6 +20,7 @@
   let wasConnectedOnce = false;
   let currentToken = null;
   let isConnected = false;
+  let forceLogoutInProgress = false;
 
   const listeners = new Map(); // pattern -> Set<fn>
   const seenIds = [];
@@ -143,10 +144,148 @@
     }
   }
 
+  function triggerForceLogout(opts) {
+    if (forceLogoutInProgress) return;
+    forceLogoutInProgress = true;
+    const cfg = opts || {};
+    const msg = String(cfg.message || 'Доступ к аккаунту приостановлен').trim();
+    const reason = String(cfg.reason || 'banned').trim();
+    if (!cfg.fromBroadcast && bc) {
+      try {
+        bc.postMessage({ kind: 'force_logout', message: msg, reason, ts: Date.now() });
+      } catch (_) {}
+    }
+    try {
+      if (tokenRefreshTimer) clearTimeout(tokenRefreshTimer);
+      tokenRefreshTimer = null;
+      if (socket) {
+        socket.io && (socket.io.opts.reconnection = false);
+        socket.disconnect();
+      }
+    } catch (_) {}
+    isConnected = false;
+    try {
+      showOfflinePill(false);
+      // Аккуратный баннер поверх страницы + тост
+      if (document.body && !document.getElementById('boo-live-force-logout-banner')) {
+        const banner = document.createElement('div');
+        banner.id = 'boo-live-force-logout-banner';
+        banner.className = 'boo-live-force-logout-banner';
+        banner.setAttribute('role', 'alert');
+        banner.textContent = msg + ' — переходим на страницу входа…';
+        document.body.appendChild(banner);
+        requestAnimationFrame(() => banner.classList.add('is-visible'));
+      }
+      toast({ title: msg, body: 'Вы будете перенаправлены на страницу входа.', kind: 'error', duration: 2500 });
+    } catch (_) {}
+    emitLocal('auth.force_logout', { reason, message: msg });
+    const target = '/login?reason=' + encodeURIComponent(reason);
+    setTimeout(() => {
+      window.location.replace(target);
+    }, 800);
+  }
+
   function handleBuiltinSideEffects(evt) {
     const type = evt.type;
     const payload = evt.payload || {};
     const self = isSelfEvent(evt);
+
+    // 0. Мгновенный бан / отзыв сессии и смена роли (Stage 4: v3.40.0)
+    if (type === 'auth.force_logout') {
+      triggerForceLogout({ reason: payload.reason || 'banned', message: payload.message || 'Доступ к аккаунту приостановлен' });
+      return;
+    }
+
+    if (type === 'auth.role_changed') {
+      toast({
+        title: payload.message || 'Права доступа обновлены',
+        body: payload.new_role ? `Новая роль: ${payload.new_role}` : 'Обновляем интерфейс…',
+        kind: 'info',
+        duration: 3200,
+      });
+      fetchFreshToken()
+        .then((fresh) => {
+          if (fresh && socket && socket.connected) {
+            socket.emit('live:refresh_token', { token: fresh.token });
+          }
+        })
+        .catch(() => {});
+      return;
+    }
+
+    // 0b. Тосты QA Center (не-актору, без спама на обычных страницах — показываем только если открыт /admin/testers или /qa)
+    if (!self && type.startsWith('qa.')) {
+      const onQaPage = window.location.pathname.startsWith('/admin/testers') || window.location.pathname.startsWith('/qa');
+      if (type === 'qa.bug_created') {
+        toast({
+          title: `Новый баг #${payload.bug_id || ''}`,
+          body: `${payload.severity ? '[' + payload.severity + '] ' : ''}${payload.title || ''}`.slice(0, 140),
+          kind: 'warning',
+          href: onQaPage ? null : '/admin/testers?tab=dev',
+        });
+      } else if (type === 'qa.block_created') {
+        toast({
+          title: 'Зафиксирован BLOCK в прогоне',
+          body: payload.test_case_title || payload.reason || '',
+          kind: 'error',
+          href: onQaPage ? null : '/admin/testers?tab=dev',
+        });
+      } else if (type === 'qa.bug_updated') {
+        if (payload.status === 'RETEST') {
+          toast({
+            title: `На ретест: баг #${payload.bug_id || ''}`,
+            body: payload.fix_note || payload.title || 'Готово к проверке',
+            kind: 'info',
+            href: onQaPage ? null : '/admin/testers?tab=retest',
+          });
+        } else if (payload.status === 'VERIFIED') {
+          toast({
+            title: `Фикс подтверждён: #${payload.bug_id || ''}`,
+            body: payload.title || '',
+            kind: 'success',
+            href: onQaPage ? null : '/admin/testers?tab=dev',
+          });
+        } else if (payload.status === 'REOPENED') {
+          toast({
+            title: `Возвращено в доработку: #${payload.bug_id || ''}`,
+            body: payload.title || '',
+            kind: 'warning',
+            href: onQaPage ? null : '/admin/testers?tab=dev',
+          });
+        }
+      } else if (type === 'qa.block_updated' && payload.verdict === 'PENDING') {
+        toast({
+          title: `Блок снят и отправлен на ретест`,
+          body: payload.fix_note || '',
+          kind: 'info',
+          href: onQaPage ? null : '/admin/testers?tab=retest',
+        });
+      }
+      return;
+    }
+
+    // 0c. Деликатные тосты Админки (только на страницах /admin/* и строго не-актору)
+    if (!self && type.startsWith('admin.')) {
+      if (!window.location.pathname.startsWith('/admin/')) return;
+      if (type === 'admin.user_banned') {
+        toast({ title: 'Пользователь заблокирован', body: payload.username ? `@${payload.username}` : '', kind: 'warning' });
+      } else if (type === 'admin.user_created') {
+        toast({ title: 'Создан пользователь', body: payload.username ? `@${payload.username}` : '', kind: 'success' });
+      } else if (type === 'admin.application_updated') {
+        toast({
+          title: payload.decision === 'approved' ? 'Заявка одобрена' : 'Заявка отклонена',
+          body: payload.username ? `@${payload.username}` : '',
+          kind: payload.decision === 'approved' ? 'success' : 'info',
+        });
+      } else if (type === 'admin.maintenance_toggled') {
+        toast({
+          title: payload.is_enabled ? 'Режим техработ включён' : 'Режим техработ выключен',
+          body: '',
+          kind: payload.is_enabled ? 'warning' : 'success',
+        });
+      }
+      return;
+    }
 
     // 1. Обновление счётчика уведомлений (колокольчик)
     if (type === 'notification.created') {
@@ -706,6 +845,8 @@
           window.location.reload();
         } else if (data.kind === 'logout') {
           window.location.href = '/login';
+        } else if (data.kind === 'force_logout') {
+          triggerForceLogout({ fromBroadcast: true, reason: data.reason, message: data.message });
         }
       };
     } catch (_) {
@@ -774,11 +915,13 @@
       });
 
       socket.on('disconnect', () => {
+        if (forceLogoutInProgress) return;
         isConnected = false;
         showOfflinePill(true);
       });
 
       socket.on('connect_error', async () => {
+        if (forceLogoutInProgress) return;
         isConnected = false;
         showOfflinePill(true);
         // Токен мог истечь — тихо обновим перед следующим переподключением
@@ -874,6 +1017,77 @@
     });
   }
 
+  function promptDialog(opts) {
+    const cfg = typeof opts === 'string' ? { message: opts } : (opts || {});
+    return new Promise((resolve) => {
+      const backdrop = document.createElement('div');
+      backdrop.className = 'boo-live-confirm-backdrop';
+      backdrop.setAttribute('role', 'dialog');
+      backdrop.setAttribute('aria-modal', 'true');
+
+      const card = document.createElement('div');
+      card.className = 'boo-live-confirm-card';
+
+      const title = document.createElement('h3');
+      title.className = 'boo-live-confirm-title';
+      title.textContent = cfg.title || 'Введите значение';
+
+      const msg = document.createElement('p');
+      msg.className = 'boo-live-confirm-message';
+      msg.textContent = cfg.message || '';
+
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.value = cfg.defaultValue || '';
+      input.placeholder = cfg.placeholder || '';
+      input.style.cssText = 'width:100%;box-sizing:border-box;padding:10px 12px;margin:0 0 14px;border-radius:10px;border:1px solid #cbd5e1;font:inherit;font-size:14px;outline:none;';
+
+      const actions = document.createElement('div');
+      actions.className = 'boo-live-confirm-actions';
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'boo-live-confirm-btn';
+      cancelBtn.textContent = cfg.cancelText || 'Отмена';
+
+      const okBtn = document.createElement('button');
+      okBtn.type = 'button';
+      okBtn.className = 'boo-live-confirm-btn is-primary';
+      okBtn.textContent = cfg.confirmText || 'OK';
+
+      let settled = false;
+      function close(result) {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener('keydown', onKey);
+        backdrop.classList.remove('is-visible');
+        setTimeout(() => backdrop.remove(), 170);
+        resolve(result);
+      }
+      function onKey(e) {
+        if (e.key === 'Escape') close(null);
+        else if (e.key === 'Enter') close(input.value);
+      }
+      cancelBtn.addEventListener('click', () => close(null));
+      okBtn.addEventListener('click', () => close(input.value));
+      backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(null); });
+      document.addEventListener('keydown', onKey);
+
+      actions.appendChild(cancelBtn);
+      actions.appendChild(okBtn);
+      card.appendChild(title);
+      card.appendChild(msg);
+      card.appendChild(input);
+      card.appendChild(actions);
+      backdrop.appendChild(card);
+      (document.body || document.documentElement).appendChild(backdrop);
+      requestAnimationFrame(() => {
+        backdrop.classList.add('is-visible');
+        input.focus({ preventScroll: true });
+      });
+    });
+  }
+
   const BooLive = {
     __initialized: true,
     on(pattern, handler) {
@@ -892,6 +1106,7 @@
     },
     toast,
     confirm: confirmDialog,
+    prompt: promptDialog,
     action,
     pulse: pulseEl,
     enter: enterEl,

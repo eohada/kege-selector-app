@@ -1265,7 +1265,7 @@ html[data-theme="dark"] .adm-av-7 { color: #F9A8D4; }
 .adm-drawer-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 90;
+  z-index: 9920;
   background: rgba(7, 9, 14, 0.50);
   backdrop-filter: blur(2px);
   display: flex;
@@ -1295,7 +1295,7 @@ html[data-theme="dark"] .adm-av-7 { color: #F9A8D4; }
 .adm-cmdk-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: 9940;
   background: rgba(7, 9, 14, 0.56);
   backdrop-filter: blur(3px);
   display: flex;

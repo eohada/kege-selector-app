@@ -488,7 +488,7 @@ async function toggleMaintenanceMode() {
     const data = await res.json();
     if (data.success || data.enabled !== undefined) {
       AdminV2.toast(data.message || 'Статус техработ обновлён', 'success');
-      window.setTimeout(() => window.location.reload(), 450);
+      AdminV2.refreshPageSmooth();
     } else {
       AdminV2.toast(data.message || 'Не удалось изменить режим', 'error');
     }
@@ -510,7 +510,7 @@ async function togglePreparationMode() {
     const data = await res.json();
     if (data.success || data.enabled !== undefined) {
       AdminV2.toast(data.message || 'Режим подготовки обновлён', 'success');
-      window.setTimeout(() => window.location.reload(), 450);
+      AdminV2.refreshPageSmooth();
     } else {
       AdminV2.toast(data.message || 'Не удалось изменить режим подготовки', 'error');
     }

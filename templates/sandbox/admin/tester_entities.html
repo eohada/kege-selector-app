@@ -479,7 +479,7 @@ async function submitEditTesterEntity(ev) {
     if (res.ok && data.ok) {
       AdminV2.closeDrawer('edit-tester-drawer');
       AdminV2.toast(data.message || 'Сохранено', 'success');
-      window.setTimeout(() => window.location.reload(), 450);
+      AdminV2.refreshPageSmooth();
     } else {
       AdminV2.toast(data.message || 'Ошибка сохранения', 'error');
     }
@@ -535,7 +535,7 @@ async function duplicateTesterEntity(id) {
     const data = await res.json();
     if (res.ok && data.ok) {
       AdminV2.toast(data.message || 'Копия создана', 'success');
-      window.setTimeout(() => window.location.reload(), 450);
+      AdminV2.refreshPageSmooth();
     } else {
       AdminV2.toast(data.message || 'Ошибка дублирования', 'error');
     }
@@ -558,7 +558,7 @@ async function submitCreateTesterEntity(e) {
     if (res.ok) {
       AdminV2.closeDrawer('create-tester-drawer');
       AdminV2.toast('QA-сущность создана', 'success');
-      window.setTimeout(() => window.location.reload(), 450);
+      AdminV2.refreshPageSmooth();
     } else {
       AdminV2.toast('Ошибка создания сущности', 'error');
     }

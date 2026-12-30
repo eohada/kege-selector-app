@@ -1371,7 +1371,7 @@
           <i class="ph-bold ph-broadcast text-lg"></i>
           <span>Войти в интерактивную комнату</span>
         </a>
-        <button onclick="navigator.clipboard.writeText(window.location.origin + '${l.room_url}').then(() => alert('Ссылка скопирована!'))" class="py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold text-xs rounded-xl transition cursor-pointer">
+        <button onclick="navigator.clipboard.writeText(window.location.origin + '${l.room_url}').then(() => window.BooLive ? window.BooLive.toast({ title: 'Ссылка скопирована', kind: 'success' }) : (window.showBentoToast && window.showBentoToast('Ссылка скопирована!', 'success')))" class="py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold text-xs rounded-xl transition cursor-pointer">
           <i class="ph-bold ph-copy mr-1"></i> Скопировать ссылку на комнату
         </button>
       </div>
@@ -1954,8 +1954,8 @@
   function showToast(msg, type = 'info') {
     if (typeof window.showBentoToast === 'function') {
       window.showBentoToast(msg, type);
-    } else {
-      alert(msg);
+    } else if (window.BooLive && typeof window.BooLive.toast === 'function') {
+      window.BooLive.toast({ title: msg, kind: type === 'error' ? 'error' : (type === 'success' ? 'success' : 'info') });
     }
   }
 
@@ -2108,7 +2108,10 @@
       }
     },
     cancelLesson: async function(lessonId) {
-      if (!confirm('Вы уверены, что хотите отменить этот урок?')) return;
+      const ok = window.BooLive && typeof window.BooLive.confirm === 'function'
+        ? await window.BooLive.confirm({ title: 'Отмена урока', message: 'Вы уверены, что хотите отменить этот урок?', confirmText: 'Отменить урок', danger: true })
+        : true;
+      if (!ok) return;
       try {
         const resp = await fetch(`/schedule/api/lesson/${lessonId}/delete`, {
           method: 'POST',

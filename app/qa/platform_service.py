@@ -270,6 +270,25 @@ def resolve_block_result(
         run.status = metrics["readiness"]
         run.updated_at = moscow_now()
     db.session.commit()
+    try:
+        from app.realtime.events import emit_qa_event
+        emit_qa_event(
+            "qa.block_updated",
+            entity_kind="qa_block",
+            entity_id=rr.id,
+            payload={
+                "block_id": rr.id,
+                "run_id": rr.test_run_id,
+                "test_case_id": rr.test_case_id,
+                "verdict": rr.verdict,
+                "fix_version": fix_version,
+                "fix_note": note_clean[:200] if note_clean else "",
+                "actor_username": actor_username,
+            },
+            actor_id=actor_id,
+        )
+    except Exception as exc:
+        logger.debug("qa block updated live emit skipped: %s", exc)
     if notify_tg:
         try:
             from app.qa.bot_service import notify_qa_block_retest_requested
@@ -616,6 +635,24 @@ def create_test_run(
             verdict="PENDING",
         ))
     db.session.commit()
+    try:
+        from app.realtime.events import emit_qa_event
+        emit_qa_event(
+            "qa.run_created",
+            entity_kind="qa_run",
+            entity_id=run.id,
+            payload={
+                "run_id": run.id,
+                "title": run.title,
+                "scope": run.scope,
+                "app_version": run.app_version,
+                "total_cases": len(cases),
+                "actor_username": actor_username,
+            },
+            actor_id=created_by_id,
+        )
+    except Exception as exc:
+        logger.debug("qa run created live emit skipped: %s", exc)
     if notify_tg:
         try:
             from app.qa.bot_service import notify_qa_run_created
@@ -691,6 +728,32 @@ def record_run_result(
     run.status = metrics["readiness"]
     run.updated_at = moscow_now()
     db.session.commit()
+    try:
+        from app.realtime.events import emit_qa_event
+        emit_qa_event(
+            "qa.block_created" if v == "BLOCKED" else "qa.run_updated",
+            entity_kind="qa_block" if v == "BLOCKED" else "qa_run",
+            entity_id=row.id if v == "BLOCKED" else run.id,
+            payload={
+                "run_id": run.id,
+                "block_id": row.id if v == "BLOCKED" else None,
+                "test_case_id": int(test_case_id),
+                "test_case_title": tc.title if tc else "",
+                "module": tc.area if tc else "",
+                "verdict": v,
+                "reason": (row.reason or "")[:200],
+                "readiness": run.status,
+                "done": metrics.get("done", 0),
+                "total": metrics.get("total", 0),
+                "passed": metrics.get("passed", 0),
+                "failed": metrics.get("failed", 0),
+                "blocked": metrics.get("blocked", 0),
+                "actor_username": actor_username,
+            },
+            actor_id=tested_by_id,
+        )
+    except Exception as exc:
+        logger.debug("qa run result live emit skipped: %s", exc)
     if notify_tg and v == "BLOCKED":
         try:
             from app.qa.bot_service import notify_qa_block_created
@@ -759,6 +822,26 @@ def create_rich_bug_report(
             rr.verdict = "FAILED"
             rr.updated_at = moscow_now()
     db.session.commit()
+    try:
+        from app.realtime.events import emit_qa_event
+        emit_qa_event(
+            "qa.bug_created",
+            entity_kind="qa_bug",
+            entity_id=br.id,
+            payload={
+                "bug_id": br.id,
+                "title": br.title,
+                "severity": br.severity,
+                "status": br.status,
+                "module": br.module,
+                "test_run_id": br.test_run_id,
+                "test_case_id": br.test_case_id,
+                "actor_username": actor_username or data.get("actor_username"),
+            },
+            actor_id=reporter_id,
+        )
+    except Exception as exc:
+        logger.debug("qa bug created live emit skipped: %s", exc)
     if notify_tg:
         try:
             from app.qa.bot_service import notify_qa_bug_created
@@ -811,6 +894,28 @@ def update_bug_lifecycle(
             text=f"Статус изменён: {BUG_STATUS_LABELS.get(old_status, old_status)} → {BUG_STATUS_LABELS.get(new_status, new_status)}{extra}",
         ))
     db.session.commit()
+    try:
+        from app.realtime.events import emit_qa_event
+        emit_qa_event(
+            "qa.bug_updated",
+            entity_kind="qa_bug",
+            entity_id=br.id,
+            payload={
+                "bug_id": br.id,
+                "title": br.title,
+                "severity": br.severity,
+                "old_status": old_status,
+                "status": new_status,
+                "status_label": BUG_STATUS_LABELS.get(new_status, new_status),
+                "fix_version": br.fix_version,
+                "fix_note": (br.fix_note or "")[:200],
+                "comment_preview": (comment_text or "")[:180],
+                "actor_username": actor_username,
+            },
+            actor_id=author_id,
+        )
+    except Exception as exc:
+        logger.debug("qa bug updated live emit skipped: %s", exc)
     if notify_tg and old_status != new_status:
         try:
             from app.qa.bot_service import notify_qa_bug_retest_requested, notify_qa_bug_retest_result

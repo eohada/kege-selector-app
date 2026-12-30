@@ -946,17 +946,23 @@
   async function quickBugStatus(bid, status) {
     const r = await fetch(`/api/qa/bugs/${bid}/status`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) });
     const d = await r.json();
-    if (d.success) { qaToast('Статус обновлён: ' + (d.bug.status_label || status)); setTimeout(() => location.reload(), 450); }
+    if (d.success) { qaToast('Статус обновлён: ' + (d.bug.status_label || status)); await refreshQaDashboardSmooth({ highlightBugId: bid }); }
     else qaToast(d.error || 'Недостаточно прав');
   }
   async function submitRetestModal() {
     if (!retestBugId) return;
-    const r = await fetch(`/api/qa/bugs/${retestBugId}/status`, {
+    const targetBid = retestBugId;
+    const r = await fetch(`/api/qa/bugs/${targetBid}/status`, {
       method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: 'RETEST', fix_version: document.getElementById('rt-ver').value.trim(), fix_commit: document.getElementById('rt-sha').value.trim(), fix_note: document.getElementById('rt-note').value.trim() }),
     });
     const d = await r.json();
-    if (d.success) { qaToast('Отправлено на ретест'); setTimeout(() => location.reload(), 450); }
+    if (d.success) {
+      document.getElementById('qa-retest-modal')?.classList.remove('is-open');
+      retestBugId = null;
+      qaToast('Отправлено на ретест');
+      await refreshQaDashboardSmooth({ highlightBugId: targetBid });
+    }
     else qaToast(d.error || 'Ошибка');
   }
 
@@ -1009,18 +1015,26 @@
       }),
     });
     const d = await r.json();
-    if (d.success) { qaToast('Прогон создан (' + (d.run?.metrics?.total || 0) + ' кейсов)'); setTimeout(() => location.reload(), 450); } else qaToast(d.error || 'Ошибка');
+    if (d.success) {
+      document.getElementById('qa-new-run-modal')?.classList.remove('is-open');
+      qaToast('Прогон создан (' + (d.run?.metrics?.total || 0) + ' кейсов)');
+      await refreshQaDashboardSmooth();
+    } else qaToast(d.error || 'Ошибка');
   }
   async function deleteRun(runId) {
     const r = await fetch(`/api/qa/runs/${runId}`, { method: 'DELETE', credentials: 'same-origin' });
     const d = await r.json();
-    if (d.success) { qaToast('Удалено'); setTimeout(() => location.reload(), 400); } else qaToast(d.error || 'Ошибка');
+    if (d.success) { qaToast('Удалено'); await refreshQaDashboardSmooth(); } else qaToast(d.error || 'Ошибка');
   }
   async function submitCreateTc() {
     const title = document.getElementById('tc-title').value.trim(); if (!title) return qaToast('Введите название');
     const r = await fetch('/admin/qa/test-cases/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, area: document.getElementById('tc-area').value.trim() || 'general', priority: document.getElementById('tc-priority').value, target_url: document.getElementById('tc-url').value.trim(), required_role: document.getElementById('tc-role').value, description: document.getElementById('tc-desc').value.trim() }) });
     const d = await r.json();
-    if (d.success) { qaToast('Кейс создан'); setTimeout(() => location.reload(), 450); } else qaToast(d.message || 'Ошибка');
+    if (d.success) {
+      document.getElementById('qa-create-tc-modal')?.classList.remove('is-open');
+      qaToast('Кейс создан');
+      await refreshQaDashboardSmooth();
+    } else qaToast(d.message || 'Ошибка');
   }
   function setQueueKind(kind) {
     activeQueueKind = kind || 'all';
@@ -1071,7 +1085,12 @@
       }),
     });
     const d = await r.json();
-    if (d.success) { qaToast('Блок снят и отправлен на ретест'); setTimeout(() => location.reload(), 450); }
+    if (d.success) {
+      document.getElementById('qa-resolve-block-modal')?.classList.remove('is-open');
+      resolveBlockId = null;
+      qaToast('Блок снят и отправлен на ретест');
+      await refreshQaDashboardSmooth();
+    }
     else qaToast(d.error || 'Ошибка');
   }
   async function fetchBlockDetail(rrId) {
@@ -1104,7 +1123,7 @@
       const d = await r.json();
       if (d.success) {
         qaToast(`Каталог синхронизирован: +${d.created} новых, ${d.updated} обновлено, ${d.archived} в архив (активных: ${d.active_total})`);
-        setTimeout(() => location.reload(), 700);
+        await refreshQaDashboardSmooth();
       } else qaToast(d.error || 'Ошибка синхронизации');
     } finally { if (btn) btn.disabled = false; }
   }
@@ -1221,7 +1240,7 @@
   async function deleteBug(id) {
     const r = await fetch(`/api/qa/bugs/${id}`, { method: 'DELETE', credentials: 'same-origin' });
     const d = await r.json();
-    if (d.success) { closeBugDrawer(); qaToast('Удалено'); setTimeout(() => location.reload(), 400); } else qaToast(d.error || 'Ошибка');
+    if (d.success) { closeBugDrawer(); qaToast('Удалено'); await refreshQaDashboardSmooth(); } else qaToast(d.error || 'Ошибка');
   }
   async function sendQaBotPing(userId, btn) {
     const prevHtml = btn ? btn.innerHTML : '';
@@ -1249,5 +1268,154 @@
     const d = await r.json();
     if (d.success && d.bug) { inp.value = ''; renderBugComments(d.bug.comments || []); }
   }
+
+  /* ── BooStudy Live: мгновенное обновление QA Center без F5 и без потери введённого текста ── */
+  let _qaLiveInFlight = false;
+  let _qaLiveQueued = false;
+  let _qaLiveTimer = null;
+
+  async function refreshQaDashboardSmooth(opts) {
+    if (_qaLiveInFlight) { _qaLiveQueued = true; return; }
+    _qaLiveInFlight = true;
+    const o = opts || {};
+    try {
+      const resp = await fetch(window.location.href, {
+        credentials: 'same-origin',
+        headers: { 'Cache-Control': 'no-cache', 'X-Boo-Live-Partial': '1' },
+      });
+      if (!resp.ok) return;
+      const html = await resp.text();
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+
+      // 1. Release Gate (счётчики КРИТ/ВЫС, Блоков) + KPI-плитки chief_admin/tester + тепловая карта модулей
+      const curGate = document.querySelector('.qa-gate');
+      const nextGate = doc.querySelector('.qa-gate');
+      if (curGate && nextGate) {
+        curGate.innerHTML = nextGate.innerHTML;
+        if (window.BooLive) window.BooLive.pulse(curGate);
+      }
+      const curKpis = document.querySelectorAll('.qa-kpi');
+      const nextKpis = doc.querySelectorAll('.qa-kpi');
+      if (curKpis.length && curKpis.length === nextKpis.length) {
+        curKpis.forEach((el, idx) => {
+          if (el.innerHTML !== nextKpis[idx].innerHTML) {
+            el.innerHTML = nextKpis[idx].innerHTML;
+            if (window.BooLive) window.BooLive.pulse(el);
+          }
+        });
+      }
+      const curHm = document.querySelector('.qa-heatmap-grid');
+      const nextHm = doc.querySelector('.qa-heatmap-grid');
+      if (curHm && nextHm && curHm.innerHTML !== nextHm.innerHTML) {
+        curHm.innerHTML = nextHm.innerHTML;
+        if (window.BooLive) window.BooLive.pulse(curHm);
+      }
+
+      // 2. Счётчики на вкладках (сохраняем активную вкладку!)
+      const activeTab = document.querySelector('[data-qa-tab].is-active')?.dataset.qaTab || '';
+      document.querySelectorAll('[data-qa-tab]').forEach((btn) => {
+        const key = btn.dataset.qaTab;
+        const fresh = doc.querySelector(`[data-qa-tab="${CSS.escape(key)}"]`);
+        if (fresh && fresh.innerHTML !== btn.innerHTML) {
+          btn.innerHTML = fresh.innerHTML;
+          if (window.BooLive) window.BooLive.pulse(btn);
+        }
+        btn.classList.toggle('is-active', key === activeTab);
+      });
+
+      // 3. Обновляем панели dev-bugs, retest, journal, runs — НЕ трогаем открытые модалки и форму комментариев!
+      const panelsToSync = ['dev-bugs', 'retest', 'journal', 'runs'];
+      panelsToSync.forEach((pKey) => {
+        const curPanel = document.querySelector(`[data-qa-panel="${CSS.escape(pKey)}"]`);
+        const nextPanel = doc.querySelector(`[data-qa-panel="${CSS.escape(pKey)}"]`);
+        if (!curPanel || !nextPanel) return;
+        const prevOpenBreakdown = pKey === 'runs' ? document.getElementById('qa-run-breakdown') : null;
+        const wasBreakdownVisible = prevOpenBreakdown && prevOpenBreakdown.style.display !== 'none';
+        const prevCheckedBugs = new Set(Array.from(curPanel.querySelectorAll('.qa-bug-chk:checked')).map((c) => c.value));
+        const prevCheckedBlocks = new Set(Array.from(curPanel.querySelectorAll('.qa-block-chk:checked')).map((c) => c.value));
+        const prevStatus = document.getElementById('qa-bug-filter-status')?.value || '';
+        const prevSev = document.getElementById('qa-bug-filter-sev')?.value || '';
+
+        curPanel.innerHTML = nextPanel.innerHTML;
+
+        if (pKey === 'dev-bugs') {
+          const stEl = document.getElementById('qa-bug-filter-status');
+          const svEl = document.getElementById('qa-bug-filter-sev');
+          if (stEl && prevStatus) stEl.value = prevStatus;
+          if (svEl && prevSev) svEl.value = prevSev;
+          prevCheckedBugs.forEach((v) => {
+            const c = curPanel.querySelector(`.qa-bug-chk[value="${CSS.escape(v)}"]`);
+            if (c) c.checked = true;
+          });
+          prevCheckedBlocks.forEach((v) => {
+            const c = curPanel.querySelector(`.qa-block-chk[value="${CSS.escape(v)}"]`);
+            if (c) c.checked = true;
+          });
+          if (typeof filterBugsTable === 'function') filterBugsTable();
+          if (typeof updateSelCount === 'function') updateSelCount();
+          if (o.highlightBugId) {
+            const row = curPanel.querySelector(`[data-bug-row][data-bug-id="${CSS.escape(String(o.highlightBugId))}"]`)
+              || curPanel.querySelector(`tr[data-bug-row] .qa-bug-chk[value="${CSS.escape(String(o.highlightBugId))}"]`)?.closest('tr');
+            if (row && window.BooLive) window.BooLive.pulse(row);
+          }
+        }
+        if (pKey === 'retest' && window.BooLive && o.highlightBugId) {
+          window.BooLive.pulse(curPanel);
+        }
+        if (pKey === 'runs' && wasBreakdownVisible && activeRunData && activeRunData.id) {
+          openRunBreakdown(activeRunData.id).catch(() => {});
+        }
+      });
+
+      // 4. Обновляем lazy-thumbnails блоков
+      document.querySelectorAll('[data-blk-thumb]').forEach(async (img) => {
+        if (img.getAttribute('src')) return;
+        const blk = await fetchBlockDetail(img.dataset.blkThumb);
+        if (blk && blk.evidence_screenshot) { img.src = blk.evidence_screenshot; img.style.display = 'block'; }
+      });
+
+      // 5. Если открыт drawer бага и пришло обновление этого бага — обновляем ТОЛЬКО комментарии/статус (не чистим input!)
+      if (activeBugId && (!o.highlightBugId || Number(o.highlightBugId) === Number(activeBugId))) {
+        const drawer = document.getElementById('qa-bug-drawer');
+        if (drawer && drawer.classList.contains('is-open')) {
+          try {
+            const brResp = await fetch(`/api/qa/bugs/${activeBugId}`, { credentials: 'same-origin' });
+            const brJson = await brResp.json();
+            if (brJson && brJson.success && brJson.bug) {
+              const b = brJson.bug;
+              const badges = document.getElementById('qa-bd-badges');
+              if (badges) badges.innerHTML = `<span class="qa-pill is-err">${escHtml(b.severity)}</span><span class="qa-pill is-indigo">${escHtml(b.status_label || b.status)}</span>${b.step_index ? `<span class="qa-pill">Шаг ${b.step_index}</span>` : ''}`;
+              renderBugComments(b.comments || []);
+            }
+          } catch (_) {}
+        }
+      }
+    } catch (_) {
+      // fail-open
+    } finally {
+      _qaLiveInFlight = false;
+      if (_qaLiveQueued) {
+        _qaLiveQueued = false;
+        refreshQaDashboardSmooth();
+      }
+    }
+  }
+
+  function scheduleQaLiveRefresh(opts) {
+    if (_qaLiveTimer) clearTimeout(_qaLiveTimer);
+    _qaLiveTimer = setTimeout(() => refreshQaDashboardSmooth(opts), 200);
+  }
+
+  (function initQaLive() {
+    function attach() {
+      if (!window.BooLive || typeof window.BooLive.on !== 'function') return;
+      window.BooLive.on('qa.*', (evt) => {
+        const bid = evt && evt.payload && evt.payload.bug_id;
+        scheduleQaLiveRefresh({ highlightBugId: bid });
+      });
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attach, { once: true });
+    else attach();
+  })();
 </script>
 {% endblock %}

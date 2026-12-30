@@ -123,7 +123,7 @@ async function executePurgeLogs() {
         closePurgeLogsModal();
         if (res.ok && (data.success || data.status === 'ok')) {
             showToast('Логи пользователей и QA очищены!', 'success');
-            setTimeout(() => window.location.reload(), 700);
+            if (window.AdminV2 && AdminV2.refreshPageSmooth) AdminV2.refreshPageSmooth();
         } else {
             showToast(data.message || 'Ошибка очистки логов.', 'error');
         }

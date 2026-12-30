@@ -414,6 +414,27 @@ body.has-imp-banner .boo-live-toast-stack {
 .boo-live-confirm-backdrop.is-visible {
   opacity: 1;
 }
+
+/* Мгновенный баннер при отзыве сессии / бане (Stage 4: v3.40.0) */
+.boo-live-force-logout-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 11500;
+  padding: 12px 20px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: #FFFFFF;
+  background: #DC2626;
+  box-shadow: 0 6px 20px rgba(220, 38, 38, 0.35);
+  transform: translate3d(0, -100%, 0);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.boo-live-force-logout-banner.is-visible {
+  transform: translate3d(0, 0, 0);
+}
 .boo-live-confirm-card {
   width: min(420px, 100%);
   padding: 22px 22px 18px;

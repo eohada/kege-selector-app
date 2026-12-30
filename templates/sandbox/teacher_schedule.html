@@ -2777,13 +2777,25 @@
       if (resp.status === 409 && data.conflict) {
         const affCount = data.affected_lessons ? data.affected_lessons.length : 1;
         const lessonsStr = (data.affected_lessons || []).map(l => `• ${l.time_local} ${l.student_name} (${l.subject})`).join('\n');
-        const userChoice = confirm(
-          `На дату ${date} уже запланированы уроки (${affCount} шт.):\n\n${lessonsStr}\n\nНажмите «ОК», чтобы ОТМЕНИТЬ запланированные уроки и установить исключение.\nНажмите «Отмена», чтобы выбрать другой вариант.`
-        );
+        const userChoice = window.BooLive && typeof window.BooLive.confirm === 'function'
+          ? await window.BooLive.confirm({
+              title: 'Есть запланированные уроки',
+              message: `На дату ${date} уже запланированы уроки (${affCount} шт.):\n${lessonsStr}\n\nОтменить запланированные уроки и установить исключение?`,
+              confirmText: 'Отменить уроки',
+              cancelText: 'Другой вариант',
+              danger: true,
+            })
+          : false;
         if (userChoice) {
           return window.submitAddException('cancel');
         } else {
-          const keepConfirm = confirm(`Сохранить запланированные уроки (${affCount} шт.) как исключения из правил доступности?`);
+          const keepConfirm = window.BooLive && typeof window.BooLive.confirm === 'function'
+            ? await window.BooLive.confirm({
+                title: 'Сохранить уроки?',
+                message: `Сохранить запланированные уроки (${affCount} шт.) как исключения из правил доступности?`,
+                confirmText: 'Сохранить',
+              })
+            : false;
           if (keepConfirm) {
             return window.submitAddException('keep');
           }
