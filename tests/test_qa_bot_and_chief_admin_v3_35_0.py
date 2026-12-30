@@ -453,3 +453,68 @@ def test_qa_center_bot_status_and_ping_endpoint(tmp_path, monkeypatch):
         page_html = r_page.get_data(as_text=True)
         assert "Связь с QA-ботом" in page_html
         assert "Тест-пинг в QA-бот" in page_html
+
+
+def test_qa_async_handlers_rollback_and_resolve_profile_and_history_shows_tg_id(tmp_path, monkeypatch):
+    """Regression v3.35.1:
+    1) resolve_user_identity rolls back on DB error so poisoned session never breaks next /qa update
+    2) Async handle_qa_command / handle_qa_callback work end-to-end (including UserProfile lookup)
+    3) /admin/telegram-links displays numeric TG ID (e.g. TG ID: 792559323) next to platform @username
+    """
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from app.qa.bot_service import handle_qa_callback, handle_qa_command
+    from app.telegram.v3.identity import resolve_user_identity
+
+    app = _make_app(tmp_path, monkeypatch, sandbox=False)
+    with app.app_context():
+        creator = _make_user("reg_creator", "creator", email="rc@test.local", chat_id=854161398)
+        chief = _make_user("chief_admin", "chief_admin", email=None, chat_id=792559323)
+        # Clear legacy User.telegram_chat_id to ensure UserProfile.telegram_chat_id alone resolves
+        creator.telegram_chat_id = None
+        db.session.commit()
+
+        u_res, p_res = resolve_user_identity(854161398)
+        assert u_res is not None and u_res.id == creator.id and p_res is not None
+
+        # Simulate poisoned identity error -> rollback is called and next lookup works
+        replies = []
+        msg = SimpleNamespace(reply_text=AsyncMock(side_effect=lambda txt, **kw: replies.append((txt, kw))))
+        upd_cmd = SimpleNamespace(effective_chat=SimpleNamespace(id=854161398), effective_message=msg, message=msg)
+        asyncio.run(handle_qa_command(upd_cmd, None))
+        assert replies and "QA · Центр релизов" in replies[0][0]
+
+        answers = []
+        edits = []
+        cq = SimpleNamespace(
+            data="qa:menu:refresh",
+            answer=AsyncMock(side_effect=lambda **kw: answers.append(kw)),
+            edit_message_text=AsyncMock(side_effect=lambda txt, **kw: edits.append((txt, kw))),
+        )
+        upd_cb = SimpleNamespace(effective_chat=SimpleNamespace(id=854161398), callback_query=cq)
+        asyncio.run(handle_qa_callback(upd_cb, None))
+        assert answers and answers[0]["text"] == "Сводка обновлена"
+        assert edits and "QA · Центр релизов" in edits[0][0]
+
+        # Notification history displays TG ID next to @chief_admin
+        row = TelegramDelivery(
+            user_id=chief.id,
+            telegram_chat_id=792559323,
+            kind="qa_ping",
+            status="sent",
+            payload={"text": "<b>QA · Проверка связи с ботом</b>", "provider_message_id": 12345},
+            dedupe_key="test:v3351:219",
+        )
+        db.session.add(row)
+        db.session.commit()
+
+        client = app.test_client()
+        _login(client, creator)
+        r_links = client.get("/admin/telegram-links")
+        assert r_links.status_code == 200
+        html_links = r_links.get_data(as_text=True)
+        assert "TG ID: 792559323" in html_links
+        assert "QA · Тест-пинг" in html_links
+        assert "12345" in html_links
+

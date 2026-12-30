@@ -4880,6 +4880,13 @@ _TG_KIND_RU = {
     'admin_direct': 'Прямое сообщение',
     'achievement': 'Достижение',
     'storage_file_shared': 'Файл в хранилище',
+    'qa_bug_created': 'QA · Новый баг',
+    'qa_block_created': 'QA · Новый блок',
+    'qa_retest_requested': 'QA · На ретест',
+    'qa_retest_verified': 'QA · Фикс подтверждён',
+    'qa_retest_reopened': 'QA · Возврат в работу',
+    'qa_run_created': 'QA · Новый прогон',
+    'qa_ping': 'QA · Тест-пинг',
     'generic': 'Уведомление',
 }
 
@@ -4971,8 +4978,14 @@ def admin_telegram_links():
     except Exception:
         distinct_kinds = []
     kind_options = [(k, _tg_kind_label(k)) for k in distinct_kinds]
+    deliveries_raw = dq.order_by(TelegramDelivery.delivery_id.desc()).limit(50).all()
+    deliv_user_ids = list({int(d.user_id) for d, _u in deliveries_raw if d.user_id})
+    tg_handle_by_uid = {}
+    if deliv_user_ids:
+        for prof in UserProfile.query.filter(UserProfile.user_id.in_(deliv_user_ids)).all():
+            tg_handle_by_uid[int(prof.user_id)] = _normalize_tg_handle(getattr(prof, 'telegram_id', None))
     deliveries = []
-    for d, u in dq.order_by(TelegramDelivery.delivery_id.desc()).limit(50).all():
+    for d, u in deliveries_raw:
         full_text = _strip_tg_emojis((d.payload or {}).get('text') or '')
         st = str(d.status or '').lower()
         deliveries.append({
@@ -4980,6 +4993,8 @@ def admin_telegram_links():
             'user_id': d.user_id,
             'username': u.username if u else f'#{d.user_id}',
             'chat_id': d.telegram_chat_id,
+            'tg_username': tg_handle_by_uid.get(int(d.user_id), '') if d.user_id else '',
+            'provider_message_id': (d.payload or {}).get('provider_message_id'),
             'kind': d.kind,
             'kind_label': _tg_kind_label(d.kind),
             'status': st,

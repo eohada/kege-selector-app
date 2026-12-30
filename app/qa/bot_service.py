@@ -985,8 +985,18 @@ async def handle_qa_command(update, context) -> None:
     if not chat or not msg:
         return
     from app.telegram.v3.identity import resolve_user_identity
-    user, _profile = resolve_user_identity(int(chat.id))
-    text, markup = build_qa_command_response(user)
+    try:
+        user, _profile = resolve_user_identity(int(chat.id))
+        role = str(getattr(user, "role", "") or "").lower() if user else "guest"
+        logger.info("qa_command chat_id=%s user_id=%s role=%s", chat.id, getattr(user, "id", None), role)
+        text, markup = build_qa_command_response(user)
+    except Exception as exc:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        logger.error("qa_command failed chat_id=%s err=%s", chat.id, exc, exc_info=True)
+        text, markup = "Не удалось загрузить сводку QA. Попробуйте через пару секунд.", None
     await msg.reply_text(
         text,
         parse_mode="HTML",
@@ -1001,9 +1011,22 @@ async def handle_qa_callback(update, context) -> None:
     chat = getattr(update, "effective_chat", None)
     if not cq or not chat:
         return
+    cb_data = str(getattr(cq, "data", "") or "")
     from app.telegram.v3.identity import resolve_user_identity
-    user, _profile = resolve_user_identity(int(chat.id))
-    res = handle_qa_callback_sync(user, str(getattr(cq, "data", "") or ""))
+    try:
+        user, _profile = resolve_user_identity(int(chat.id))
+        res = handle_qa_callback_sync(user, cb_data)
+        logger.info(
+            "qa_callback chat_id=%s user_id=%s data=%s ok=%s",
+            chat.id, getattr(user, "id", None), cb_data[:64], res.get("ok"),
+        )
+    except Exception as exc:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        logger.error("qa_callback failed chat_id=%s data=%s err=%s", chat.id, cb_data[:64], exc, exc_info=True)
+        res = {"ok": False, "alert": "Ошибка при обработке QA-действия", "show_alert": True, "edit_message": False}
     await cq.answer(text=str(res.get("alert") or "")[:190], show_alert=bool(res.get("show_alert")))
     if res.get("edit_message") and res.get("text"):
         try:

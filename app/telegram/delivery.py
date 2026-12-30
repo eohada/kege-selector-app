@@ -584,8 +584,13 @@ def _deliver_one(delivery_id, *, sandbox_sender=None):
                 disable_notification=bool((row.payload or {}).get('disable_notification')),
             )
         if result and result.get('ok'):
+            msg_id = (result.get('result') or {}).get('message_id') if isinstance(result.get('result'), dict) else None
+            if msg_id is not None:
+                new_payload = dict(row.payload or {})
+                new_payload['provider_message_id'] = int(msg_id)
+                row.payload = new_payload
             _finish(row, 'sent')
-            return {'ok': True, 'status': 'sent'}
+            return {'ok': True, 'status': 'sent', 'provider_message_id': msg_id}
         code = (result or {}).get('error_code')
         description = (result or {}).get('description', 'telegram rejected message')
         retryable = code == 429 or (isinstance(code, int) and code >= 500)

@@ -212,6 +212,10 @@
               "kind_label": d.kind_label,
               "status": d.status,
               "status_label": d.status_label,
+              "username": d.username,
+              "chat_id": d.chat_id,
+              "tg_username": d.tg_username or "",
+              "provider_message_id": d.provider_message_id or "",
               "full_text": d.full_text or "",
               "error_label": d.error_label or "",
               "error_raw": d.error_raw or "",
@@ -225,10 +229,13 @@
                 data-delivery-id="{{ d.delivery_id }}"
                 data-kind="{{ d.kind }}"
                 data-payload='{{ d_payload|tojson|forceescape }}'
-                data-search="{{ (d.username ~ ' ' ~ d.kind_label ~ ' ' ~ d.full_text ~ ' ' ~ d.error_label)|lower }}"
+                data-search="{{ (d.username ~ ' ' ~ (d.chat_id or '') ~ ' ' ~ (d.tg_username or '') ~ ' ' ~ d.kind_label ~ ' ' ~ d.full_text ~ ' ' ~ d.error_label)|lower }}"
                 onclick="selectDeliveryRow(this)">
               <td class="adm-mono adm-subtle" style="font-size:11.5px;white-space:nowrap">{{ d.when_label }}</td>
-              <td style="font-weight:600;white-space:nowrap">@{{ d.username }}</td>
+              <td style="white-space:nowrap">
+                <div style="font-weight:600">@{{ d.username }}</div>
+                <div class="adm-mono adm-subtle" style="font-size:10.5px;margin-top:1px">{% if d.chat_id %}TG ID: {{ d.chat_id }}{% else %}TG ID: —{% endif %}{% if d.tg_username %} · @{{ d.tg_username|replace('@', '') }}{% endif %}</div>
+              </td>
               <td style="white-space:nowrap"><span class="adm-badge">{{ d.kind_label }}</span></td>
               <td class="adm-muted" style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ d.preview or '—' }}</td>
               <td style="white-space:nowrap">
@@ -732,15 +739,18 @@
         <span class="adm-badge adm-badge-accent">${esc(d.kind_label)}</span>
         <span class="adm-badge ${d.status === 'sent' ? 'adm-badge-success' : (d.status === 'failed' ? 'adm-badge-danger' : 'adm-badge-warning')}">${esc(d.status_label)}</span>
         <span class="adm-badge adm-mono">@${esc(d.username)}</span>
+        ${d.chat_id ? `<span class="adm-badge adm-mono">TG ID: ${esc(d.chat_id)}</span>` : ''}
+        ${d.tg_username ? `<span class="adm-badge adm-mono">@${esc(String(d.tg_username).replace(/^@+/, ''))}</span>` : ''}
       </div>
       ${errHtml}
       <div class="adm-label" style="margin-bottom:6px">Полный текст уведомления</div>
       <div style="padding:11px 13px;border-radius:8px;border:1px solid var(--adm-border);background:var(--adm-surface-2);font-size:12.5px;line-height:1.55;white-space:pre-line;margin-bottom:14px">${esc(d.full_text || '—')}</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px">
-        <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Chat ID</div><div class="adm-mono" style="font-weight:600;margin-top:2px">${esc(d.chat_id || '—')}</div></div>
+        <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">TG Chat ID</div><div class="adm-mono" style="font-weight:600;margin-top:2px">${esc(d.chat_id || '—')}${d.tg_username ? ` <span class="adm-subtle">(@${esc(String(d.tg_username).replace(/^@+/, ''))})</span>` : ''}</div></div>
         <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Попыток</div><div class="adm-tabular" style="font-weight:600;margin-top:2px">${esc(d.attempts)}</div></div>
         <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Создано</div><div class="adm-mono" style="margin-top:2px">${esc(d.created_label)}</div></div>
         <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Отправлено</div><div class="adm-mono" style="margin-top:2px">${esc(d.sent_label)}</div></div>
+        ${d.provider_message_id ? `<div style="grid-column:1 / -1;padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Telegram message_id</div><div class="adm-mono" style="font-weight:600;margin-top:2px">${esc(d.provider_message_id)}</div></div>` : ''}
         ${d.status === 'pending' && d.next_attempt_label ? `<div style="grid-column:1 / -1;padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Запланировано на</div><div class="adm-mono" style="margin-top:2px">${esc(d.next_attempt_label)}</div></div>` : ''}
       </div>
       <div style="margin-top:10px;padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px;font-size:11px;word-break:break-all">

@@ -41,6 +41,10 @@ def resolve_user_identity(chat_id: int) -> Tuple[User | None, UserProfile | None
 
         return None, None
     except Exception as e:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
         logger.error("Error resolving identity for chat_id=%s: %s", chat_id, e, exc_info=True)
         return None, None
 

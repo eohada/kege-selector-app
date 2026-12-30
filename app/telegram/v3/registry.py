@@ -91,6 +91,11 @@ def _cleanup_db_session() -> None:
     """Release SQLAlchemy scoped session after a PTB handler completes outside Flask requests."""
     from app.models import db
     try:
+        if not db.session.is_active:
+            db.session.rollback()
+    except Exception:
+        pass
+    try:
         db.session.remove()
     except Exception:
         try:
