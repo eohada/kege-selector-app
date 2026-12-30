@@ -127,6 +127,13 @@ def _emit_incoming_tg_event(update: Update, *, status: str = 'ok', error_summary
         chat_id = getattr(chat, 'id', None)
         if not chat_id:
             return
+        try:
+            tg_uname_sync = getattr(tg_user, 'username', None)
+            if tg_uname_sync:
+                from app.telegram.username_sync import sync_profile_tg_username_from_update
+                sync_profile_tg_username_from_update(int(chat_id), str(tg_uname_sync))
+        except Exception:
+            pass
         user, _profile = resolve_user_identity(int(chat_id))
         if user:
             actor_id = int(user.id)

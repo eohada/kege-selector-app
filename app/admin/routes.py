@@ -3292,6 +3292,14 @@ def admin_user_edit(user_id):
             }
             logger.info(f"POST: Profile data from form: {profile_data}")
             
+            if has_tg_chat_field and tg_chat_id_val is not None:
+                try:
+                    from app.telegram.username_sync import fetch_telegram_username
+                    ok_tg, fetched_uname = fetch_telegram_username(tg_chat_id_val, timeout=2.5)
+                    if ok_tg and fetched_uname:
+                        profile_data['telegram_id'] = fetched_uname
+                except Exception:
+                    pass
             if not user.profile:
                 profile = UserProfile(user_id=user.id, **profile_data)
                 if has_tg_chat_field and tg_chat_id_val is not None:
@@ -3845,6 +3853,13 @@ def admin_users_create():
         if tg_chat_id is not None:
             profile_kwargs['telegram_chat_id'] = tg_chat_id
             profile_kwargs['telegram_notifications_enabled'] = True
+            try:
+                from app.telegram.username_sync import fetch_telegram_username
+                ok_tg, fetched_uname = fetch_telegram_username(tg_chat_id, timeout=2.5)
+                if ok_tg and fetched_uname:
+                    profile_kwargs['telegram_id'] = fetched_uname
+            except Exception:
+                pass
         db.session.add(UserProfile(**profile_kwargs))
         db.session.add(UserRole(user_id=new_user.id, role=role))
 
@@ -4986,7 +5001,33 @@ def admin_telegram_links():
             tg_handle_by_uid[int(prof.user_id)] = _normalize_tg_handle(getattr(prof, 'telegram_id', None))
     deliveries = []
     for d, u in deliveries_raw:
-        full_text = _strip_tg_emojis((d.payload or {}).get('text') or '')
+        payload_obj = d.payload if isinstance(d.payload, dict) else {}
+        raw_html = str(payload_obj.get('text') or payload_obj.get('caption') or '')
+        full_text = _strip_tg_emojis(raw_html)
+        markup_obj = payload_obj.get('reply_markup') if isinstance(payload_obj.get('reply_markup'), dict) else {}
+        raw_kb = markup_obj.get('inline_keyboard') if isinstance(markup_obj.get('inline_keyboard'), list) else []
+        safe_buttons = []
+        for row_btns in raw_kb:
+            if not isinstance(row_btns, list):
+                continue
+            row_out = []
+            for b in row_btns:
+                if not isinstance(b, dict):
+                    continue
+                b_txt = str(b.get('text') or '').strip()
+                if not b_txt:
+                    continue
+                btn_item = {'text': b_txt[:80]}
+                b_url = str(b.get('url') or '').strip()
+                if b_url.startswith(('https://', 'http://')):
+                    btn_item['url'] = b_url
+                elif isinstance(b.get('web_app'), dict) and str(b['web_app'].get('url') or '').startswith(('https://', 'http://')):
+                    btn_item['url'] = str(b['web_app']['url']).strip()
+                elif b.get('callback_data'):
+                    btn_item['callback_data'] = str(b['callback_data'])[:80]
+                row_out.append(btn_item)
+            if row_out:
+                safe_buttons.append(row_out)
         st = str(d.status or '').lower()
         deliveries.append({
             'delivery_id': d.delivery_id,
@@ -4994,7 +5035,10 @@ def admin_telegram_links():
             'username': u.username if u else f'#{d.user_id}',
             'chat_id': d.telegram_chat_id,
             'tg_username': tg_handle_by_uid.get(int(d.user_id), '') if d.user_id else '',
-            'provider_message_id': (d.payload or {}).get('provider_message_id'),
+            'provider_message_id': payload_obj.get('provider_message_id'),
+            'parse_mode': str(payload_obj.get('parse_mode') or 'HTML'),
+            'raw_html_text': raw_html,
+            'buttons': safe_buttons,
             'kind': d.kind,
             'kind_label': _tg_kind_label(d.kind),
             'status': st,
@@ -5043,6 +5087,22 @@ def admin_telegram_links():
         release_totals=release_totals,
         admin_tz=admin_tz,
     )
+
+
+@admin_bp.route('/admin/telegram-links/refresh-usernames', methods=['POST'])
+@login_required
+def admin_telegram_refresh_usernames():
+    """Обновить Telegram @username через getChat для всех привязанных профилей."""
+    if not (current_user.is_admin() or current_user.is_creator()):
+        return jsonify({'ok': False, 'error': 'Недостаточно прав'}), 403
+    from app.telegram.username_sync import refresh_all_linked_tg_usernames
+    res = refresh_all_linked_tg_usernames(timeout=2.5)
+    msg = (
+        f"Проверено: {res['checked']}, обновлено: {res['updated']}"
+        + (f", без @username: {res['no_username']}" if res['no_username'] else '')
+        + (f", ошибок API: {res['errors']}" if res['errors'] else '')
+    )
+    return jsonify({**res, 'message': msg}), 200
 
 
 @admin_bp.route('/admin/telegram-links/<int:user_id>/details', methods=['GET'])

@@ -83,10 +83,15 @@
 <!-- ===== TAB 1: LINKS & DELIVERIES ===== -->
 <div id="tg-panel-links" role="tabpanel">
   <section class="adm-card adm-card-flush" style="margin-bottom:14px">
-    <div style="padding:11px 14px;border-bottom:1px solid var(--adm-border);display:flex;align-items:center;justify-content:space-between">
-      <h2 style="margin:0;font-size:14px;font-weight:600;color:var(--adm-text)">Подключённые профили</h2>
-      {% set lc = link_list|length %}
-      <span class="adm-subtle adm-tabular" style="font-size:12px">{{ lc }} {{ 'аккаунт' if (lc % 10 == 1 and lc % 100 != 11) else ('аккаунта' if (lc % 10 in [2,3,4] and lc % 100 not in [12,13,14]) else 'аккаунтов') }}</span>
+    <div style="padding:11px 14px;border-bottom:1px solid var(--adm-border);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <h2 style="margin:0;font-size:14px;font-weight:600;color:var(--adm-text)">Подключённые профили</h2>
+        {% set lc = link_list|length %}
+        <span class="adm-subtle adm-tabular" style="font-size:12px">{{ lc }} {{ 'аккаунт' if (lc % 10 == 1 and lc % 100 != 11) else ('аккаунта' if (lc % 10 in [2,3,4] and lc % 100 not in [12,13,14]) else 'аккаунтов') }}</span>
+      </div>
+      <button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" id="tg-refresh-usernames-btn" onclick="refreshTgUsernames(this)">
+        <i class="ph ph-arrows-clockwise"></i><span>Обновить @юзернеймы</span>
+      </button>
     </div>
     <div class="adm-table-wrap">
       <table class="adm-table" id="tg-links-table">
@@ -122,7 +127,13 @@
                 <i class="ph ph-copy" style="font-size:12px;color:var(--adm-text-3)"></i>
               </button>
             </td>
-            <td class="adm-muted adm-mono" style="font-size:12px">{{ item.tg_username or '—' }}</td>
+            <td class="adm-mono" style="font-size:12px">
+              {% if item.tg_username %}
+                <span style="color:var(--adm-text)">@{{ item.tg_username|replace('@', '') }}</span>
+              {% else %}
+                <span class="adm-subtle" style="font-style:italic">без @username</span>
+              {% endif %}
+            </td>
             <td class="adm-muted" style="font-size:12px">{{ item.timezone }}</td>
             <td>
               <div style="display:inline-flex;align-items:center;gap:7px">
@@ -208,14 +219,15 @@
               "user_id": d.user_id,
               "username": d.username,
               "chat_id": d.chat_id or "",
+              "tg_username": d.tg_username or "",
+              "provider_message_id": d.provider_message_id or "",
+              "parse_mode": d.parse_mode or "HTML",
+              "raw_html_text": d.raw_html_text if d.raw_html_text is defined else (d.full_text or ""),
+              "buttons": d.buttons if d.buttons is defined else [],
               "kind": d.kind,
               "kind_label": d.kind_label,
               "status": d.status,
               "status_label": d.status_label,
-              "username": d.username,
-              "chat_id": d.chat_id,
-              "tg_username": d.tg_username or "",
-              "provider_message_id": d.provider_message_id or "",
               "full_text": d.full_text or "",
               "error_label": d.error_label or "",
               "error_raw": d.error_raw or "",
@@ -234,7 +246,7 @@
               <td class="adm-mono adm-subtle" style="font-size:11.5px;white-space:nowrap">{{ d.when_label }}</td>
               <td style="white-space:nowrap">
                 <div style="font-weight:600">@{{ d.username }}</div>
-                <div class="adm-mono adm-subtle" style="font-size:10.5px;margin-top:1px">{% if d.chat_id %}TG ID: {{ d.chat_id }}{% else %}TG ID: —{% endif %}{% if d.tg_username %} · @{{ d.tg_username|replace('@', '') }}{% endif %}</div>
+                <div class="adm-mono adm-subtle" style="font-size:10.5px;margin-top:1px">{% if d.chat_id %}TG ID: {{ d.chat_id }}{% else %}TG ID: —{% endif %}{% if d.tg_username %} · @{{ d.tg_username|replace('@', '') }}{% elif d.chat_id %} · без @username{% endif %}</div>
               </td>
               <td style="white-space:nowrap"><span class="adm-badge">{{ d.kind_label }}</span></td>
               <td class="adm-muted" style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ d.preview or '—' }}</td>
@@ -445,6 +457,68 @@
 {% endblock %}
 
 {% block extra_scripts %}
+<style>
+  .tg-preview-bubble {
+    padding: 12px 14px;
+    border-radius: 12px 12px 12px 4px;
+    border: 1px solid var(--adm-border);
+    background: var(--adm-surface-2);
+    color: var(--adm-text);
+    font-size: 13px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .tg-preview-bubble b, .tg-preview-bubble strong { font-weight: 700; color: var(--adm-text); }
+  .tg-preview-bubble i, .tg-preview-bubble em { font-style: italic; opacity: 0.92; }
+  .tg-preview-bubble code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.8px;
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: rgba(99, 102, 241, 0.14);
+    color: var(--adm-accent, #818cf8);
+  }
+  .tg-preview-bubble pre {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    padding: 8px 10px;
+    border-radius: 7px;
+    background: rgba(15, 23, 42, 0.35);
+    border: 1px solid var(--adm-border);
+    overflow-x: auto;
+    margin: 6px 0;
+  }
+  html:not([data-theme="dark"]) .tg-preview-bubble pre { background: rgba(15, 23, 42, 0.06); }
+  .tg-preview-bubble a { color: var(--adm-sky, #38bdf8); text-decoration: underline; text-underline-offset: 2px; }
+  .tg-preview-bubble blockquote {
+    margin: 6px 0;
+    padding: 4px 10px;
+    border-left: 3px solid var(--adm-accent, #818cf8);
+    background: rgba(99, 102, 241, 0.08);
+    border-radius: 0 6px 6px 0;
+  }
+  .tg-preview-kbd { display: flex; flex-direction: column; gap: 5px; margin-top: 7px; }
+  .tg-preview-kbd-row { display: flex; gap: 5px; }
+  .tg-preview-kbd-btn {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--adm-border);
+    background: var(--adm-surface-2);
+    color: var(--adm-text);
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+    text-align: center;
+  }
+  a.tg-preview-kbd-btn:hover { border-color: var(--adm-sky, #38bdf8); color: var(--adm-sky, #38bdf8); }
+  .tg-preview-kbd-btn.is-cb { cursor: default; opacity: 0.92; }
+</style>
 <script>
 (function () {
   function esc(v) {
@@ -719,6 +793,70 @@
     } catch (_) {}
   };
 
+  function sanitizeTelegramHtml(raw) {
+    const src = String(raw || '');
+    const allowed = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'CODE', 'PRE', 'A', 'BLOCKQUOTE']);
+    const tpl = document.createElement('template');
+    tpl.innerHTML = src;
+    const escapeText = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const walk = (node) => {
+      if (node.nodeType === Node.TEXT_NODE) return escapeText(node.nodeValue);
+      if (node.nodeType !== Node.ELEMENT_NODE) return '';
+      const tag = node.tagName.toUpperCase();
+      if (tag === 'BR') return '\n';
+      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'IFRAME' || tag === 'OBJECT' || tag === 'EMBED') {
+        return escapeText(node.outerHTML);
+      }
+      const inner = Array.from(node.childNodes).map(walk).join('');
+      if (!allowed.has(tag)) {
+        return escapeText('<' + node.tagName.toLowerCase() + '>') + inner + escapeText('</' + node.tagName.toLowerCase() + '>');
+      }
+      const tLow = tag.toLowerCase();
+      if (tag === 'A') {
+        const href = String(node.getAttribute('href') || '').trim();
+        if (/^https?:\/\//i.test(href)) {
+          const safeHref = href.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          return `<a href="${safeHref}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
+        }
+        return inner;
+      }
+      return `<${tLow}>${inner}</${tLow}>`;
+    };
+    return Array.from(tpl.content.childNodes).map(walk).join('');
+  }
+
+  let activeDeliveryViewMode = 'tg';
+  window.switchDeliveryPreviewMode = function (mode, btn) {
+    activeDeliveryViewMode = mode === 'raw' ? 'raw' : 'tg';
+    btn?.closest('.adm-segmented')?.querySelectorAll('button').forEach((b) => b.classList.toggle('is-active', b === btn));
+    const tgEl = document.getElementById('tgd-preview-tg');
+    const rawEl = document.getElementById('tgd-preview-raw');
+    if (tgEl) tgEl.hidden = activeDeliveryViewMode !== 'tg';
+    if (rawEl) rawEl.hidden = activeDeliveryViewMode !== 'raw';
+  };
+
+  window.refreshTgUsernames = async function (btn) {
+    const prev = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="ph ph-spinner"></i><span>Обновление…</span>'; }
+    try {
+      const r = await fetch('/admin/telegram-links/refresh-usernames', {
+        method: 'POST',
+        headers: { 'X-CSRFToken': AdminV2.getCsrfToken(), 'Accept': 'application/json' },
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok) {
+        AdminV2.toast(d.message || 'Юзернеймы обновлены', 'success');
+        window.setTimeout(() => window.location.reload(), 500);
+      } else {
+        AdminV2.toast(d.error || 'Не удалось обновить юзернеймы', 'error');
+      }
+    } catch (_) {
+      AdminV2.toast('Ошибка сети', 'error');
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerHTML = prev; }
+    }
+  };
+
   function renderDelivery(d) {
     const split = document.getElementById('tg-split-root');
     const insp = document.getElementById('tg-delivery-inspector');
@@ -734,19 +872,43 @@
     const retryBtn = ['failed', 'error', 'retry'].includes(String(d.status || '').toLowerCase())
       ? `<button type="button" id="tg-retry-btn" class="adm-btn adm-btn-primary adm-btn-sm" style="width:100%;margin-top:12px" onclick="retryDelivery(${d.delivery_id}, this)"><i class="ph ph-arrows-clockwise"></i><span>Повторить отправку</span></button>`
       : '';
+    const cleanTgU = String(d.tg_username || '').replace(/^@+/, '');
+    const rawHtml = String(d.raw_html_text || d.full_text || '');
+    const sanitized = sanitizeTelegramHtml(rawHtml);
+    const buttons = Array.isArray(d.buttons) ? d.buttons : [];
+    const kbdHtml = buttons.length
+      ? `<div class="tg-preview-kbd">${buttons.map((row) => `<div class="tg-preview-kbd-row">${(Array.isArray(row) ? row : []).map((b) => {
+          const label = esc(b.text || 'Кнопка');
+          if (b.url && /^https?:\/\//i.test(String(b.url))) {
+            return `<a class="tg-preview-kbd-btn" href="${esc(b.url)}" target="_blank" rel="noopener noreferrer"><span>${label}</span><i class="ph ph-arrow-square-out" style="font-size:11px;opacity:0.7"></i></a>`;
+          }
+          return `<span class="tg-preview-kbd-btn is-cb" title="${esc(b.callback_data || '')}">${label}</span>`;
+        }).join('')}</div>`).join('')}</div>`
+      : '';
+
     document.getElementById('tgd-body').innerHTML = `
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">
         <span class="adm-badge adm-badge-accent">${esc(d.kind_label)}</span>
         <span class="adm-badge ${d.status === 'sent' ? 'adm-badge-success' : (d.status === 'failed' ? 'adm-badge-danger' : 'adm-badge-warning')}">${esc(d.status_label)}</span>
         <span class="adm-badge adm-mono">@${esc(d.username)}</span>
         ${d.chat_id ? `<span class="adm-badge adm-mono">TG ID: ${esc(d.chat_id)}</span>` : ''}
-        ${d.tg_username ? `<span class="adm-badge adm-mono">@${esc(String(d.tg_username).replace(/^@+/, ''))}</span>` : ''}
+        ${cleanTgU ? `<span class="adm-badge adm-mono">@${esc(cleanTgU)}</span>` : (d.chat_id ? `<span class="adm-badge adm-subtle">без @username</span>` : '')}
       </div>
       ${errHtml}
-      <div class="adm-label" style="margin-bottom:6px">Полный текст уведомления</div>
-      <div style="padding:11px 13px;border-radius:8px;border:1px solid var(--adm-border);background:var(--adm-surface-2);font-size:12.5px;line-height:1.55;white-space:pre-line;margin-bottom:14px">${esc(d.full_text || '—')}</div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+        <span class="adm-label" style="margin:0">Полный текст уведомления</span>
+        <div class="adm-segmented" role="group" aria-label="Режим предпросмотра">
+          <button type="button" class="${activeDeliveryViewMode === 'tg' ? 'is-active' : ''}" onclick="switchDeliveryPreviewMode('tg', this)" style="height:24px;padding:0 8px;font-size:11px">Как в Telegram</button>
+          <button type="button" class="${activeDeliveryViewMode === 'raw' ? 'is-active' : ''}" onclick="switchDeliveryPreviewMode('raw', this)" style="height:24px;padding:0 8px;font-size:11px">Raw</button>
+        </div>
+      </div>
+      <div id="tgd-preview-tg" style="margin-bottom:14px" ${activeDeliveryViewMode === 'tg' ? '' : 'hidden'}>
+        <div class="tg-preview-bubble">${sanitized || '—'}</div>
+        ${kbdHtml}
+      </div>
+      <pre id="tgd-preview-raw" class="adm-mono" style="margin:0 0 14px;padding:11px 13px;border-radius:8px;border:1px solid var(--adm-border);background:var(--adm-surface-2);font-size:11.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word" ${activeDeliveryViewMode === 'raw' ? '' : 'hidden'}>${esc(rawHtml || '—')}</pre>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px">
-        <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">TG Chat ID</div><div class="adm-mono" style="font-weight:600;margin-top:2px">${esc(d.chat_id || '—')}${d.tg_username ? ` <span class="adm-subtle">(@${esc(String(d.tg_username).replace(/^@+/, ''))})</span>` : ''}</div></div>
+        <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">TG Chat ID</div><div class="adm-mono" style="font-weight:600;margin-top:2px">${esc(d.chat_id || '—')}${cleanTgU ? ` <span class="adm-subtle">(@${esc(cleanTgU)})</span>` : ''}</div></div>
         <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Попыток</div><div class="adm-tabular" style="font-weight:600;margin-top:2px">${esc(d.attempts)}</div></div>
         <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Создано</div><div class="adm-mono" style="margin-top:2px">${esc(d.created_label)}</div></div>
         <div style="padding:8px 10px;border:1px solid var(--adm-border);border-radius:7px"><div class="adm-subtle">Отправлено</div><div class="adm-mono" style="margin-top:2px">${esc(d.sent_label)}</div></div>

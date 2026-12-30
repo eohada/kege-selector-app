@@ -518,3 +518,90 @@ def test_qa_async_handlers_rollback_and_resolve_profile_and_history_shows_tg_id(
         assert "QA · Тест-пинг" in html_links
         assert "12345" in html_links
 
+
+def test_v3352_tg_username_autofetch_sync_and_raw_html_inspector(tmp_path, monkeypatch):
+    """Tests for v3.35.2:
+    1) Auto-fetch Telegram @username via mocked getChat on /admin/users/create (normalized without @@)
+    2) Auto-sync Telegram @username in poller on incoming /qa message/callback
+    3) /admin/telegram-links preserves raw_html_text with newlines + inline buttons + sanitizer + refresh endpoint
+    """
+    from app.telegram import username_sync
+
+    app = _make_app(tmp_path, monkeypatch, sandbox=False)
+    with app.app_context():
+        creator = _make_user("u_creator_3352", "creator", email="c3352@test.local", chat_id=854161398)
+        monkeypatch.setattr(username_sync, "fetch_telegram_username", lambda cid, timeout=2.5: (True, "W801mi") if int(cid) == 792559323 else (True, "eohada"))
+
+        client = app.test_client()
+        _login(client, creator)
+
+        # 1) Create chief_admin with Telegram Chat ID -> username auto-fetched & stored cleanly (no leading @)
+        r_create = client.post(
+            "/admin/users/create",
+            data={
+                "full_name": "whoami",
+                "username": "chief_admin",
+                "email": "",
+                "role": "chief_admin",
+                "telegram_chat_id": "792559323",
+                "password": "StrongPassword123!",
+            },
+        )
+        assert r_create.status_code == 201, r_create.get_data(as_text=True)
+        chief = User.query.filter_by(username="chief_admin").first()
+        assert chief.profile.telegram_id == "W801mi"
+
+        # 2) Normalization strips multiple leading @@ and updates on incoming bot event
+        assert username_sync.normalize_tg_username("@@NewHandle") == "NewHandle"
+        assert username_sync.sync_profile_tg_username_from_update(792559323, "@@W801mi_v2") is True
+        db.session.refresh(chief.profile)
+        assert chief.profile.telegram_id == "W801mi_v2"
+
+        # 3) Refresh endpoint updates username via getChat
+        r_ref = client.post("/admin/telegram-links/refresh-usernames")
+        assert r_ref.status_code == 200
+        ref_data = r_ref.get_json()
+        assert ref_data["ok"] is True and ref_data["updated"] >= 1
+        db.session.refresh(chief.profile)
+        assert chief.profile.telegram_id == "W801mi"
+
+        # 4) Rich HTML + \n + inline buttons preserved in /admin/telegram-links and XSS-safe sanitizer present
+        rich_text = "<b>QA · Проверка связи</b>\nВерсия: <code>v3.35.2</code>\n<i>Готово</i> <script>alert(1)</script>"
+        db.session.add(
+            TelegramDelivery(
+                user_id=chief.id,
+                telegram_chat_id=792559323,
+                kind="qa_ping",
+                status="sent",
+                payload={
+                    "text": rich_text,
+                    "parse_mode": "HTML",
+                    "reply_markup": {"inline_keyboard": [[{"text": "Открыть /qa", "callback_data": "qa:menu:refresh"}]]},
+                },
+                dedupe_key="test:v3352:rich",
+            )
+        )
+        db.session.commit()
+
+        r_links = client.get("/admin/telegram-links")
+        assert r_links.status_code == 200
+        page_html = r_links.get_data(as_text=True)
+        assert "@W801mi" in page_html
+        assert "@@W801mi" not in page_html
+        assert "Обновить @юзернеймы" in page_html
+        assert "Как в Telegram" in page_html
+        assert "sanitizeTelegramHtml" in page_html
+        assert "без @username" in page_html
+
+        import html as _html
+        import re as _re
+        m = _re.search(r"data-payload='([^']+)'", page_html)
+        assert m, "data-payload missing"
+        payload_json = json.loads(_html.unescape(m.group(1)))
+        assert payload_json["parse_mode"] == "HTML"
+        assert "\n" in payload_json["raw_html_text"]
+        assert "<b>QA · Проверка связи</b>" in payload_json["raw_html_text"]
+        assert "<code>v3.35.2</code>" in payload_json["raw_html_text"]
+        assert payload_json["buttons"] == [[{"text": "Открыть /qa", "callback_data": "qa:menu:refresh"}]]
+
+
