@@ -539,3 +539,264 @@ body.has-imp-banner .boo-live-toast-stack {
 .boo-live-update-banner button:hover {
   background: #4338ca;
 }
+
+/* ── BooStudy Motion v3.41.0: верхний индикатор прогресса переходов ── */
+.boo-nav-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 12000;
+  height: 2.5px;
+  width: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(90deg, #4f46e5 0%, #38bdf8 60%, #818cf8 100%);
+  box-shadow: 0 0 10px rgba(79, 70, 229, 0.42);
+  border-radius: 0 999px 999px 0;
+  transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+}
+.boo-nav-progress.is-active {
+  opacity: 1;
+}
+.boo-nav-progress.is-instant {
+  transition: none !important;
+}
+.boo-nav-progress.is-done {
+  opacity: 0;
+  transition: width 0.16s ease-out, opacity 0.22s ease 0.06s;
+}
+
+/* Мягкий быстрый fade-in контента (строго без transform, чтобы не ломать fixed-элементы, сайдбар, TimeSpace и канвасы) */
+@keyframes booContentFadeIn {
+  from { opacity: 0.92; }
+  to { opacity: 1; }
+}
+html.boo-motion-ready body:not(.bs-lesson-room) .bs-dashboard-content,
+html.boo-motion-ready body:not(.bs-lesson-room) .adm-content {
+  animation: booContentFadeIn 140ms ease-out both;
+}
+
+/* Аккуратная тактильная реакция кнопок (не трогаем доску, канвасы и TimeSpace) */
+body:not(.bs-lesson-room) .btn-3d,
+body:not(.bs-lesson-room) .qa-btn,
+body:not(.bs-lesson-room) .adm-btn {
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+body:not(.bs-lesson-room) .btn-3d:active:not(:disabled),
+body:not(.bs-lesson-room) .qa-btn:active:not(:disabled),
+body:not(.bs-lesson-room) .adm-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+/* Плавное открытие оверлеев QA Center */
+.qa-modal-backdrop.is-open .qa-modal {
+  animation: booLiveEnter 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* ── Живой колокольчик уведомлений в шапке (светлая платформа) ── */
+.boo-bell-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.boo-bell-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  font-size: 18px;
+  cursor: pointer;
+  box-shadow: 0 2px 0 #e2e8f0;
+  transition: transform 0.12s ease, border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+.boo-bell-btn:hover {
+  border-color: #c7d2fe;
+  color: #4f46e5;
+  background: #f8fafc;
+}
+.boo-bell-btn:active {
+  transform: translateY(1px) scale(0.985);
+  box-shadow: none;
+}
+.boo-bell-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #e11d48;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(225, 29, 72, 0.35);
+  font-variant-numeric: tabular-nums;
+}
+.boo-bell-badge.hidden {
+  display: none !important;
+}
+.boo-bell-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 10700;
+  width: min(360px, calc(100vw - 24px));
+  border-radius: 18px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 18px 42px -12px rgba(15, 23, 42, 0.2), 0 4px 0 #e2e8f0;
+  overflow: hidden;
+}
+.boo-bell-popover.is-open {
+  animation: booLiveEnter 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.boo-bell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid #f1f5f9;
+  background: #f8fafc;
+}
+.boo-bell-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #0f172a;
+}
+.boo-bell-readall {
+  border: 0;
+  background: transparent;
+  color: #4f46e5;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 8px;
+  transition: background-color 0.14s ease, opacity 0.14s ease;
+}
+.boo-bell-readall:hover:not(:disabled) {
+  background: #eef2ff;
+}
+.boo-bell-readall:disabled {
+  color: #94a3b8;
+  cursor: default;
+  opacity: 0.7;
+}
+.boo-bell-list {
+  max-height: 340px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.boo-bell-empty {
+  padding: 24px 16px;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #64748b;
+}
+.boo-bell-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 14px;
+  border-bottom: 1px solid #f1f5f9;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+.boo-bell-item:last-child {
+  border-bottom: 0;
+}
+.boo-bell-item:hover {
+  background: #f8fafc;
+}
+.boo-bell-item.is-unread {
+  background: #f5f3ff;
+}
+.boo-bell-item.is-unread:hover {
+  background: #ede9fe;
+}
+.boo-bell-item-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.boo-bell-item-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.3;
+}
+.boo-bell-item-title > span:nth-child(1),
+.boo-bell-item-title > span:nth-child(2) {
+  min-width: 0;
+}
+.boo-bell-dot {
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4f46e5;
+}
+.boo-bell-time {
+  margin-left: auto;
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+.boo-bell-item-body {
+  margin-top: 3px;
+  font-size: 11.5px;
+  line-height: 1.38;
+  color: #475569;
+  word-break: break-word;
+}
+.boo-bell-mark {
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid #c7d2fe;
+  background: #ffffff;
+  color: #4f46e5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.boo-bell-mark:hover {
+  background: #4f46e5;
+  color: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boo-nav-progress,
+  html.boo-motion-ready body:not(.bs-lesson-room) .bs-dashboard-content,
+  html.boo-motion-ready body:not(.bs-lesson-room) .adm-content,
+  .qa-modal-backdrop.is-open .qa-modal,
+  .boo-bell-popover.is-open,
+  body:not(.bs-lesson-room) .btn-3d,
+  body:not(.bs-lesson-room) .qa-btn,
+  body:not(.bs-lesson-room) .adm-btn {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

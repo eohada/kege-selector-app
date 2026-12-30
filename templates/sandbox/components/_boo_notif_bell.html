@@ -1,0 +1,285 @@
+<div class="boo-bell-wrap" data-boo-bell-wrap>
+  <button type="button"
+          class="boo-bell-btn"
+          id="boo-notif-bell-btn"
+          aria-label="Уведомления"
+          aria-haspopup="menu"
+          aria-expanded="false"
+          title="Уведомления">
+    <i class="ph-bold ph-bell" aria-hidden="true"></i>
+    <span class="boo-bell-badge hidden" data-boo-live-notif-badge id="boo-notif-bell-badge">0</span>
+  </button>
+  <div class="boo-bell-popover" id="boo-notif-bell-popover" role="region" aria-label="Список уведомлений" hidden>
+    <div class="boo-bell-head">
+      <span class="boo-bell-title">Уведомления</span>
+      <button type="button" class="boo-bell-readall" id="boo-notif-read-all-btn" disabled>Прочитать все</button>
+    </div>
+    <div class="boo-bell-list" id="boo-notif-bell-list">
+      <div class="boo-bell-empty">Загрузка…</div>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  if (window.__booNotifBellInit) return;
+  window.__booNotifBellInit = true;
+
+  var btn = document.getElementById('boo-notif-bell-btn');
+  var pop = document.getElementById('boo-notif-bell-popover');
+  var badge = document.getElementById('boo-notif-bell-badge');
+  var listEl = document.getElementById('boo-notif-bell-list');
+  var readAllBtn = document.getElementById('boo-notif-read-all-btn');
+  if (!btn || !pop || !listEl) return;
+
+  var isOpen = false;
+  var loadedOnce = false;
+  var loading = false;
+  var currentUnread = 0;
+
+  function csrfToken() {
+    var m = document.querySelector('meta[name="csrf-token"]');
+    return m ? m.getAttribute('content') : '';
+  }
+
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+
+  function setUnread(n) {
+    currentUnread = Math.max(0, Number(n) || 0);
+    document.querySelectorAll('[data-boo-live-notif-badge]').forEach(function (el) {
+      if (currentUnread > 0) {
+        el.textContent = currentUnread > 99 ? '99+' : String(currentUnread);
+        el.classList.remove('hidden', 'd-none');
+        el.style.display = '';
+      } else {
+        el.textContent = '0';
+        el.classList.add('hidden');
+      }
+    });
+    if (readAllBtn) readAllBtn.disabled = currentUnread === 0;
+  }
+
+  function formatTime(iso) {
+    if (!iso) return '';
+    try {
+      var d = new Date(iso);
+      if (isNaN(d.getTime())) return '';
+      var now = new Date();
+      var sameDay = d.toDateString() === now.toDateString();
+      var hh = String(d.getHours()).padStart(2, '0');
+      var mm = String(d.getMinutes()).padStart(2, '0');
+      if (sameDay) return hh + ':' + mm;
+      return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0') + ' ' + hh + ':' + mm;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function renderItems(items) {
+    if (!items || !items.length) {
+      listEl.innerHTML = '<div class="boo-bell-empty">Пока нет уведомлений</div>';
+      return;
+    }
+    var html = items.map(function (it) {
+      var cls = it.is_read ? 'boo-bell-item' : 'boo-bell-item is-unread';
+      var href = it.link_url && /^(\/|https?:\/\/)/.test(String(it.link_url)) ? it.link_url : '';
+      var safeHref = href ? esc(href) : '';
+      var body = it.body ? '<div class="boo-bell-item-body">' + esc(it.body) + '</div>' : '';
+      var timeStr = formatTime(it.created_at);
+      return (
+        '<div class="' + cls + '" data-notif-id="' + Number(it.id) + '" data-notif-href="' + safeHref + '">' +
+          '<div class="boo-bell-item-main">' +
+            '<div class="boo-bell-item-title">' +
+              (!it.is_read ? '<span class="boo-bell-dot" aria-hidden="true"></span>' : '') +
+              '<span>' + esc(it.title || 'Уведомление') + '</span>' +
+              (timeStr ? '<span class="boo-bell-time">' + esc(timeStr) + '</span>' : '') +
+            '</div>' +
+            body +
+          '</div>' +
+          (!it.is_read
+            ? '<button type="button" class="boo-bell-mark" data-notif-mark="' + Number(it.id) + '" title="Отметить прочитанным" aria-label="Отметить прочитанным"><i class="ph-bold ph-check"></i></button>'
+            : '') +
+        '</div>'
+      );
+    }).join('');
+    listEl.innerHTML = html;
+  }
+
+  async function fetchCount() {
+    try {
+      var r = await fetch('/notifications/unread-count', {
+        credentials: 'same-origin',
+        headers: { 'Accept': 'application/json', 'Cache-Control': 'no-cache' },
+      });
+      if (!r.ok || r.redirected) return;
+      var d = await r.json();
+      if (d && d.success) setUnread(d.unread_count);
+    } catch (_) {}
+  }
+
+  async function fetchRecent() {
+    if (loading) return;
+    loading = true;
+    try {
+      var r = await fetch('/notifications/recent?limit=12', {
+        credentials: 'same-origin',
+        headers: { 'Accept': 'application/json', 'Cache-Control': 'no-cache' },
+      });
+      if (!r.ok || r.redirected) return;
+      var d = await r.json();
+      if (d && d.success) {
+        loadedOnce = true;
+        setUnread(d.unread_count);
+        renderItems(d.items || []);
+      }
+    } catch (_) {
+      if (!loadedOnce) listEl.innerHTML = '<div class="boo-bell-empty">Не удалось загрузить</div>';
+    } finally {
+      loading = false;
+    }
+  }
+
+  async function markRead(id, rowEl) {
+    try {
+      var r = await fetch('/notifications/' + encodeURIComponent(id) + '/read', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Accept': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          'X-CSRFToken': csrfToken(),
+        },
+      });
+      if (!r.ok) return false;
+      var d = await r.json().catch(function () { return {}; });
+      if (d && d.success) {
+        if (rowEl) {
+          rowEl.classList.remove('is-unread');
+          var dot = rowEl.querySelector('.boo-bell-dot');
+          if (dot) dot.remove();
+          var mark = rowEl.querySelector('[data-notif-mark]');
+          if (mark) mark.remove();
+        }
+        if (typeof d.unread_count === 'number') setUnread(d.unread_count);
+        else setUnread(currentUnread - 1);
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function setOpen(next) {
+    isOpen = !!next;
+    pop.hidden = !isOpen;
+    btn.setAttribute('aria-expanded', String(isOpen));
+    if (isOpen) {
+      pop.classList.add('is-open');
+      fetchRecent();
+    } else {
+      pop.classList.remove('is-open');
+    }
+  }
+
+  btn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    setOpen(!isOpen);
+  });
+
+  if (readAllBtn) {
+    readAllBtn.addEventListener('click', async function (e) {
+      e.stopPropagation();
+      readAllBtn.disabled = true;
+      try {
+        var r = await fetch('/notifications/read-all', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Accept': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            'X-CSRFToken': csrfToken(),
+          },
+        });
+        if (r.ok) {
+          var d = await r.json().catch(function () { return {}; });
+          if (d && d.success) {
+            setUnread(0);
+            listEl.querySelectorAll('.boo-bell-item.is-unread').forEach(function (row) {
+              row.classList.remove('is-unread');
+              var dot = row.querySelector('.boo-bell-dot');
+              if (dot) dot.remove();
+              var mark = row.querySelector('[data-notif-mark]');
+              if (mark) mark.remove();
+            });
+            if (window.BooLive && typeof window.BooLive.toast === 'function') {
+              window.BooLive.toast({ title: 'Все уведомления прочитаны', kind: 'success' });
+            }
+            return;
+          }
+        }
+        readAllBtn.disabled = currentUnread === 0;
+      } catch (_) {
+        readAllBtn.disabled = currentUnread === 0;
+      }
+    });
+  }
+
+  listEl.addEventListener('click', async function (e) {
+    var markBtn = e.target.closest('[data-notif-mark]');
+    if (markBtn) {
+      e.stopPropagation();
+      var mid = markBtn.getAttribute('data-notif-mark');
+      var mrow = markBtn.closest('.boo-bell-item');
+      await markRead(mid, mrow);
+      return;
+    }
+    var row = e.target.closest('.boo-bell-item');
+    if (!row) return;
+    var nid = row.getAttribute('data-notif-id');
+    var href = row.getAttribute('data-notif-href');
+    if (row.classList.contains('is-unread') && nid) {
+      await markRead(nid, row);
+    }
+    if (href) window.location.href = href;
+  });
+
+  document.addEventListener('click', function (e) {
+    if (!isOpen) return;
+    if (!e.target.closest('[data-boo-bell-wrap]')) setOpen(false);
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && isOpen) {
+      setOpen(false);
+      btn.focus();
+    }
+  });
+
+  function attachLive() {
+    if (!window.BooLive || typeof window.BooLive.on !== 'function') return;
+    window.BooLive.on('notification.created', function () {
+      // boo-live.js already bumps [data-boo-live-notif-badge]; keep internal counter in sync and refresh popover if open
+      var domVal = badge ? (parseInt((badge.textContent || '0').replace(/\D+/g, ''), 10) || 0) : 0;
+      currentUnread = Math.max(currentUnread + 1, domVal);
+      if (readAllBtn) readAllBtn.disabled = currentUnread === 0;
+      if (isOpen) fetchRecent();
+    });
+  }
+
+  window.BooNotifBell = {
+    refreshCount: fetchCount,
+    refreshList: fetchRecent,
+    setUnread: setUnread,
+    isOpen: function () { return isOpen; },
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () { fetchCount(); attachLive(); }, { once: true });
+  } else {
+    fetchCount();
+    attachLive();
+  }
+})();
+</script>

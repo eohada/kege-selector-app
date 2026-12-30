@@ -67,7 +67,7 @@
                                 </button>
                             </form>
                             <form method="post" action="{{ url_for('reminders.reminder_delete', reminder_id=r.reminder_id) }}"
-                                  onsubmit="return confirm('Удалить напоминание?');">
+                                  data-boo-confirm="Удалить напоминание?" data-boo-confirm-title="Удаление напоминания" data-boo-confirm-danger="1">
                                 {% if csrf_token %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
                                 <button type="submit" class="px-3 py-1.5 rounded-lg text-xs font-bold text-red-600 border border-red-200 hover:bg-red-50">
                                     Удалить
@@ -82,4 +82,25 @@
         {% endif %}
     </div>
 </div>
+<script>
+document.addEventListener('submit', async function (e) {
+    const form = e.target;
+    if (!form || !form.dataset || !form.dataset.booConfirm || form.dataset.booConfirmed === '1') return;
+    e.preventDefault();
+    const ok = window.BooLive && typeof window.BooLive.confirm === 'function'
+        ? await window.BooLive.confirm({
+            title: form.dataset.booConfirmTitle || 'Подтвердите действие',
+            message: form.dataset.booConfirm,
+            confirmText: 'Удалить',
+            danger: form.dataset.booConfirmDanger === '1',
+        })
+        : (window.BooNotify && typeof window.BooNotify.confirm === 'function'
+            ? await window.BooNotify.confirm(form.dataset.booConfirm)
+            : false);
+    if (ok) {
+        form.dataset.booConfirmed = '1';
+        form.submit();
+    }
+});
+</script>
 {% endblock %}

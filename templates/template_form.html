@@ -186,18 +186,18 @@
                     window.location.href = '{{ url_for('templates.templates_list') }}';
                 }, 400);
             } else {
-                alert(data.error || 'Ошибка при сохранении');
+                _tplToast(data.error || 'Ошибка при сохранении', 'error');
             }
         } catch (error) {
             console.error('Ошибка:', error);
-            alert('Ошибка при сохранении шаблона');
+            _tplToast('Ошибка при сохранении шаблона', 'error');
         }
     });
     {% else %}
     async function saveManualTemplate() {
         const name = (document.getElementById('name') || {}).value ? document.getElementById('name').value.trim() : '';
         if (!name) {
-            alert('Введите название шаблона');
+            _tplToast('Введите название шаблона', 'warning');
             document.getElementById('name') && document.getElementById('name').focus();
             return;
         }
@@ -207,7 +207,7 @@
 
         const cards = document.querySelectorAll('.task-card-entry');
         if (!cards || cards.length === 0) {
-            alert('Добавьте хотя бы одно задание');
+            _tplToast('Добавьте хотя бы одно задание', 'warning');
             return;
         }
 
@@ -225,7 +225,7 @@
             }
         });
         if (hasError) {
-            alert('Заполните текст всех заданий');
+            _tplToast('Заполните текст всех заданий', 'warning');
             return;
         }
 
@@ -245,13 +245,21 @@
                     window.location.href = '{{ url_for('templates.templates_list') }}';
                 }, 400);
             } else {
-                alert((data && data.error) ? data.error : 'Ошибка при сохранении');
+                _tplToast((data && data.error) ? data.error : 'Ошибка при сохранении', 'error');
             }
         } catch (e) {
             console.error(e);
-            alert('Ошибка сети');
+            _tplToast('Ошибка сети', 'error');
         }
     }
     {% endif %}
+    function _tplToast(msg, kind) {
+        if (window.BooLive && typeof window.BooLive.toast === 'function') {
+            window.BooLive.toast({ title: String(msg || ''), kind: kind || 'info' });
+        } else if (window.toast) {
+            const fn = kind === 'success' ? window.toast.success : (kind === 'warning' ? window.toast.warning : window.toast.error);
+            if (typeof fn === 'function') fn(String(msg || ''));
+        }
+    }
 </script>
 {% endblock %}

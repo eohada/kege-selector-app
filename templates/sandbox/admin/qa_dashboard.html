@@ -1283,7 +1283,7 @@
         credentials: 'same-origin',
         headers: { 'Cache-Control': 'no-cache', 'X-Boo-Live-Partial': '1' },
       });
-      if (!resp.ok) return;
+      if (!resp.ok || resp.redirected) return;
       const html = await resp.text();
       const doc = new DOMParser().parseFromString(html, 'text/html');
 
@@ -1343,6 +1343,11 @@
           const svEl = document.getElementById('qa-bug-filter-sev');
           if (stEl && prevStatus) stEl.value = prevStatus;
           if (svEl && prevSev) svEl.value = prevSev;
+          if (typeof activeQueueKind !== 'undefined') {
+            curPanel.querySelectorAll('[data-queue-kind]').forEach((b) => {
+              b.classList.toggle('is-active', b.dataset.queueKind === activeQueueKind);
+            });
+          }
           prevCheckedBugs.forEach((v) => {
             const c = curPanel.querySelector(`.qa-bug-chk[value="${CSS.escape(v)}"]`);
             if (c) c.checked = true;

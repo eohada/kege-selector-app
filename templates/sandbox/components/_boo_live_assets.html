@@ -2,3 +2,4 @@
 <script type="application/json" id="boo-live-boot">{{ boo_live_config | tojson }}</script>
 <script defer src="{{ url_for('static', filename='js/boo-live.js') }}?v={{ asset_ver('js/boo-live.js') }}"></script>
 {% endif %}
+<script defer src="{{ url_for('static', filename='js/boo-motion.js') }}?v={{ asset_ver('js/boo-motion.js') }}"></script>

@@ -588,8 +588,13 @@ function handleFileUpload(file) {
   });
 }
 
-function deleteAttachment(attId) {
-  if (!confirm('Удалить вложение?')) return;
+async function deleteAttachment(attId) {
+  const ok = window.BooLive && typeof window.BooLive.confirm === 'function'
+    ? await window.BooLive.confirm({ title: 'Удаление вложения', message: 'Удалить вложение?', confirmText: 'Удалить', danger: true })
+    : (window.BooNotify && typeof window.BooNotify.confirm === 'function'
+      ? await window.BooNotify.confirm('Удалить вложение?')
+      : false);
+  if (!ok) return;
 
   const formData = new FormData();
   formData.append('csrf_token', csrfToken);

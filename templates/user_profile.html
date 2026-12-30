@@ -808,7 +808,12 @@ layout-teacher bg-boo-bg text-boo-textMain
     }
     
     async function unlinkTelegram() {
-        if (!confirm('Вы уверены, что хотите отвязать Telegram? Вы перестанете получать важные уведомления.')) return;
+        const ok = window.BooLive && typeof window.BooLive.confirm === 'function'
+            ? await window.BooLive.confirm({ title: 'Отвязка Telegram', message: 'Вы уверены, что хотите отвязать Telegram? Вы перестанете получать важные уведомления.', confirmText: 'Отвязать', danger: true })
+            : (window.BooNotify && typeof window.BooNotify.confirm === 'function'
+                ? await window.BooNotify.confirm('Отвязать Telegram? Вы перестанете получать важные уведомления.')
+                : false);
+        if (!ok) return;
         try {
             const resp = await fetch('/api/telegram/unlink', { method: 'POST', headers: { 'X-CSRFToken': getCsrfToken() } });
             const data = await resp.json();

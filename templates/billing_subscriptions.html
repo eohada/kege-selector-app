@@ -96,9 +96,10 @@
                 </div>
                 <div style="display:flex; gap:.5rem; flex-wrap: wrap;">
                     {% if s.status != 'cancelled' %}
-                    <form method="POST" action="{{ url_for('billing.billing_subscription_cancel', subscription_id=s.subscription_id) }}">
+                    <form method="POST" action="{{ url_for('billing.billing_subscription_cancel', subscription_id=s.subscription_id) }}"
+                          data-boo-confirm="Отменить подписку?" data-boo-confirm-title="Отмена подписки" data-boo-confirm-danger="1">
                         {% if csrf_token %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
-                        <button class="neo-button outline sm" type="submit" onclick="return confirm('Отменить подписку?')">Отменить</button>
+                        <button class="neo-button outline sm" type="submit">Отменить</button>
                     </form>
                     {% endif %}
                 </div>
@@ -110,4 +111,25 @@
     </section>
 </div>
 </main>
+<script>
+document.addEventListener('submit', async function (e) {
+    const form = e.target;
+    if (!form || !form.dataset || !form.dataset.booConfirm || form.dataset.booConfirmed === '1') return;
+    e.preventDefault();
+    const ok = window.BooLive && typeof window.BooLive.confirm === 'function'
+        ? await window.BooLive.confirm({
+            title: form.dataset.booConfirmTitle || 'Подтвердите действие',
+            message: form.dataset.booConfirm,
+            confirmText: 'Отменить подписку',
+            danger: form.dataset.booConfirmDanger === '1',
+        })
+        : (window.BooNotify && typeof window.BooNotify.confirm === 'function'
+            ? await window.BooNotify.confirm(form.dataset.booConfirm)
+            : false);
+    if (ok) {
+        form.dataset.booConfirmed = '1';
+        form.submit();
+    }
+});
+</script>
 {% endblock %}

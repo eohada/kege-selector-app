@@ -1274,7 +1274,7 @@ async function refreshUsersSectionSmooth(opts) {
       credentials: 'same-origin',
       headers: { 'Cache-Control': 'no-cache', 'X-Boo-Live-Partial': '1' },
     });
-    if (!resp.ok) return;
+    if (!resp.ok || resp.redirected) return;
     const html = await resp.text();
     const doc = new DOMParser().parseFromString(html, 'text/html');
 
@@ -1317,14 +1317,17 @@ async function refreshUsersSectionSmooth(opts) {
       const wasActive = curUsersTab.classList.contains('is-active');
       curUsersTab.innerHTML = nextUsersTab.innerHTML;
       curUsersTab.classList.toggle('is-active', wasActive);
+      curUsersTab.setAttribute('aria-selected', String(wasActive));
     }
     const curRoleFilter = document.getElementById('users-role-filter');
     const nextRoleFilter = doc.getElementById('users-role-filter');
     if (curRoleFilter && nextRoleFilter) {
-      const activeRole = curRoleFilter.querySelector('.is-active')?.dataset.role || 'all';
+      const activeRole = (typeof currentRoleFilter !== 'undefined' && currentRoleFilter)
+        ? currentRoleFilter
+        : (curRoleFilter.querySelector('.is-active')?.dataset.roleBtn || 'all');
       curRoleFilter.innerHTML = nextRoleFilter.innerHTML;
       curRoleFilter.querySelectorAll('button').forEach((b) => {
-        b.classList.toggle('is-active', (b.dataset.role || 'all') === activeRole);
+        b.classList.toggle('is-active', (b.dataset.roleBtn || 'all') === activeRole);
       });
     }
     if (typeof syncPendingBulkBar === 'function') syncPendingBulkBar();

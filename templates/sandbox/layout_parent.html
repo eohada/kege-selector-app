@@ -77,7 +77,7 @@
         <div class="flex flex-col gap-3 flex-1 w-full px-3">
             
             <!-- 1. Мои дети -->
-            <a href="/parents/dashboard" class="w-full aspect-square rounded-[1rem] {% if request.path in ['/parents/dashboard', '/parents', '/parent/dashboard'] %}bg-amber-50 text-amber-600 border border-amber-200/60 shadow-sm relative{% else %}bg-transparent hover:bg-slate-100 text-slate-400 hover:text-slate-700{% endif %} flex flex-col justify-center items-center gap-1 transition-all group" title="👨👩👧 Мои дети">
+            <a href="/parents/dashboard" class="w-full aspect-square rounded-[1rem] {% if request.path in ['/parents/dashboard', '/parents', '/parent/dashboard'] %}bg-amber-50 text-amber-600 border border-amber-200/60 shadow-sm relative{% else %}bg-transparent hover:bg-slate-100 text-slate-400 hover:text-slate-700{% endif %} flex flex-col justify-center items-center gap-1 transition-all group" title="Мои дети">
                 <i class="ph-bold ph-users-three text-xl"></i>
                 {% if request.path in ['/parents/dashboard', '/parents', '/parent/dashboard'] %}
                 <div class="absolute left-0 w-1.5 h-6 bg-amber-500 rounded-r-md -ml-[calc(0.75rem+1px)]"></div>
@@ -85,7 +85,7 @@
             </a>
 
             <!-- 2. Расписание -->
-            <a href="/parents/schedule" class="w-full aspect-square rounded-[1rem] {% if request.path in ['/parents/schedule', '/parent/schedule'] %}bg-amber-50 text-amber-600 border border-amber-200/60 shadow-sm relative{% else %}bg-transparent hover:bg-slate-100 text-slate-400 hover:text-slate-700{% endif %} flex flex-col justify-center items-center gap-1 transition-all group" title="📅 Расписание">
+            <a href="/parents/schedule" class="w-full aspect-square rounded-[1rem] {% if request.path in ['/parents/schedule', '/parent/schedule'] %}bg-amber-50 text-amber-600 border border-amber-200/60 shadow-sm relative{% else %}bg-transparent hover:bg-slate-100 text-slate-400 hover:text-slate-700{% endif %} flex flex-col justify-center items-center gap-1 transition-all group" title="Расписание">
                 <i class="ph-bold ph-calendar-blank text-xl"></i>
                 {% if request.path in ['/parents/schedule', '/parent/schedule'] %}
                 <div class="absolute left-0 w-1.5 h-6 bg-amber-500 rounded-r-md -ml-[calc(0.75rem+1px)]"></div>
@@ -93,7 +93,7 @@
             </a>
 
             <!-- 3. FAQ -->
-            <a href="/parents/faq" class="w-full aspect-square rounded-[1rem] {% if request.path in ['/parents/faq', '/parent/faq'] %}bg-amber-50 text-amber-600 border border-amber-200/60 shadow-sm relative{% else %}bg-transparent hover:bg-slate-100 text-slate-400 hover:text-slate-700{% endif %} flex flex-col justify-center items-center gap-1 transition-all group" title="❓ FAQ">
+            <a href="/parents/faq" class="w-full aspect-square rounded-[1rem] {% if request.path in ['/parents/faq', '/parent/faq'] %}bg-amber-50 text-amber-600 border border-amber-200/60 shadow-sm relative{% else %}bg-transparent hover:bg-slate-100 text-slate-400 hover:text-slate-700{% endif %} flex flex-col justify-center items-center gap-1 transition-all group" title="FAQ">
                 <i class="ph-bold ph-question text-xl"></i>
                 {% if request.path in ['/parents/faq', '/parent/faq'] %}
                 <div class="absolute left-0 w-1.5 h-6 bg-amber-500 rounded-r-md -ml-[calc(0.75rem+1px)]"></div>
@@ -102,7 +102,7 @@
 
             {% if current_user is defined and current_user and current_user.is_authenticated and (current_user.role|upper in ['CREATOR', 'ADMIN'] or current_user.is_admin() or current_user.is_creator()) %}
             <!-- 🛡️ Панель управления (Админка) -->
-            <a href="/admin/users" class="w-full aspect-square rounded-[1rem] {% if request.path.startswith('/admin') %}bg-rose-50 text-rose-600 border border-rose-200/80 shadow-sm relative{% else %}bg-transparent hover:bg-rose-50/80 text-rose-500 hover:text-rose-700{% endif %} flex flex-col justify-center items-center gap-1 transition-all group" title="🏛️ Панель управления (Админка)">
+            <a href="/admin/users" class="w-full aspect-square rounded-[1rem] {% if request.path.startswith('/admin') %}bg-rose-50 text-rose-600 border border-rose-200/80 shadow-sm relative{% else %}bg-transparent hover:bg-rose-50/80 text-rose-500 hover:text-rose-700{% endif %} flex flex-col justify-center items-center gap-1 transition-all group" title="Панель управления (Админка)">
                 <i class="ph-bold ph-shield-check text-xl"></i>
                 {% if request.path.startswith('/admin') %}
                 <div class="absolute left-0 w-1.5 h-6 bg-rose-600 rounded-r-md -ml-[calc(0.75rem+1px)]"></div>
@@ -114,7 +114,7 @@
 
         <!-- Parent Profile Link -->
         <div class="mt-auto w-full px-3">
-            <a href="/workspace/profile" class="w-full aspect-square rounded-[1rem] {% if request.path.startswith('/workspace/profile') %}border-2 border-amber-500 shadow-md ring-2 ring-amber-500/20{% else %}border-2 border-slate-200 hover:border-amber-300{% endif %} overflow-hidden cursor-pointer transition-all relative block" title="👤 Профиль родителя: {{ current_user.username if (current_user is defined and current_user and current_user.is_authenticated) else 'Родитель' }}">
+            <a href="/workspace/profile" class="w-full aspect-square rounded-[1rem] {% if request.path.startswith('/workspace/profile') %}border-2 border-amber-500 shadow-md ring-2 ring-amber-500/20{% else %}border-2 border-slate-200 hover:border-amber-300{% endif %} overflow-hidden cursor-pointer transition-all relative block" title="Профиль родителя: {{ current_user.username if (current_user is defined and current_user and current_user.is_authenticated) else 'Родитель' }}">
                 <img src="{% if current_user is defined and current_user and current_user.avatar_url %}{{ current_user.avatar_url }}{% else %}{{ url_for('static', filename='images/default-avatar.svg') }}{% endif %}" class="w-full h-full object-cover" alt="Аватар профиля">
                 <div class="absolute top-1 right-1 w-2.5 h-2.5 bg-emerald-500 border-2 border-white rounded-full"></div>
             </a>

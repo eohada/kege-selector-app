@@ -366,7 +366,7 @@
             if (createAssignmentBtn) {
                 createAssignmentBtn.addEventListener('click', function() {
                     const selectedTasks = Array.from(document.querySelectorAll('.task-checkbox:checked')).map(cb => parseInt(cb.value));
-                    if (selectedTasks.length === 0) { if (typeof toast !== 'undefined' && toast) { toast.warning('Выберите хотя бы одно задание'); } else { alert('Выберите хотя бы одно задание'); } return; }
+                    if (selectedTasks.length === 0) { if (typeof toast !== 'undefined' && toast) { toast.warning('Выберите хотя бы одно задание'); } else if (window.BooLive && typeof window.BooLive.toast === 'function') { window.BooLive.toast({ title: 'Выберите хотя бы одно задание', kind: 'warning' }); } return; }
                     showCreateAssignmentModal(selectedTasks);
                 });
             }
@@ -459,7 +459,7 @@
                 else if (error.message && error.message.includes('504')) errorMessage = 'Превышено время ожидания. Попробуйте еще раз.';
                 else if (error.name === 'AbortError') errorMessage = 'Превышено время ожидания ответа. Попробуйте еще раз.';
                 else if (error.message && error.message.includes('fetch')) errorMessage = 'Ошибка соединения с сервером. Проверьте интернет-соединение.';
-                if (typeof toast !== 'undefined' && toast) toast.error(errorMessage); else if (window.toast) window.toast.error(errorMessage); else if (typeof showTemporaryNotification === 'function') showTemporaryNotification(errorMessage, 'error'); else alert(errorMessage);
+                if (typeof toast !== 'undefined' && toast) toast.error(errorMessage); else if (window.toast) window.toast.error(errorMessage); else if (typeof showTemporaryNotification === 'function') showTemporaryNotification(errorMessage, 'error'); else if (window.BooLive && typeof window.BooLive.toast === 'function') window.BooLive.toast({ title: errorMessage, kind: 'error' });
                 buttons.forEach(btn => btn.disabled = false);
             });
         }
@@ -534,7 +534,7 @@
                 if (error.message && error.message.includes('502')) errorMessage = 'Сервер временно недоступен.';
                 else if (error.name === 'AbortError') errorMessage = 'Превышено время ожидания.';
                 else if (error.message && error.message.includes('fetch')) errorMessage = 'Ошибка соединения.';
-                if (typeof toast !== 'undefined' && toast) toast.error(errorMessage); else if (window.toast) window.toast.error(errorMessage); else if (typeof showTemporaryNotification === 'function') showTemporaryNotification(errorMessage, 'error'); else alert(errorMessage);
+                if (typeof toast !== 'undefined' && toast) toast.error(errorMessage); else if (window.toast) window.toast.error(errorMessage); else if (typeof showTemporaryNotification === 'function') showTemporaryNotification(errorMessage, 'error'); else if (window.BooLive && typeof window.BooLive.toast === 'function') window.BooLive.toast({ title: errorMessage, kind: 'error' });
             });
         }
     </script>

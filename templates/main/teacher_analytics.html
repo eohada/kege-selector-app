@@ -298,6 +298,14 @@
         return meta ? meta.getAttribute('content') : '';
     }
 
+    function _analyticsToast(msg, kind) {
+        if (window.BooLive && typeof window.BooLive.toast === 'function') {
+            window.BooLive.toast({ title: String(msg || ''), kind: kind || 'info' });
+        } else if (window.toast) {
+            (kind === 'success' ? window.toast.success : window.toast.error)(String(msg || ''));
+        }
+    }
+
     async function sendTelegramReminder(studentId, name) {
         try {
             const response = await fetch(`/api/teacher/students/${studentId}/remind`, {
@@ -309,13 +317,13 @@
             });
             const data = await response.json();
             if (response.ok && data.status === 'success') {
-                alert(`🚀 ${data.message || 'Напоминание отправлено'}`);
+                _analyticsToast(data.message || 'Напоминание отправлено', 'success');
             } else {
-                alert(`⚠️ ${data.message || 'Ошибка отправки напоминания'}`);
+                _analyticsToast(data.message || 'Ошибка отправки напоминания', 'warning');
             }
         } catch (err) {
             console.error(err);
-            alert('Сетевая ошибка при отправке напоминания');
+            _analyticsToast('Сетевая ошибка при отправке напоминания', 'error');
         }
     }
 </script>

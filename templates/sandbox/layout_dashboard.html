@@ -187,8 +187,12 @@
         {% if oristera_next_switch_enabled %}
         <!-- Oristera Next Entry Switcher Button -->
         <a href="/oristera/toggle?to=oristera" class="btn-3d px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl border-b-[3px] border-indigo-900 flex items-center gap-1.5 no-underline shadow-sm transition-all" title="Перейти в новую вселенную Oristera Next">
-          <span>✨ Oristera Next</span>
+          <i class="ph-bold ph-sparkle" aria-hidden="true"></i>
+          <span>Oristera Next</span>
         </a>
+        {% endif %}
+        {% if current_user.is_authenticated and not dashboard_admin_shell %}
+          {% include 'sandbox/components/_boo_notif_bell.html' %}
         {% endif %}
         <div class="bs-dashboard-profile-wrap" data-profile-menu-wrap>
           <button class="bs-dashboard-topbar-profile" type="button" aria-haspopup="menu" aria-expanded="false" data-profile-menu-trigger>

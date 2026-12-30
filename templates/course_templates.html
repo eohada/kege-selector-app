@@ -12,7 +12,7 @@
 document.querySelectorAll('[data-template-id]').forEach((button) => button.addEventListener('click', () => {
   const courseId = new URLSearchParams(location.search).get('course_id');
   if (!courseId) { window.location.href = '{{ url_for("courses.course_plan_wizard", course_id=0) }}'.replace('/0/', '/'); return; }
-  fetch(`/courses/${courseId}/apply-template/${button.dataset.templateId}`, {method:'POST', headers:{'Content-Type':'application/json'}}).then(r => r.json()).then(data => { if (!data.success) throw new Error(data.error || 'Не удалось применить шаблон'); location.href = `/courses/${courseId}`; }).catch(error => alert(error.message));
+  fetch(`/courses/${courseId}/apply-template/${button.dataset.templateId}`, {method:'POST', headers:{'Content-Type':'application/json'}}).then(r => r.json()).then(data => { if (!data.success) throw new Error(data.error || 'Не удалось применить шаблон'); location.href = `/courses/${courseId}`; }).catch(error => { if (window.BooLive && typeof window.BooLive.toast === 'function') window.BooLive.toast({ title: error.message || 'Ошибка', kind: 'error' }); else if (window.toast) window.toast.error(error.message || 'Ошибка'); });
 }));
 </script>
 {% endblock %}

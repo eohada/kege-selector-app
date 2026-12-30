@@ -570,7 +570,12 @@ async function copyCreatorTelegramCode() {
 }
 
 async function unlinkCreatorTelegram() {
-    if (!confirm('Отвязать Telegram? Вы перестанете получать уведомления.')) return;
+    const ok = window.BooLive && typeof window.BooLive.confirm === 'function'
+        ? await window.BooLive.confirm({ title: 'Отвязка Telegram', message: 'Отвязать Telegram? Вы перестанете получать уведомления.', confirmText: 'Отвязать', danger: true })
+        : (window.BooNotify && typeof window.BooNotify.confirm === 'function'
+            ? await window.BooNotify.confirm('Отвязать Telegram? Вы перестанете получать уведомления.')
+            : false);
+    if (!ok) return;
     try {
         const resp = await fetch('/api/telegram/unlink', {
             method: 'POST',
