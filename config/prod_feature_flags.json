@@ -1,0 +1,31 @@
+{
+  "_meta": {
+    "description": "Sanitized non-secret UI and feature flags mirrored from prod boostudy_web_green for local/Playwright parity",
+    "generated_from": "boostudy_web_green",
+    "rules": {
+      "admin_only_dark_theme": true,
+      "oristera_next_visible_on_prod": false
+    },
+    "sandbox_overrides": {
+      "APP_ENV_MODE": "sandbox",
+      "ENVIRONMENT": "sandbox",
+      "SANDBOX_MODE": "1"
+    },
+    "source_host": "prod-01.boostudy.ru"
+  },
+  "flags": {
+    "AUTO_DB_SCHEMA_SYNC": "0",
+    "BOOSTUDY_BACKGROUND_WORKERS_ENABLED": "0",
+    "BOOSTUDY_TIMESPACE_PERSONAL_ENABLED": "1",
+    "BOOSTUDY_TIMESPACE_PROD_OPT_IN": "1",
+    "BOOSTUDY_TIMESPACE_REMINDERS_ENABLED": "1",
+    "BOOSTUDY_TIMESPACE_STUDENT_V4_ENABLED": "1",
+    "BOOSTUDY_TIMESPACE_TEACHER_V5_ENABLED": "1",
+    "DISABLE_BACKGROUND_WORKERS": "1",
+    "LIVEKIT_MODE": "pilot",
+    "LIVEKIT_PILOT_USER_IDS": "3,137,150,151",
+    "MAINTENANCE_ENABLED": "false",
+    "ORISTERA_EVENTS_ENV": "production",
+    "ORISTERA_NEXT_SWITCH_ENABLED": "0"
+  }
+}

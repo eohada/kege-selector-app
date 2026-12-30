@@ -127,7 +127,10 @@
       const d = new Date(iso);
       if (isNaN(d.getTime())) return '';
       const tzMeta = document.querySelector('meta[name="user-timezone-effective"]');
-      const tz = (tzMeta && tzMeta.getAttribute('content')) || 'Europe/Moscow';
+      const tz =
+        (window.BooTimezone && typeof window.BooTimezone.getViewerTz === 'function' && window.BooTimezone.getViewerTz()) ||
+        (tzMeta && tzMeta.getAttribute('content')) ||
+        'Europe/Moscow';
       return new Intl.DateTimeFormat('ru-RU', {
         timeZone: tz,
         day: 'numeric',

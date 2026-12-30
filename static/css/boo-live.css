@@ -16,8 +16,14 @@
   --boo-live-pulse-ok-fill: rgba(16, 185, 129, 0.1);
 }
 
-[data-theme="dark"],
-html.dark {
+/* Тёмная тема для BooStudy Live разрешена СТРОГО только внутри админки (/admin/*, layout_admin_v2.html).
+   На основной платформе (student, teacher, parent, tester) всегда используется светлая палитра,
+   даже если в localStorage остался ключ темы после визита в админку. */
+body.bs-admin-shell[data-theme="dark"],
+html[data-theme="dark"] body.bs-admin-shell,
+html.dark body.bs-admin-shell,
+html[data-admin-theme="dark"] body.bs-admin-shell,
+.admin-v2[data-theme="dark"] {
   --boo-live-toast-bg: rgba(17, 24, 39, 0.94);
   --boo-live-toast-border: rgba(148, 163, 184, 0.18);
   --boo-live-toast-text: #f1f5f9;
@@ -44,6 +50,15 @@ html.dark {
   gap: 10px;
   width: min(368px, calc(100vw - 28px));
   pointer-events: none;
+}
+
+/* Не перекрываем QA-док и плашку имперсонации */
+body:has(#qa-unified-dock) .boo-live-toast-stack {
+  bottom: 72px;
+}
+
+body.has-imp-banner .boo-live-toast-stack {
+  bottom: 120px;
 }
 
 .boo-live-toast {

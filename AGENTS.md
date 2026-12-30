@@ -475,3 +475,10 @@ STOP EXPLORING. EDIT.
 ## Infrastructure & Development Handbook
 
 Для задач разработки, production, Sandbox, мониторинга и восстановления сначала сверяйте фактические контуры, безопасные границы и штатные процедуры с [Infrastructure & Development Handbook](docs/operations/INFRASTRUCTURE_DEVELOPMENT_HANDBOOK.md). Актуальные runtime-факты находятся в Infrastructure Registry и Production Release Manifest; не выводите их только из Git HEAD. Tutor Core — STRICT NO-TOUCH.
+
+## Визуальная проверка и паритет с production (обязательные правила)
+
+- **Основная платформа — ТОЛЬКО светлая тема.** Тёмная тема поддерживается исключительно в админке (`/admin/*`, `layout_admin_v2.html`). Запрещено форсировать dark-режим в Playwright или CSS на не-админских страницах (`student`, `teacher`, `parent`, `tester`).
+- **Локальные Playwright-проверки обязаны загружать `config/prod_feature_flags.json`** через `tests/helpers/prod_parity.py` (либо выполняться прямо на `sandbox.boostudy.ru`) и проверять отсутствие legacy-fallback шаблонов (`sandbox/student_schedule.html`, `sandbox/teacher_schedule_temporal_canvas.html`, кнопки `Oristera Next` вне `local`).
+- Перед релизами проверять отсутствие дрейфа флагов командой `python3 scripts/sync_prod_ui_flags.py --check`.
+
