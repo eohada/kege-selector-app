@@ -242,6 +242,9 @@ def resolve_block_result(
     fix_version: str | None = None,
     fix_commit: str | None = None,
     target_verdict: str = "PENDING",
+    actor_id: int | None = None,
+    actor_username: str | None = None,
+    notify_tg: bool = True,
 ) -> dict[str, Any]:
     """Creator removes a BLOCK and sends the case back to retest (PENDING/RETEST)."""
     ensure_qa_v333_schema()
@@ -267,6 +270,16 @@ def resolve_block_result(
         run.status = metrics["readiness"]
         run.updated_at = moscow_now()
     db.session.commit()
+    if notify_tg:
+        try:
+            from app.qa.bot_service import notify_qa_block_retest_requested
+            tc = db.session.get(TestCase, rr.test_case_id)
+            notify_qa_block_retest_requested(
+                rr, run, tc, fix_version=fix_version, fix_note=note_clean,
+                actor_id=actor_id, actor_username=actor_username,
+            )
+        except Exception as exc:
+            logger.warning("qa block retest TG notify skipped: %s", exc)
     return serialize_block_item(rr, include_screenshot=False)
 
 
@@ -527,6 +540,8 @@ def create_test_run(
     priorities: list[str] | None = None,
     roles: list[str] | None = None,
     created_by_id: int | None = None,
+    actor_username: str | None = None,
+    notify_tg: bool = True,
 ) -> QATestRun:
     ensure_qa_v333_schema()
     ver = (app_version or get_app_version()).strip()
@@ -601,6 +616,12 @@ def create_test_run(
             verdict="PENDING",
         ))
     db.session.commit()
+    if notify_tg:
+        try:
+            from app.qa.bot_service import notify_qa_run_created
+            notify_qa_run_created(run, len(cases), actor_id=created_by_id, actor_username=actor_username)
+        except Exception as exc:
+            logger.warning("qa run created TG notify skipped: %s", exc)
     return run
 
 
@@ -618,6 +639,8 @@ def record_run_result(
     bug_report_id: int | None = None,
     tested_by_id: int | None = None,
     duration_sec: int | None = None,
+    actor_username: str | None = None,
+    notify_tg: bool = True,
 ) -> dict[str, Any]:
     ensure_qa_v333_schema()
     run = db.session.get(QATestRun, int(run_id))
@@ -668,10 +691,22 @@ def record_run_result(
     run.status = metrics["readiness"]
     run.updated_at = moscow_now()
     db.session.commit()
+    if notify_tg and v == "BLOCKED":
+        try:
+            from app.qa.bot_service import notify_qa_block_created
+            notify_qa_block_created(row, run, tc, actor_id=tested_by_id, actor_username=actor_username)
+        except Exception as exc:
+            logger.warning("qa block created TG notify skipped: %s", exc)
     return serialize_test_run(run, include_results=True)
 
 
-def create_rich_bug_report(data: dict[str, Any], *, reporter_id: int | None = None) -> BugReport:
+def create_rich_bug_report(
+    data: dict[str, Any],
+    *,
+    reporter_id: int | None = None,
+    actor_username: str | None = None,
+    notify_tg: bool = True,
+) -> BugReport:
     ensure_qa_v333_schema()
     title = str(data.get("title") or "").strip()
     if not title:
@@ -724,6 +759,12 @@ def create_rich_bug_report(data: dict[str, Any], *, reporter_id: int | None = No
             rr.verdict = "FAILED"
             rr.updated_at = moscow_now()
     db.session.commit()
+    if notify_tg:
+        try:
+            from app.qa.bot_service import notify_qa_bug_created
+            notify_qa_bug_created(br, actor_id=reporter_id, actor_username=actor_username or data.get("actor_username"))
+        except Exception as exc:
+            logger.warning("qa bug created TG notify skipped: %s", exc)
     return br
 
 
@@ -736,6 +777,8 @@ def update_bug_lifecycle(
     fix_note: str | None = None,
     comment_text: str | None = None,
     author_id: int | None = None,
+    actor_username: str | None = None,
+    notify_tg: bool = True,
 ) -> BugReport:
     ensure_qa_v333_schema()
     br = db.session.get(BugReport, int(bug_id))
@@ -768,6 +811,23 @@ def update_bug_lifecycle(
             text=f"Статус изменён: {BUG_STATUS_LABELS.get(old_status, old_status)} → {BUG_STATUS_LABELS.get(new_status, new_status)}{extra}",
         ))
     db.session.commit()
+    if notify_tg and old_status != new_status:
+        try:
+            from app.qa.bot_service import notify_qa_bug_retest_requested, notify_qa_bug_retest_result
+            if new_status == "RETEST":
+                notify_qa_bug_retest_requested(br, actor_id=author_id, actor_username=actor_username)
+            elif new_status == "VERIFIED":
+                notify_qa_bug_retest_result(
+                    br, outcome="verified", comment_text=comment_text,
+                    actor_id=author_id, actor_username=actor_username,
+                )
+            elif new_status == "REOPENED":
+                notify_qa_bug_retest_result(
+                    br, outcome="reopened", comment_text=comment_text,
+                    actor_id=author_id, actor_username=actor_username,
+                )
+        except Exception as exc:
+            logger.warning("qa bug lifecycle TG notify skipped: %s", exc)
     return br
 
 

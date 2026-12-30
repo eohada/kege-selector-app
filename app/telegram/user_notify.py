@@ -81,6 +81,13 @@ TELEGRAM_NOTIFICATION_KINDS = frozenset({
     'teacher_hw_note_reminder',
     'workspace_digest',
     'storage_file_shared',
+    'qa_bug_created',
+    'qa_block_created',
+    'qa_retest_requested',
+    'qa_retest_verified',
+    'qa_retest_reopened',
+    'qa_run_created',
+    'qa_ping',
 })
 
 # Kinds that bypass quiet hours (urgent or time-sensitive)
@@ -89,6 +96,13 @@ _QUIET_HOURS_BYPASS = {
     'system_critical_error',
     'operational_alert',
     'bug_report_reply',
+    'qa_bug_created',
+    'qa_block_created',
+    'qa_retest_requested',
+    'qa_retest_verified',
+    'qa_retest_reopened',
+    'qa_run_created',
+    'qa_ping',
     'lesson_scheduled',
     'lesson_rescheduled',
     'lesson_cancelled',

@@ -617,16 +617,80 @@
     {% if access_lvl == 'creator' %}
     <!-- ============ CREATOR TAB: КОМАНДА И ДОСТУПЫ ============ -->
     <div class="qa-panel" data-qa-panel="team">
+      {% set tg_team = qa_team_tg_status if qa_team_tg_status is defined else [] %}
+      <div style="margin-bottom:16px;padding:16px;border-radius:14px;background:var(--adm-surface-2);border:1px solid var(--adm-border)">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;font-size:14.5px;font-weight:700;color:var(--adm-text)">
+              <i class="ph ph-telegram-logo" style="color:var(--adm-sky,#38bdf8);font-size:18px"></i>
+              <span>Связь с QA-ботом (@boostudy_bot)</span>
+              {% set ready_cnt = tg_team|selectattr('ready')|list|length %}
+              <span class="qa-pill {% if ready_cnt > 0 %}is-ok{% else %}is-warn{% endif %}">{{ ready_cnt }} из {{ tg_team|length }} подключены</span>
+            </div>
+            <div style="font-size:12px;color:var(--adm-text-3);margin-top:3px">Команда <code>/qa</code> и мгновенные уведомления между Создателем и Главным администратором</div>
+          </div>
+          {% set first_ready = (tg_team|selectattr('ready')|list|first) %}
+          {% if first_ready %}
+          <button type="button" class="qa-btn qa-btn-sm" id="qa-bot-ping-primary-btn" onclick="sendQaBotPing({{ first_ready.user_id }}, this)">
+            <i class="ph ph-paper-plane-tilt"></i><span>Тест-пинг в QA-бот</span>
+          </button>
+          {% else %}
+          <button type="button" class="qa-btn qa-btn-sm" disabled title="Сначала привяжите Telegram Chat ID в /admin/users">
+            <i class="ph ph-paper-plane-tilt"></i><span>Тест-пинг в QA-бот</span>
+          </button>
+          {% endif %}
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px" id="qa-bot-team-grid">
+          {% for member in tg_team %}
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 13px;border-radius:11px;background:var(--adm-surface);border:1px solid var(--adm-border)">
+            <div style="min-width:0;display:flex;flex-direction:column;gap:4px">
+              <strong style="font-size:13px;color:var(--adm-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ member.full_name }}</strong>
+              <div><span class="qa-pill" style="font-size:10px">{{ member.role_label }}</span></div>
+              <div style="font-size:11.5px;color:var(--adm-text-3)">
+                {% if member.ready %}
+                  <span style="color:var(--adm-success,#10b981);font-weight:600">Подключён</span>
+                  {% if member.tg_username %} · @{{ member.tg_username }}{% else %} · ID {{ member.chat_id }}{% endif %}
+                {% elif member.linked and member.blocked %}
+                  <span style="color:var(--adm-danger,#f43f5e);font-weight:600">Бот заблокирован</span>
+                {% elif member.linked and not member.notifications_enabled %}
+                  <span style="color:var(--adm-warning,#f59e0b);font-weight:600">Уведомления выключены</span>
+                {% else %}
+                  <span>Не привязан</span>
+                {% endif %}
+              </div>
+            </div>
+            {% if member.ready %}
+            <button type="button" class="qa-btn qa-btn-sm" onclick="sendQaBotPing({{ member.user_id }}, this)" title="Отправить тест-пинг в @boostudy_bot">
+              <i class="ph ph-broadcast"></i><span>Пинг</span>
+            </button>
+            {% else %}
+            <a href="/admin/users" class="qa-btn qa-btn-sm" style="text-decoration:none">
+              <i class="ph ph-link"></i><span>Привязать</span>
+            </a>
+            {% endif %}
+          </div>
+          {% else %}
+          <div style="font-size:12.5px;color:var(--adm-text-3)">Участники с ролями creator / chief_admin / admin / chief_tester не найдены.</div>
+          {% endfor %}
+        </div>
+      </div>
+
       <div class="qa-table-wrap">
         <table class="qa-table">
-          <thead><tr><th>Пользователь</th><th>Роль</th><th>Уровень QA Center</th></tr></thead>
+          <thead><tr><th>Пользователь</th><th>Роль</th><th>Telegram</th><th>Уровень QA Center</th></tr></thead>
           <tbody>
+            {% set tg_by_uid = {} %}
+            {% for m in tg_team %}{% set _ = tg_by_uid.update({m.user_id: m}) %}{% endfor %}
             {% for u in tester_users %}
             {% set ur = (u.role or '')|lower %}
             {% if ur in ['creator', 'chief_admin', 'admin', 'chief_tester', 'tester'] %}
+            {% set tm = tg_by_uid.get(u.id) %}
             <tr>
               <td style="font-weight:600">{{ u.username }}</td>
               <td><span class="qa-pill">{{ ur }}</span></td>
+              <td style="font-size:12px">
+                {% if tm and tm.ready %}<span class="qa-pill is-ok">Подключён</span>{% else %}<span class="qa-pill">—</span>{% endif %}
+              </td>
               <td style="font-size:12.5px;color:var(--adm-text-2)">
                 {% if ur == 'creator' %}Центр релизов и разработки (полный доступ + промпты)
                 {% elif ur in ['chief_admin', 'admin', 'chief_tester'] %}Пульт руководителя QA (ретест и контроль)
@@ -1158,6 +1222,25 @@
     const r = await fetch(`/api/qa/bugs/${id}`, { method: 'DELETE', credentials: 'same-origin' });
     const d = await r.json();
     if (d.success) { closeBugDrawer(); qaToast('Удалено'); setTimeout(() => location.reload(), 400); } else qaToast(d.error || 'Ошибка');
+  }
+  async function sendQaBotPing(userId, btn) {
+    const prevHtml = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="ph ph-spinner"></i><span>Отправка…</span>'; }
+    try {
+      const r = await fetch('/api/qa/bot/ping', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: Number(userId) }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok) qaToast(d.message || 'Тест-пинг отправлен');
+      else qaToast(d.error || 'Не удалось отправить тест-пинг');
+    } catch (_) {
+      qaToast('Ошибка сети при отправке тест-пинга');
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerHTML = prevHtml; }
+    }
   }
   async function submitBugComment() {
     if (!activeBugId) return;

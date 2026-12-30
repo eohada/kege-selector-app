@@ -835,6 +835,119 @@ def render_telegram_notification(
         if link_url:
             button = _make_button('Открыть задачу', link_url)
 
+    elif kind_norm == 'qa_bug_created':
+        bug_id = _clean_user_text(meta.get('bug_id') or '')
+        sev = _clean_user_text(meta.get('severity') or 'HIGH').upper()
+        module = _clean_user_text(meta.get('module') or '—', max_len=80)
+        bug_title = _clean_user_text(meta.get('bug_title') or title or 'Без заголовка', max_len=240)
+        reporter = _clean_user_text(meta.get('actor_name') or '—', max_len=80)
+        case_ref = _clean_user_text(meta.get('case_ref') or '', max_len=160)
+        page_url = _clean_user_text(meta.get('page_url') or '', max_len=240)
+        lines.append(f'<b>QA · Новый баг-репорт #{bug_id}</b>')
+        lines.append(f'<b>Критичность:</b> <code>{sev}</code>  ·  <b>Модуль:</b> {module}')
+        if case_ref:
+            lines.append(f'<b>Кейс / шаг:</b> {case_ref}')
+        lines.append(f'<b>Суть:</b> {bug_title}')
+        lines.append(f'<b>Завёл(а):</b> {reporter}')
+        if page_url:
+            lines.append(f'<b>URL:</b> <code>{page_url}</code>')
+        if isinstance(meta.get('reply_markup'), dict):
+            button = meta['reply_markup']
+        elif link_url:
+            button = _make_button('Открыть в QA Center', link_url)
+
+    elif kind_norm == 'qa_block_created':
+        rr_id = _clean_user_text(meta.get('rr_id') or '')
+        run_title = _clean_user_text(meta.get('run_title') or '—', max_len=140)
+        case_title = _clean_user_text(meta.get('case_title') or title or 'Кейс', max_len=180)
+        step_label = _clean_user_text(meta.get('step_label') or '—', max_len=120)
+        reason = _clean_user_text(meta.get('reason') or body or 'Причина не указана', max_len=360)
+        actor = _clean_user_text(meta.get('actor_name') or '—', max_len=80)
+        lines.append(f'<b>QA · Новый BLOCK #{rr_id}</b>')
+        lines.append(f'<b>Прогон:</b> {run_title}')
+        lines.append(f'<b>Кейс:</b> {case_title}')
+        lines.append(f'<b>Шаг:</b> {step_label}')
+        lines.append(f'<b>Причина:</b> {reason}')
+        lines.append(f'<b>Отметил(а):</b> {actor}')
+        if isinstance(meta.get('reply_markup'), dict):
+            button = meta['reply_markup']
+        elif link_url:
+            button = _make_button('Открыть прогон', link_url)
+
+    elif kind_norm == 'qa_retest_requested':
+        entity_label = _clean_user_text(meta.get('entity_label') or title or 'Баг', max_len=160)
+        fix_ver = _clean_user_text(meta.get('fix_version') or '', max_len=64)
+        fix_note = _clean_user_text(meta.get('fix_note') or body or 'Готово к повторной проверке.', max_len=500)
+        actor = _clean_user_text(meta.get('actor_name') or 'Создатель', max_len=80)
+        lines.append(f'<b>QA · Отправлено на ретест</b>')
+        lines.append(f'<b>Объект:</b> {entity_label}')
+        if fix_ver:
+            lines.append(f'<b>Версия фикса:</b> <code>{fix_ver}</code>')
+        lines.append(f'<b>Что исправлено:</b> {fix_note}')
+        lines.append(f'<b>Передал(а):</b> {actor}')
+        if isinstance(meta.get('reply_markup'), dict):
+            button = meta['reply_markup']
+        elif link_url:
+            button = _make_button('Открыть в Sandbox', link_url)
+
+    elif kind_norm == 'qa_retest_verified':
+        entity_label = _clean_user_text(meta.get('entity_label') or title or 'Баг', max_len=160)
+        actor = _clean_user_text(meta.get('actor_name') or 'Главный админ', max_len=80)
+        comment = _clean_user_text(meta.get('comment') or '', max_len=300)
+        lines.append('<b>QA · Фикс подтверждён</b>')
+        lines.append(f'<b>Объект:</b> {entity_label}')
+        lines.append(f'<b>Проверил(а):</b> {actor}')
+        if comment:
+            lines.append(f'<b>Комментарий:</b> {comment}')
+        if isinstance(meta.get('reply_markup'), dict):
+            button = meta['reply_markup']
+        elif link_url:
+            button = _make_button('Открыть в QA Center', link_url)
+
+    elif kind_norm == 'qa_retest_reopened':
+        entity_label = _clean_user_text(meta.get('entity_label') or title or 'Баг', max_len=160)
+        actor = _clean_user_text(meta.get('actor_name') or 'Главный админ', max_len=80)
+        comment = _clean_user_text(meta.get('comment') or body or 'Возвращено на доработку.', max_len=400)
+        lines.append('<b>QA · Возвращено в доработку</b>')
+        lines.append(f'<b>Объект:</b> {entity_label}')
+        lines.append(f'<b>Вернул(а):</b> {actor}')
+        lines.append(f'<b>Комментарий:</b> {comment}')
+        if isinstance(meta.get('reply_markup'), dict):
+            button = meta['reply_markup']
+        elif link_url:
+            button = _make_button('Открыть в QA Center', link_url)
+
+    elif kind_norm == 'qa_run_created':
+        run_title = _clean_user_text(meta.get('run_title') or title or 'Новый прогон', max_len=180)
+        app_ver = _clean_user_text(meta.get('app_version') or '', max_len=32)
+        scope_label = _clean_user_text(meta.get('scope_label') or 'Полный регресс', max_len=80)
+        case_count = _format_int(meta.get('case_count')) or 0
+        actor = _clean_user_text(meta.get('actor_name') or 'Создатель', max_len=80)
+        lines.append('<b>QA · Создан новый релизный прогон</b>')
+        lines.append(f'<b>Прогон:</b> {run_title}')
+        if app_ver:
+            lines.append(f'<b>Версия:</b> <code>v{app_ver}</code>  ·  <b>Режим:</b> {scope_label}')
+        else:
+            lines.append(f'<b>Режим:</b> {scope_label}')
+        lines.append(f'<b>Кейсов:</b> {case_count}  ·  <b>Создал(а):</b> {actor}')
+        if isinstance(meta.get('reply_markup'), dict):
+            button = meta['reply_markup']
+        elif link_url:
+            button = _make_button('Начать прогон в HUD', link_url)
+
+    elif kind_norm == 'qa_ping':
+        actor = _clean_user_text(meta.get('actor_name') or 'Создатель', max_len=80)
+        ver = _clean_user_text(meta.get('app_version') or '', max_len=32)
+        lines.append('<b>QA · Проверка связи с ботом</b>')
+        lines.append('Канал уведомлений BooStudy QA активен и готов к работе.')
+        if ver:
+            lines.append(f'<b>Версия:</b> <code>v{ver}</code>  ·  <b>Отправил(а):</b> {actor}')
+        else:
+            lines.append(f'<b>Отправил(а):</b> {actor}')
+        lines.append('<i>Нажмите /qa для открытия сводки релизов и ретеста.</i>')
+        if isinstance(meta.get('reply_markup'), dict):
+            button = meta['reply_markup']
+
     else:
         clean_title = _clean_user_text(title or 'Уведомление')
         lines.append(f'🔔 <b>{clean_title}</b>')
@@ -849,7 +962,7 @@ def render_telegram_notification(
 
     text = '\n'.join(lines)
     from app.telegram.sessions import ecosystem_enabled
-    if ecosystem_enabled():
+    if ecosystem_enabled() and not kind_norm.startswith('qa_'):
         workspace_button = _workspace_button(user_id, role, kind_norm, meta)
         if workspace_button:
             button = {'inline_keyboard': [[{'text': 'Открыть в кабинете', 'web_app': {'url': workspace_button}}]]}

@@ -155,6 +155,7 @@ def _emit_incoming_tg_event(update: Update, *, status: str = 'ok', error_summary
                     '/settings': 'Открыл(а) настройки (/settings)',
                     '/role': 'Открыл(а) смену роли (/role)',
                     '/status': 'Проверил(а) статус привязки (/status)',
+                    '/qa': 'Открыл(а) QA-пульт (/qa)',
                     '/support': 'Открыл(а) поддержку (/support)',
                     '/unlink': 'Отвязал(а) Telegram (/unlink)',
                 }
@@ -247,6 +248,10 @@ def register_v3_handlers(application: Application) -> None:
         ("release_stats", handle_release_stats_command),
     ):
         application.add_handler(CommandHandler(command, _with_db_cleanup(handler), filters=filters.ChatType.PRIVATE))
+
+    from app.qa.bot_service import handle_qa_callback, handle_qa_command
+    application.add_handler(CommandHandler("qa", _with_db_cleanup(handle_qa_command), filters=filters.ChatType.PRIVATE))
+    application.add_handler(CallbackQueryHandler(_with_db_cleanup(handle_qa_callback), pattern=r"^qa:"))
 
     # 1b. Release feedback & statistics callbacks (work across any historical message)
     application.add_handler(CallbackQueryHandler(_with_db_cleanup(handle_release_feedback_callback), pattern=r"^relfb:"))

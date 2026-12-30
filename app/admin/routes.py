@@ -18,7 +18,7 @@ import requests
 from flask import abort, render_template, request, redirect, url_for, flash, make_response, jsonify, current_app, session
 from flask_login import login_required, current_user
 from sqlalchemy import func, delete, update, or_
-from sqlalchemy.exc import OperationalError, ProgrammingError
+from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 from werkzeug.security import generate_password_hash  # Хешируем пароль как в scripts/create_tester_user.py. # comment
 
 from app.admin import admin_bp
@@ -1289,7 +1289,7 @@ def admin_audit_export():
         flash('Доступ запрещен. Требуется роль "Создатель".', 'danger')
         return redirect(url_for('main.dashboard'))
 
-    from sqlalchemy.exc import OperationalError, ProgrammingError
+    from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 
     try:
         try:
@@ -2460,10 +2460,13 @@ def admin_users():
             'student': base_users_q.filter(User.role == 'student').count(),
             'teacher': base_users_q.filter((User.role == 'teacher') | (User.role == 'tutor')).count(),
             'parent': base_users_q.filter(User.role == 'parent').count(),
+            'chief_admin': base_users_q.filter(User.role == 'chief_admin').count(),
             'admin': base_users_q.filter(User.role == 'admin').count(),
             'creator': base_users_q.filter(User.role == 'creator').count(),
+            'chief_tester': base_users_q.filter(User.role == 'chief_tester').count(),
             'tester': base_users_q.filter(User.role == 'tester').count(),
             'content_maker': base_users_q.filter(User.role == 'content_maker').count(),
+            'designer': base_users_q.filter(User.role == 'designer').count(),
         }
         existing_avatar_files = _collect_existing_avatar_files()
         valid_avatar_user_ids = {
@@ -3165,7 +3168,10 @@ def admin_user_edit(user_id):
     if request.method == 'POST':
         logger.info("admin_user_edit POST user_id=%s form_keys=%s", user_id, list(request.form.keys()))
         try:
-            wants_json = request.accept_mimetypes.best == 'application/json'
+            wants_json = (
+                request.accept_mimetypes.best == 'application/json'
+                or 'application/json' in (request.headers.get('Accept') or '')
+            )
             username = request.form.get('username', '').strip() or user.username
             full_name = request.form.get('full_name', '').strip()
             role = request.form.get('role', '').strip()
@@ -3208,27 +3214,54 @@ def admin_user_edit(user_id):
             if new_password:
                 user.password_hash = generate_password_hash(new_password)
 
-            email = request.form.get('email', '').strip() or None
+            email_raw = (request.form.get('email') or '').strip()
+            email = email_raw or None
+            if email and not _ADMIN_EMAIL_RE.fullmatch(email):
+                err_msg = 'Некорректный формат email.'
+                if wants_json:
+                    return jsonify({'success': False, 'error': err_msg, 'message': err_msg}), 400
+                flash(err_msg, 'error')
+                return redirect(url_for('admin.admin_user_edit', user_id=user.id))
             existing_email_user = User.query.filter_by(email=email).first() if email else None
             if existing_email_user and existing_email_user.id != user.id:
+                err_msg = 'Пользователь с таким email уже существует.'
                 if wants_json:
-                    return jsonify({'success': False, 'error': 'Пользователь с таким email уже существует'}), 400
-                flash('Пользователь с таким email уже существует.', 'error')
+                    return jsonify({'success': False, 'error': err_msg, 'message': err_msg}), 400
+                flash(err_msg, 'error')
                 return redirect(url_for('admin.admin_user_edit', user_id=user.id))
+
+            has_tg_chat_field = 'telegram_chat_id' in request.form
+            tg_chat_id_val = None
+            if has_tg_chat_field:
+                tg_chat_id_val, tg_err = _parse_admin_telegram_chat_id(
+                    request.form.get('telegram_chat_id'),
+                    exclude_user_id=user.id,
+                )
+                if tg_err:
+                    if wants_json:
+                        return jsonify({'success': False, 'error': tg_err, 'message': tg_err}), 400
+                    flash(tg_err, 'error')
+                    return redirect(url_for('admin.admin_user_edit', user_id=user.id))
             
             old_role = user.role
-            if role != old_role:
+            if role and role != old_role:
                 ok, reason = actor_can_assign_role(current_user, user, role)
                 if not ok:
+                    if wants_json:
+                        return jsonify({'success': False, 'error': reason, 'message': reason}), 403
                     flash(reason, 'danger')
                     return redirect(url_for('admin.admin_user_edit', user_id=user.id))
 
             user.username = username
             user.email = email
-            if role != old_role:
+            if full_name:
+                user.full_name = full_name
+            if has_tg_chat_field:
+                user.telegram_chat_id = tg_chat_id_val
+            if role and role != old_role:
                 set_single_role(user, role)
             elif not UserRole.query.filter_by(user_id=user.id).first():
-                db.session.add(UserRole(user_id=user.id, role=role))
+                db.session.add(UserRole(user_id=user.id, role=user.role))
             user.is_active = is_active
             
             if current_user.is_creator():
@@ -3261,6 +3294,10 @@ def admin_user_edit(user_id):
             
             if not user.profile:
                 profile = UserProfile(user_id=user.id, **profile_data)
+                if has_tg_chat_field and tg_chat_id_val is not None:
+                    profile.telegram_chat_id = tg_chat_id_val
+                    profile.telegram_notifications_enabled = True
+                    profile.telegram_blocked_at = None
                 db.session.add(profile)
                 logger.info(f"POST: Created new profile for user {user.id}")
             else:
@@ -3271,6 +3308,13 @@ def admin_user_edit(user_id):
                         setattr(user.profile, key, value)
                         logger.info(f"POST: Updated profile field {key} for user {user.id}: '{old_value}' -> '{value}'")
                         changes_made = True
+                if has_tg_chat_field:
+                    if user.profile.telegram_chat_id != tg_chat_id_val:
+                        user.profile.telegram_chat_id = tg_chat_id_val
+                        changes_made = True
+                    if tg_chat_id_val is not None:
+                        user.profile.telegram_notifications_enabled = True
+                        user.profile.telegram_blocked_at = None
                 if changes_made:
                     logger.info(f"POST: Updated existing profile for user {user.id} with changes")
                 else:
@@ -3717,6 +3761,29 @@ def admin_mode_switch():
 
 
 
+_ADMIN_EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+
+
+def _parse_admin_telegram_chat_id(raw_value, *, exclude_user_id: int | None = None) -> tuple[int | None, str | None]:
+    """Parse optional numeric Telegram Chat ID and verify uniqueness."""
+    s = str(raw_value or '').strip()
+    if not s:
+        return None, None
+    if not s.isascii() or not s.isdigit() or len(s) > 19:
+        return None, 'Telegram Chat ID должен быть положительным числом (например, из @userinfobot).'
+    chat_id = int(s)
+    if chat_id <= 0:
+        return None, 'Telegram Chat ID должен быть больше 0.'
+    prof_q = UserProfile.query.filter(UserProfile.telegram_chat_id == chat_id)
+    user_q = User.query.filter(User.telegram_chat_id == chat_id)
+    if exclude_user_id is not None:
+        prof_q = prof_q.filter(UserProfile.user_id != int(exclude_user_id))
+        user_q = user_q.filter(User.id != int(exclude_user_id))
+    if prof_q.first() or user_q.first():
+        return None, 'Этот Telegram Chat ID уже привязан к другому аккаунту.'
+    return chat_id, None
+
+
 @admin_bp.route('/admin/users/create', methods=['POST'])
 @login_required
 def admin_users_create():
@@ -3724,50 +3791,91 @@ def admin_users_create():
     if not (current_user.is_admin() or current_user.is_creator()):
         return jsonify({'success': False, 'message': 'Forbidden'}), 403
 
-    full_name = request.form.get('full_name')
-    username = request.form.get('username')
-    email = request.form.get('email')
-    role = request.form.get('role', 'student').strip().lower()
-    password = request.form.get('password')
+    full_name = (request.form.get('full_name') or '').strip()
+    username = (request.form.get('username') or '').strip()
+    email_raw = (request.form.get('email') or '').strip()
+    email = email_raw or None
+    role = (request.form.get('role') or 'student').strip().lower()
+    password = (request.form.get('password') or '').strip()
 
-    if not username or not email or not password:
-        return jsonify({'success': False, 'message': 'Заполните обязательные поля.'}), 400
+    if not username or not password:
+        return jsonify({'success': False, 'message': 'Заполните обязательные поля (логин и пароль).'}), 400
 
-    allowed_roles = {'creator', 'chief_admin', 'admin', 'chief_tester', 'content_maker', 'tutor', 'designer', 'tester', 'student', 'parent'}
+    if email and not _ADMIN_EMAIL_RE.fullmatch(email):
+        return jsonify({'success': False, 'message': 'Некорректный формат email.'}), 400
+
+    allowed_roles = {'creator', 'chief_admin', 'admin', 'chief_tester', 'content_maker', 'tutor', 'teacher', 'designer', 'tester', 'student', 'parent'}
     if role not in allowed_roles:
         return jsonify({'success': False, 'message': 'Недопустимая роль.'}), 400
-    if role == 'creator' and not current_user.is_creator():
-        return jsonify({'success': False, 'message': 'Только создатель может назначать роль создателя.'}), 403
 
-    if User.query.filter((User.username == username) | (User.email == email)).first():
-        return jsonify({'success': False, 'message': 'Пользователь с таким логином или email уже существует.'}), 400
+    # Strict RBAC: only creator may assign creator or chief_admin (and honor actor_can_assign_role matrix)
+    if role in {'creator', 'chief_admin'} and not current_user.is_creator():
+        return jsonify({'success': False, 'message': 'Только создатель может назначать роли creator и chief_admin.'}), 403
+    ok, reason = actor_can_assign_role(current_user, None, role)
+    if not ok:
+        return jsonify({'success': False, 'message': reason or 'Недостаточно прав для назначения этой роли.'}), 403
+
+    tg_chat_id, tg_err = _parse_admin_telegram_chat_id(request.form.get('telegram_chat_id'))
+    if tg_err:
+        return jsonify({'success': False, 'message': tg_err}), 400
+
+    if User.query.filter_by(username=username).first():
+        return jsonify({'success': False, 'message': 'Пользователь с таким логином уже существует.'}), 400
+    if email and User.query.filter_by(email=email).first():
+        return jsonify({'success': False, 'message': 'Пользователь с таким email уже существует.'}), 400
 
     new_user = User(
-        username=username.strip(),
-        email=email.strip(),
-        full_name=full_name.strip() if full_name else username.strip(),
+        username=username,
+        email=email,
+        full_name=full_name or username,
         role=role,
-        password_hash=generate_password_hash(password.strip())
+        password_hash=generate_password_hash(password),
+        telegram_chat_id=tg_chat_id,
     )
-    db.session.add(new_user)
-    db.session.flush()
+    try:
+        db.session.add(new_user)
+        db.session.flush()
 
-    name_parts = (full_name or username).strip().split(maxsplit=1)
-    db.session.add(UserProfile(
-        user_id=new_user.id,
-        first_name=name_parts[0] if name_parts else None,
-        last_name=name_parts[1] if len(name_parts) > 1 else None,
-    ))
-    db.session.add(UserRole(user_id=new_user.id, role=role))
+        name_parts = (full_name or username).split(maxsplit=1)
+        profile_kwargs = {
+            'user_id': new_user.id,
+            'first_name': name_parts[0] if name_parts else None,
+            'last_name': name_parts[1] if len(name_parts) > 1 else None,
+        }
+        if tg_chat_id is not None:
+            profile_kwargs['telegram_chat_id'] = tg_chat_id
+            profile_kwargs['telegram_notifications_enabled'] = True
+        db.session.add(UserProfile(**profile_kwargs))
+        db.session.add(UserRole(user_id=new_user.id, role=role))
 
-    if role == 'student':
-        st = Student(user_id=new_user.id, name=new_user.full_name)
-        db.session.add(st)
-    db.session.commit()
+        if role == 'student':
+            st = Student(user_id=new_user.id, name=new_user.full_name, email=email)
+            db.session.add(st)
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({'success': False, 'message': 'Конфликт уникальности (логин, email или Telegram Chat ID уже занят).'}), 400
 
-    audit_logger.log_event('create_user', user_id=current_user.id, entity=f"User #{new_user.id}", details={'created_user': new_user.username, 'role': new_user.role})
+    audit_logger.log_event(
+        'create_user',
+        user_id=current_user.id,
+        entity=f"User #{new_user.id}",
+        details={
+            'created_user': new_user.username,
+            'role': new_user.role,
+            'has_email': bool(email),
+            'has_telegram_chat_id': bool(tg_chat_id),
+        },
+    )
 
-    return jsonify({'success': True, 'user_id': new_user.id, 'message': f'Пользователь {new_user.username} успешно создан!'}), 201
+    return jsonify({
+        'success': True,
+        'user_id': new_user.id,
+        'email': new_user.email,
+        'role': new_user.role,
+        'telegram_chat_id': tg_chat_id,
+        'message': f'Пользователь {new_user.username} успешно создан!',
+    }), 201
 
 
 @admin_bp.route('/admin/permissions', methods=['GET'])

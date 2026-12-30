@@ -11,7 +11,20 @@
 {% set active_cnt = namespace(n=0) %}
 {% set blocked_cnt = namespace(n=0) %}
 {% set tg_cnt = tg_lookup|length %}
-{% set team_cnt = (rc.get('teacher', 0) + rc.get('tutor', 0) + rc.get('admin', 0) + rc.get('creator', 0) + rc.get('tester', 0) + rc.get('chief_tester', 0) + rc.get('content_maker', 0) + rc.get('designer', 0)) %}
+{% set team_cnt = (rc.get('teacher', 0) + rc.get('tutor', 0) + rc.get('admin', 0) + rc.get('chief_admin', 0) + rc.get('creator', 0) + rc.get('tester', 0) + rc.get('chief_tester', 0) + rc.get('content_maker', 0) + rc.get('designer', 0)) %}
+{% set role_labels_ru = {
+  'creator': 'Создатель',
+  'chief_admin': 'Главный админ',
+  'admin': 'Администратор',
+  'chief_tester': 'Главный тестировщик',
+  'tester': 'Тестировщик',
+  'tutor': 'Преподаватель',
+  'teacher': 'Учитель',
+  'student': 'Ученик',
+  'parent': 'Родитель',
+  'designer': 'Дизайнер',
+  'content_maker': 'Контент-мейкер',
+} %}
 {% for u in user_list %}
   {% if u.is_active is not defined or u.is_active %}{% set active_cnt.n = active_cnt.n + 1 %}{% else %}{% set blocked_cnt.n = blocked_cnt.n + 1 %}{% endif %}
 {% endfor %}
@@ -22,7 +35,7 @@
   ('teacher', 'Учителя', rc.get('teacher', 0) + rc.get('tutor', 0), '#0EA5E9'),
   ('parent', 'Родители', rc.get('parent', 0), '#F59E0B'),
   ('tester', 'QA', rc.get('tester', 0) + rc.get('chief_tester', 0), '#10B981'),
-  ('admin', 'Админы', rc.get('admin', 0) + rc.get('creator', 0), '#F43F5E'),
+  ('admin', 'Админы', rc.get('admin', 0) + rc.get('chief_admin', 0) + rc.get('creator', 0), '#F43F5E'),
   ('content_maker', 'Контент', rc.get('content_maker', 0) + rc.get('designer', 0), '#8B5CF6'),
 ] %}
 
@@ -128,7 +141,7 @@
               </div>
             </td>
             <td><span class="adm-muted" style="font-size:12px">{{ pu.email or '—' }}</span></td>
-            <td><span class="adm-badge adm-badge-accent">{{ pu.role }}</span></td>
+            <td><span class="adm-badge adm-badge-accent">{{ role_labels_ru.get((pu.role or '')|lower, pu.role) }}</span></td>
             <td><span class="adm-subtle adm-tabular" style="font-size:12px">{{ pu.created_at.strftime('%d.%m.%Y %H:%M') if pu.created_at else '—' }}</span></td>
             <td>
               {% if pu.suspicious %}
@@ -269,6 +282,7 @@
             "username": u.username,
             "role": u_role,
             "email": u.email or "",
+            "telegram_chat_id": (tg_info.chat_id|string if tg_info and tg_info.chat_id else ""),
             "is_active": u_active,
             "created": u.created_at.strftime('%d.%m.%Y') if (u.created_at is defined and u.created_at) else '—',
             "profile_url": url_for('main.universal_profile_view', user_id=u.id),
@@ -306,12 +320,13 @@
               </div>
             </td>
             <td>
-              {% if u_role == 'student' %}<span class="adm-badge adm-badge-accent">{{ u.role }}</span>
-              {% elif u_role in ['teacher', 'tutor'] %}<span class="adm-badge adm-badge-sky">{{ u.role }}</span>
-              {% elif u_role == 'parent' %}<span class="adm-badge adm-badge-warning">{{ u.role }}</span>
-              {% elif u_role in ['admin', 'creator'] %}<span class="adm-badge adm-badge-danger">{{ u.role }}</span>
-              {% elif u_role in ['tester', 'chief_tester'] %}<span class="adm-badge adm-badge-success">{{ u.role }}</span>
-              {% else %}<span class="adm-badge adm-badge-violet">{{ u.role }}</span>{% endif %}
+              {% set u_role_label = role_labels_ru.get(u_role, u.role) %}
+              {% if u_role == 'student' %}<span class="adm-badge adm-badge-accent">{{ u_role_label }}</span>
+              {% elif u_role in ['teacher', 'tutor'] %}<span class="adm-badge adm-badge-sky">{{ u_role_label }}</span>
+              {% elif u_role == 'parent' %}<span class="adm-badge adm-badge-warning">{{ u_role_label }}</span>
+              {% elif u_role in ['admin', 'chief_admin', 'creator'] %}<span class="adm-badge adm-badge-danger">{{ u_role_label }}</span>
+              {% elif u_role in ['tester', 'chief_tester'] %}<span class="adm-badge adm-badge-success">{{ u_role_label }}</span>
+              {% else %}<span class="adm-badge adm-badge-violet">{{ u_role_label }}</span>{% endif %}
             </td>
             <td>
               <span class="user-status-badge adm-badge {% if u_active %}adm-badge-success{% else %}adm-badge-danger{% endif %}">
@@ -404,6 +419,46 @@
   </div>
 </div>
 
+<!-- Styled Role Dropdown styles (BooStudy Canon: dark-safe trigger + floating panel) -->
+<style>
+.adm-dd { position: relative; width: 100%; }
+.adm-dd-trigger {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 0 12px; height: 38px; border-radius: 9px;
+  background: var(--adm-surface-2, rgba(255,255,255,0.04));
+  border: 1px solid var(--adm-border); color: var(--adm-text);
+  font-size: 13px; font-weight: 500; cursor: pointer; text-align: left;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.adm-dd-trigger:hover { border-color: var(--adm-accent-border, rgba(139,92,246,0.5)); }
+.adm-dd-trigger:focus-visible, .adm-dd.is-open .adm-dd-trigger {
+  outline: none; border-color: var(--adm-accent);
+  box-shadow: 0 0 0 3px var(--adm-accent-soft, rgba(139,92,246,0.2));
+}
+.adm-dd-panel {
+  position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 60;
+  background: var(--adm-surface, #111827); border: 1px solid var(--adm-border);
+  border-radius: 11px; padding: 5px; box-shadow: 0 16px 40px rgba(0,0,0,0.45);
+  max-height: 420px; overflow-y: auto; display: none;
+}
+.adm-dd.is-open .adm-dd-panel { display: block; }
+.adm-dd-option {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 10px; border-radius: 7px; border: 0; background: transparent;
+  color: var(--adm-text); font-size: 12.6px; cursor: pointer; text-align: left;
+  transition: background .12s ease;
+}
+.adm-dd-option:hover, .adm-dd-option.is-focused { background: var(--adm-surface-2, rgba(255,255,255,0.06)); }
+.adm-dd-option.is-selected {
+  background: var(--adm-accent-soft, rgba(139,92,246,0.16));
+  color: var(--adm-accent); font-weight: 600;
+}
+.adm-dd-option .adm-dd-code { font-size: 11px; opacity: 0.68; font-family: ui-monospace, SFMono-Regular, monospace; }
+.adm-dd-check { opacity: 0; font-size: 13px; color: var(--adm-accent); flex-shrink: 0; }
+.adm-dd-option.is-selected .adm-dd-check { opacity: 1; }
+.adm-field-hint { font-size: 11px; color: var(--adm-text-3); margin-top: 4px; line-height: 1.35; }
+</style>
+
 <!-- Create Drawer -->
 <div id="user-create-drawer-backdrop" class="adm-drawer-backdrop" aria-hidden="true">
   <div class="adm-drawer" role="dialog" aria-modal="true" aria-labelledby="uc-drawer-title">
@@ -415,20 +470,37 @@
       <div class="adm-drawer-body">
         <div class="adm-field"><label class="adm-label" for="uc-fullname">Имя / Никнейм *</label><input id="uc-fullname" name="full_name" type="text" required class="adm-input" placeholder="Иван Иванов"></div>
         <div class="adm-field"><label class="adm-label" for="uc-username">Логин *</label><input id="uc-username" name="username" type="text" required class="adm-input adm-mono" placeholder="ivan_user"></div>
-        <div class="adm-field"><label class="adm-label" for="uc-email">Email *</label><input id="uc-email" name="email" type="email" required class="adm-input" placeholder="ivan@boostudy.ru"></div>
+        <div class="adm-field"><label class="adm-label" for="uc-email">Email</label><input id="uc-email" name="email" type="email" class="adm-input" placeholder="Необязательно (например, ivan@boostudy.ru)"></div>
         <div class="adm-field">
-          <label class="adm-label" for="uc-role">Роль *</label>
-          <select id="uc-role" name="role" required class="adm-select">
-            <option value="student">Ученик (student)</option>
-            <option value="tutor">Преподаватель (tutor)</option>
-            <option value="parent">Родитель (parent)</option>
-            <option value="designer">Дизайнер (designer)</option>
-            {% if current_user.is_creator() or current_user.is_chief_admin() %}
-            <option value="admin">Администратор (admin)</option>
-            <option value="tester">Тестировщик (tester)</option>
-            {% endif %}
-            {% if current_user.is_creator() %}<option value="creator">Создатель (creator)</option>{% endif %}
-          </select>
+          <label class="adm-label" id="uc-role-label" for="uc-role-trigger">Роль *</label>
+          <input type="hidden" id="uc-role" name="role" value="student">
+          <div class="adm-dd" id="uc-role-dd" data-input="uc-role">
+            <button type="button" class="adm-dd-trigger" id="uc-role-trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="uc-role-label uc-role-trigger">
+              <span class="adm-dd-value">Ученик (student)</span>
+              <i class="ph ph-caret-down" aria-hidden="true"></i>
+            </button>
+            <div class="adm-dd-panel" role="listbox" aria-labelledby="uc-role-label">
+              <button type="button" class="adm-dd-option is-selected" role="option" aria-selected="true" data-value="student" data-label="Ученик (student)"><span>Ученик <span class="adm-dd-code">(student)</span></span><i class="ph-bold ph-check adm-dd-check"></i></button>
+              <button type="button" class="adm-dd-option" role="option" aria-selected="false" data-value="tutor" data-label="Преподаватель (tutor)"><span>Преподаватель <span class="adm-dd-code">(tutor)</span></span><i class="ph-bold ph-check adm-dd-check"></i></button>
+              <button type="button" class="adm-dd-option" role="option" aria-selected="false" data-value="parent" data-label="Родитель (parent)"><span>Родитель <span class="adm-dd-code">(parent)</span></span><i class="ph-bold ph-check adm-dd-check"></i></button>
+              <button type="button" class="adm-dd-option" role="option" aria-selected="false" data-value="designer" data-label="Дизайнер (designer)"><span>Дизайнер <span class="adm-dd-code">(designer)</span></span><i class="ph-bold ph-check adm-dd-check"></i></button>
+              <button type="button" class="adm-dd-option" role="option" aria-selected="false" data-value="content_maker" data-label="Контент-мейкер (content_maker)"><span>Контент-мейкер <span class="adm-dd-code">(content_maker)</span></span><i class="ph-bold ph-check adm-dd-check"></i></button>
+              {% if current_user.is_creator() or current_user.is_chief_admin() %}
+              <button type="button" class="adm-dd-option" role="option" aria-selected="false" data-value="tester" data-label="Тестировщик (tester)"><span>Тестировщик <span class="adm-dd-code">(tester)</span></span><i class="ph-bold ph-check adm-dd-check"></i></button>
+              <button type="button" class="adm-dd-option" role="option" aria-selected="false" data-value="chief_tester" data-label="Главный тестировщик (chief_tester)"><span>Главный тестировщик <span class="adm-dd-code">(chief_tester)</span></span><i class="ph-bold ph-check adm-dd-check"></i></button>
+              <button type="button" class="adm-dd-option" role="option" aria-selected="false" data-value="admin" data-label="Администратор (admin)"><span>Администратор <span class="adm-dd-code">(admin)</span></span><i class="ph-bold ph-check adm-dd-check"></i></button>
+              {% endif %}
+              {% if current_user.is_creator() %}
+              <button type="button" class="adm-dd-option" role="option" aria-selected="false" data-value="chief_admin" data-label="Главный администратор (chief_admin)"><span>Главный администратор <span class="adm-dd-code">(chief_admin)</span></span><i class="ph-bold ph-check adm-dd-check"></i></button>
+              <button type="button" class="adm-dd-option" role="option" aria-selected="false" data-value="creator" data-label="Создатель (creator)"><span>Создатель <span class="adm-dd-code">(creator)</span></span><i class="ph-bold ph-check adm-dd-check"></i></button>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+        <div class="adm-field">
+          <label class="adm-label" for="uc-tg-chat-id">Telegram Chat ID</label>
+          <input id="uc-tg-chat-id" name="telegram_chat_id" type="text" inputmode="numeric" pattern="[0-9]*" class="adm-input adm-mono" placeholder="Например, 123456789">
+          <div class="adm-field-hint">Необязательно: числовой ID из @userinfobot для мгновенного подключения бота</div>
         </div>
         <div class="adm-field"><label class="adm-label" for="uc-password">Пароль *</label><input id="uc-password" name="password" type="password" required class="adm-input" placeholder="Минимум 8 символов"></div>
       </div>
@@ -451,18 +523,38 @@
       <input type="hidden" id="edit-user-id" name="user_id">
       <div class="adm-drawer-body">
         <div class="adm-field"><label class="adm-label" for="edit-user-fullname">Имя / Никнейм *</label><input id="edit-user-fullname" name="full_name" type="text" required class="adm-input"></div>
-        <div class="adm-field"><label class="adm-label" for="edit-user-email">Email *</label><input id="edit-user-email" name="email" type="email" required class="adm-input"></div>
+        <div class="adm-field"><label class="adm-label" for="edit-user-email">Email</label><input id="edit-user-email" name="email" type="email" class="adm-input" placeholder="Необязательно (например, ivan@boostudy.ru)"></div>
         <div class="adm-field">
-          <label class="adm-label" for="edit-user-role">Роль *</label>
-          <select id="edit-user-role" name="role" required class="adm-select">
-            <option value="student">Ученик (student)</option>
-            <option value="teacher">Учитель (teacher)</option>
-            <option value="tutor">Тьютор (tutor)</option>
-            <option value="parent">Родитель (parent)</option>
-            <option value="admin">Администратор (admin)</option>
-            <option value="tester">Тестировщик (tester)</option>
-            <option value="content_maker">Контент-мейкер (content_maker)</option>
-          </select>
+          <label class="adm-label" id="edit-user-role-label" for="edit-user-role-trigger">Роль *</label>
+          <input type="hidden" id="edit-user-role" name="role" value="student">
+          <div class="adm-dd" id="edit-user-role-dd" data-input="edit-user-role">
+            <button type="button" class="adm-dd-trigger" id="edit-user-role-trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="edit-user-role-label edit-user-role-trigger">
+              <span class="adm-dd-value">Ученик (student)</span>
+              <i class="ph ph-caret-down" aria-hidden="true"></i>
+            </button>
+            <div class="adm-dd-panel" role="listbox" aria-labelledby="edit-user-role-label">
+              <button type="button" class="adm-dd-option" role="option" aria-selected="false" data-value="student" data-label="Ученик (student)"><span>Ученик <span class="adm-dd-code">(student)</span></span><i class="ph-bold ph-check adm-dd-check"></i></button>
+              <button type="button" class="adm-dd-option" role="option" aria-selected="false" data-value="teacher" data-label="Учитель (teacher)"><span>Учитель <span class="adm-dd-code">(teacher)</span></span><i class="ph-bold ph-check adm-dd-check"></i></button>
+              <button type="button" class="adm-dd-option" role="option" aria-selected="false" data-value="tutor" data-label="Преподаватель (tutor)"><span>Преподаватель <span class="adm-dd-code">(tutor)</span></span><i class="ph-bold ph-check adm-dd-check"></i></button>
+              <button type="button" class="adm-dd-option" role="option" aria-selected="false" data-value="parent" data-label="Родитель (parent)"><span>Родитель <span class="adm-dd-code">(parent)</span></span><i class="ph-bold ph-check adm-dd-check"></i></button>
+              <button type="button" class="adm-dd-option" role="option" aria-selected="false" data-value="designer" data-label="Дизайнер (designer)"><span>Дизайнер <span class="adm-dd-code">(designer)</span></span><i class="ph-bold ph-check adm-dd-check"></i></button>
+              <button type="button" class="adm-dd-option" role="option" aria-selected="false" data-value="content_maker" data-label="Контент-мейкер (content_maker)"><span>Контент-мейкер <span class="adm-dd-code">(content_maker)</span></span><i class="ph-bold ph-check adm-dd-check"></i></button>
+              {% if current_user.is_creator() or current_user.is_chief_admin() %}
+              <button type="button" class="adm-dd-option" role="option" aria-selected="false" data-value="tester" data-label="Тестировщик (tester)"><span>Тестировщик <span class="adm-dd-code">(tester)</span></span><i class="ph-bold ph-check adm-dd-check"></i></button>
+              <button type="button" class="adm-dd-option" role="option" aria-selected="false" data-value="chief_tester" data-label="Главный тестировщик (chief_tester)"><span>Главный тестировщик <span class="adm-dd-code">(chief_tester)</span></span><i class="ph-bold ph-check adm-dd-check"></i></button>
+              <button type="button" class="adm-dd-option" role="option" aria-selected="false" data-value="admin" data-label="Администратор (admin)"><span>Администратор <span class="adm-dd-code">(admin)</span></span><i class="ph-bold ph-check adm-dd-check"></i></button>
+              {% endif %}
+              {% if current_user.is_creator() %}
+              <button type="button" class="adm-dd-option" role="option" aria-selected="false" data-value="chief_admin" data-label="Главный администратор (chief_admin)"><span>Главный администратор <span class="adm-dd-code">(chief_admin)</span></span><i class="ph-bold ph-check adm-dd-check"></i></button>
+              <button type="button" class="adm-dd-option" role="option" aria-selected="false" data-value="creator" data-label="Создатель (creator)"><span>Создатель <span class="adm-dd-code">(creator)</span></span><i class="ph-bold ph-check adm-dd-check"></i></button>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+        <div class="adm-field">
+          <label class="adm-label" for="edit-user-telegram-chat-id">Telegram Chat ID</label>
+          <input id="edit-user-telegram-chat-id" name="telegram_chat_id" type="text" inputmode="numeric" pattern="[0-9]*" class="adm-input adm-mono" placeholder="Например, 123456789">
+          <div class="adm-field-hint">Необязательно: числовой ID из @userinfobot для мгновенного подключения бота</div>
         </div>
         <div class="adm-field">
           <label class="adm-label" for="edit-user-active">Статус</label>
@@ -515,10 +607,117 @@ function setUserStatusFilter(status, btn) {
   filterUsers();
 }
 
+const ROLE_LABELS_RU = {
+  creator: 'Создатель',
+  chief_admin: 'Главный админ',
+  admin: 'Администратор',
+  chief_tester: 'Главный тестировщик',
+  tester: 'Тестировщик',
+  tutor: 'Преподаватель',
+  teacher: 'Учитель',
+  student: 'Ученик',
+  parent: 'Родитель',
+  designer: 'Дизайнер',
+  content_maker: 'Контент-мейкер',
+};
+
+function _roleLabelRu(role) {
+  const key = String(role || '').toLowerCase();
+  return ROLE_LABELS_RU[key] || role || '—';
+}
+
+function _setDropdownValue(ddId, value) {
+  const dd = document.getElementById(ddId);
+  if (!dd) return;
+  const hidden = document.getElementById(dd.dataset.input);
+  const valSpan = dd.querySelector('.adm-dd-value');
+  const opts = Array.from(dd.querySelectorAll('.adm-dd-option'));
+  let matched = opts.find((o) => o.dataset.value === String(value || '').toLowerCase());
+  if (!matched && opts.length) matched = opts[0];
+  opts.forEach((o) => {
+    const sel = o === matched;
+    o.classList.toggle('is-selected', sel);
+    o.setAttribute('aria-selected', sel ? 'true' : 'false');
+  });
+  if (matched) {
+    if (hidden) hidden.value = matched.dataset.value;
+    if (valSpan) valSpan.textContent = matched.dataset.label || matched.textContent.trim();
+  }
+}
+
+function _closeAllDropdowns(except) {
+  document.querySelectorAll('.adm-dd.is-open').forEach((dd) => {
+    if (dd !== except) {
+      dd.classList.remove('is-open');
+      dd.querySelector('.adm-dd-trigger')?.setAttribute('aria-expanded', 'false');
+      dd.querySelectorAll('.adm-dd-option.is-focused').forEach((o) => o.classList.remove('is-focused'));
+    }
+  });
+}
+
+function _initAdmDropdowns() {
+  document.querySelectorAll('.adm-dd').forEach((dd) => {
+    if (dd.dataset.ddReady === '1') return;
+    dd.dataset.ddReady = '1';
+    const trigger = dd.querySelector('.adm-dd-trigger');
+    const opts = Array.from(dd.querySelectorAll('.adm-dd-option'));
+    let focusIdx = Math.max(0, opts.findIndex((o) => o.classList.contains('is-selected')));
+
+    const syncFocus = (idx) => {
+      focusIdx = (idx + opts.length) % opts.length;
+      opts.forEach((o, i) => o.classList.toggle('is-focused', i === focusIdx));
+      opts[focusIdx]?.scrollIntoView({ block: 'nearest' });
+    };
+
+    const toggle = (open) => {
+      const next = open !== undefined ? open : !dd.classList.contains('is-open');
+      _closeAllDropdowns(next ? dd : null);
+      dd.classList.toggle('is-open', next);
+      trigger?.setAttribute('aria-expanded', next ? 'true' : 'false');
+      if (next) syncFocus(Math.max(0, opts.findIndex((o) => o.classList.contains('is-selected'))));
+    };
+
+    trigger?.addEventListener('click', (e) => { e.stopPropagation(); toggle(); });
+    trigger?.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        if (!dd.classList.contains('is-open')) toggle(true);
+        else if (e.key === 'ArrowDown') syncFocus(focusIdx + 1);
+        else if (e.key === 'Enter' || e.key === ' ') {
+          opts[focusIdx]?.click();
+        }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (!dd.classList.contains('is-open')) toggle(true);
+        else syncFocus(focusIdx - 1);
+      } else if (e.key === 'Escape') {
+        toggle(false);
+      }
+    });
+
+    opts.forEach((opt, i) => {
+      opt.addEventListener('mouseenter', () => syncFocus(i));
+      opt.addEventListener('click', (e) => {
+        e.stopPropagation();
+        _setDropdownValue(dd.id, opt.dataset.value);
+        toggle(false);
+        trigger?.focus();
+      });
+    });
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.adm-dd')) _closeAllDropdowns();
+  });
+}
+
+document.addEventListener('DOMContentLoaded', _initAdmDropdowns);
+if (document.readyState !== 'loading') _initAdmDropdowns();
+
 function _matchesRole(actual, filter) {
   if (filter === 'all') return true;
   if (filter === 'teacher') return actual === 'teacher' || actual === 'tutor';
-  if (filter === 'admin') return actual === 'admin' || actual === 'creator';
+  if (filter === 'admin') return actual === 'admin' || actual === 'chief_admin' || actual === 'creator';
   if (filter === 'tester') return actual === 'tester' || actual === 'chief_tester';
   if (filter === 'content_maker') return actual === 'content_maker' || actual === 'designer';
   return actual === filter;
@@ -673,7 +872,7 @@ async function openUserInspector(u, rowEl) {
       <div style="min-width:0;flex:1">
         <div style="font-size:15px;font-weight:700;color:var(--adm-text)">${_esc(u.full_name)}</div>
         <div class="adm-mono adm-subtle" style="font-size:11.5px">@${_esc(u.username)} · #${_esc(u.id)}</div>
-        <div style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap"><span class="adm-badge adm-badge-accent">${_esc(u.role)}</span></div>
+        <div style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap"><span class="adm-badge adm-badge-accent">${_esc(_roleLabelRu(u.role))}</span></div>
       </div>
     </div>
     <div class="adm-subtle" style="font-size:12px;padding:12px 0">Загрузка сводки…</div>
@@ -725,8 +924,8 @@ async function openUserInspector(u, rowEl) {
           <div style="font-size:14.5px;font-weight:700;color:var(--adm-text)">${_esc(su.full_name)}</div>
           <div class="adm-mono adm-subtle" style="font-size:11.5px">@${_esc(su.username)} · #${_esc(su.id)}</div>
           <div style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap">
-            <span class="adm-badge adm-badge-accent">${_esc(su.role)}</span>
-            ${(su.extra_roles || []).filter((r) => r !== su.role).map((r) => `<span class="adm-badge">${_esc(r)}</span>`).join('')}
+            <span class="adm-badge adm-badge-accent">${_esc(_roleLabelRu(su.role))}</span>
+            ${(su.extra_roles || []).filter((r) => r !== su.role).map((r) => `<span class="adm-badge">${_esc(_roleLabelRu(r))}</span>`).join('')}
           </div>
         </div>
       </div>
@@ -849,7 +1048,8 @@ function openEditUserDrawer(u) {
   document.getElementById('edit-user-id').value = u.id;
   document.getElementById('edit-user-fullname').value = u.full_name || '';
   document.getElementById('edit-user-email').value = u.email || '';
-  document.getElementById('edit-user-role').value = (u.role || 'student').toLowerCase();
+  document.getElementById('edit-user-telegram-chat-id').value = u.telegram_chat_id || '';
+  _setDropdownValue('edit-user-role-dd', (u.role || 'student').toLowerCase());
   document.getElementById('edit-user-active').value = u.is_active ? 'true' : 'false';
   AdminV2.openDrawer('user-edit-drawer-backdrop');
 }

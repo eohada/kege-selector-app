@@ -193,7 +193,7 @@ def build_qa_dashboard_context() -> dict[str, Any]:
             ).order_by(User.id.asc()).limit(40).all()
         else:
             testers = User.query.filter(
-                User.role.in_(["tester", "chief_tester", "admin", "creator", "tutor", "student", "parent"])
+                User.role.in_(["tester", "chief_tester", "chief_admin", "admin", "creator", "tutor", "student", "parent"])
             ).order_by(User.id.asc()).limit(40).all()
             stats["active_testers"] = sum(1 for u in testers if str(u.role or "").lower() in {"tester", "chief_tester"})
     except Exception:
@@ -216,8 +216,17 @@ def build_qa_dashboard_context() -> dict[str, Any]:
     blocked_cases_count = len(active_blocks) if active_blocks else sum(int(((r.get("metrics") or {}).get("blocked") or 0)) for r in test_runs)
     qa_roles_list = sorted({str((t.get("required_role") if isinstance(t, dict) else t.required_role) or "").strip() for t in test_cases if str((t.get("required_role") if isinstance(t, dict) else t.required_role) or "").strip()})
 
+    qa_team_tg_status = []
+    if real_access == "creator":
+        try:
+            from app.qa.bot_service import get_qa_team_telegram_status
+            qa_team_tg_status = get_qa_team_telegram_status()
+        except Exception as exc:
+            logger.warning("get_qa_team_telegram_status failed: %s", exc)
+
     return {
         "stats": stats,
+        "qa_team_tg_status": qa_team_tg_status,
         "test_cases": test_cases,
         "bug_reports": bug_reports,
         "active_blocks": active_blocks,
@@ -663,7 +672,7 @@ def qa_bridge_mutate():
         return jsonify({"success": True, "id": tc.id, "test_case": serialize_test_case(tc)})
     if op == "create_bug_report":
         try:
-            br = create_rich_bug_report(data)
+            br = create_rich_bug_report(data, actor_username=data.get("actor_username"))
             return jsonify({"success": True, "id": br.id, "bug": serialize_bug_report(br, include_screenshot=False)})
         except ValueError as exc:
             return jsonify({"success": False, "error": str(exc)}), 400
@@ -681,6 +690,7 @@ def qa_bridge_mutate():
                 fix_commit=data.get("fix_commit"),
                 fix_note=data.get("fix_note"),
                 comment_text=data.get("comment"),
+                actor_username=data.get("actor_username"),
             )
             return jsonify({"success": True, "id": br.id, "status": br.status, "bug": serialize_bug_report(br, include_screenshot=False)})
         except LookupError:
@@ -712,6 +722,7 @@ def qa_bridge_mutate():
             modules=data.get("modules") if isinstance(data.get("modules"), list) else None,
             priorities=data.get("priorities") if isinstance(data.get("priorities"), list) else None,
             roles=data.get("roles") if isinstance(data.get("roles"), list) else None,
+            actor_username=data.get("actor_username"),
         )
         return jsonify({"success": True, "run": serialize_test_run(run, include_results=True)})
     if op == "get_block_detail":
@@ -727,6 +738,7 @@ def qa_bridge_mutate():
                 fix_version=data.get("fix_version"),
                 fix_commit=data.get("fix_commit"),
                 target_verdict=str(data.get("target_verdict") or "PENDING"),
+                actor_username=data.get("actor_username"),
             )
             return jsonify({"success": True, "block": blk})
         except LookupError:
@@ -749,6 +761,7 @@ def qa_bridge_mutate():
                 evidence_screenshot=data.get("evidence_screenshot"),
                 bug_report_id=data.get("bug_report_id"),
                 duration_sec=data.get("duration_sec"),
+                actor_username=data.get("actor_username"),
             )
             return jsonify({"success": True, "run": run_data})
         except (LookupError, ValueError) as exc:
@@ -828,6 +841,7 @@ def qa_runs_create():
         "modules": data.get("modules") if isinstance(data.get("modules"), list) else [],
         "priorities": data.get("priorities") if isinstance(data.get("priorities"), list) else [],
         "roles": data.get("roles") if isinstance(data.get("roles"), list) else [],
+        "actor_username": getattr(current_user, "username", None),
     }
     remote, bridged = _bridge_or_local("create_run", payload)
     if bridged:
@@ -881,6 +895,7 @@ def qa_runs_record_result(run_id: int):
         "evidence_screenshot": data.get("evidence_screenshot"),
         "bug_report_id": data.get("bug_report_id"),
         "duration_sec": data.get("duration_sec"),
+        "actor_username": getattr(current_user, "username", None),
     }
     remote, bridged = _bridge_or_local("record_run_result", payload)
     if bridged:
@@ -932,6 +947,7 @@ def qa_bugs_create_rich():
     data = request.get_json(silent=True) or {}
     if not data.get("actor_role"):
         data["actor_role"] = str(getattr(current_user, "role", "") or "")
+    data["actor_username"] = getattr(current_user, "username", None)
     remote, bridged = _bridge_or_local("create_bug_report", data)
     if bridged:
         if remote.get("success"):
@@ -981,6 +997,7 @@ def qa_bugs_update_status(bug_id: int):
         "fix_commit": data.get("fix_commit") if level == "creator" else None,
         "fix_note": data.get("fix_note") if level == "creator" else None,
         "comment": data.get("comment"),
+        "actor_username": getattr(current_user, "username", None),
     }
     remote, bridged = _bridge_or_local("update_bug_status", payload)
     if bridged:
@@ -1100,6 +1117,7 @@ def qa_block_resolve(rr_id: int):
         "fix_version": data.get("fix_version") or f"v{get_app_version()}",
         "fix_commit": data.get("fix_commit") or get_git_sha(),
         "target_verdict": data.get("target_verdict") or "PENDING",
+        "actor_username": getattr(current_user, "username", None),
     }
     remote, bridged = _bridge_or_local("resolve_block", payload)
     if bridged:
@@ -1115,6 +1133,27 @@ def qa_block_resolve(rr_id: int):
         return jsonify({"success": True, "block": blk})
     except LookupError:
         return jsonify({"success": False, "error": "Запись блокировки не найдена"}), 404
+
+
+@qa_sandbox_bp.route("/api/qa/bot/ping", methods=["POST"])
+@csrf.exempt
+@login_required
+def qa_bot_ping_endpoint():
+    """Creator-only test-ping to verify live @boostudy_bot delivery to QA team members."""
+    _require_qa_api()
+    if get_qa_access_level(current_user) != "creator":
+        return jsonify({"ok": False, "error": "Проверка связи QA-бота доступна только создателю платформы"}), 403
+    data = request.get_json(silent=True) or {}
+    target_user_id = data.get("user_id")
+    if not target_user_id:
+        return jsonify({"ok": False, "error": "Не указан получатель (user_id)"}), 400
+    try:
+        from app.qa.bot_service import send_qa_bot_ping
+        res = send_qa_bot_ping(int(target_user_id), actor_id=current_user.id)
+        return jsonify(res), (200 if res.get("ok") else 400)
+    except Exception as exc:
+        logger.error("qa_bot_ping error: %s", exc, exc_info=True)
+        return jsonify({"ok": False, "error": str(exc)}), 500
 
 
 @qa_sandbox_bp.route("/api/qa/catalog/sync", methods=["POST"])

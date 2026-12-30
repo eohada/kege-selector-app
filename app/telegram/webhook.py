@@ -230,6 +230,10 @@ def _register_handlers(app: Application) -> None:
     app.add_handler(CommandHandler('miniapp', cmd_miniapp))
     app.add_handler(CommandHandler('pilot', cmd_miniapp))
 
+    from app.qa.bot_service import handle_qa_callback, handle_qa_command
+    app.add_handler(CommandHandler('qa', handle_qa_command, filters=filters.ChatType.PRIVATE))
+    app.add_handler(CallbackQueryHandler(handle_qa_callback, pattern=r'^qa:'))
+
     # Inline callbacks (after ConversationHandlers so FSM gets priority)
     app.add_handler(CallbackQueryHandler(callback_handler))
 
