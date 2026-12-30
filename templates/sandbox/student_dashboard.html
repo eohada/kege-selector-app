@@ -33,7 +33,7 @@
         <span class="student-dashboard-greeting"><i class="ph ph-sun" aria-hidden="true"></i> {{ dashboard_greeting|default('Добрый день') }},</span>
         <h1>{{ display_name }}!</h1>
         <p>Продолжай подготовку — ты на правильном пути. Сегодня можно сделать ещё один шаг к цели! 💜</p>
-        <div class="student-dashboard-actions">
+        <div class="student-dashboard-actions" data-boo-live-hero-actions>
           {% if active_lesson %}
             <a class="bs-button bs-button-primary" href="{{ url_for('lessons.lesson_interactive_room', lesson_id=active_lesson.lesson_id) }}"><span>Войти на урок</span> <i class="ph ph-arrow-right" aria-hidden="true"></i></a>
           {% elif course_next_lesson %}
@@ -93,7 +93,7 @@
         {% endif %}
       </div>
       <div class="student-dashboard-continue-layout">
-        <article class="student-dashboard-next-lesson">
+        <article class="student-dashboard-next-lesson" data-boo-live-next-lesson>
           {% if next_lesson %}
             <div class="student-dashboard-card-kicker"><i class="{% if dashboard_showcase %}ph-bold ph-backpack{% else %}ph ph-calendar-blank{% endif %}" aria-hidden="true"></i><span class="student-dashboard-kicker-label">{% if dashboard_showcase %}Ближайший урок{% elif active_lesson %}Сейчас идёт урок{% elif upcoming_lesson %}Ближайший урок{% else %}Последнее занятие{% endif %}</span></div>
             <h3>{{ next_lesson.topic or 'Занятие без темы' }}</h3>
@@ -121,7 +121,7 @@
             {% if dashboard_showcase or not course_next_lesson %}<span class="bs-badge-soon">Скоро...</span>{% endif %}
             {% if course_next_lesson and not dashboard_showcase %}<a class="student-dashboard-tile-action" href="{{ url_for('lessons.lesson_interactive_room', lesson_id=course_next_lesson.lesson_id) }}" aria-label="Открыть следующий урок"><span class="student-dashboard-tile-action-label">Открыть</span><i class="ph ph-arrow-right" aria-hidden="true"></i></a>{% endif %}
           </article>
-          <article class="student-dashboard-learning-tile{% if dashboard_showcase %} is-showcase{% endif %}">
+          <article class="student-dashboard-learning-tile{% if dashboard_showcase %} is-showcase{% endif %}" data-boo-live-hw-tile>
             <span class="student-dashboard-tile-icon {% if dashboard_showcase %}is-purple{% else %}is-pink{% endif %}"><i class="ph {% if dashboard_showcase %}ph-file-text{% else %}ph-notebook{% endif %}" aria-hidden="true"></i></span>
             <div><span class="student-dashboard-tile-label">Домашнее задание</span><strong>{% if dashboard_showcase %}ДЗ №2<br>(Условия){% else %}{{ display_assignment_title }}{% endif %}</strong></div>
             {% if dashboard_showcase %}
@@ -310,7 +310,7 @@
         </label>
       </div>
     </div>
-    <div class="bs-modal-footer">
+    <div class="bs-modal-footer" data-boo-live-modal-footer>
       <button type="button" class="bs-button bs-button-ghost" onclick="resetPrepChecklist()">Сбросить</button>
       {% if active_lesson %}
         <a class="bs-button bs-button-primary" href="{{ url_for('lessons.lesson_interactive_room', lesson_id=active_lesson.lesson_id) }}">Войти на урок <i class="ph ph-arrow-right"></i></a>
@@ -753,26 +753,127 @@ function resetPrepChecklist() {
 }
 (function wireBooLiveStudentDashboard() {
   let t = null;
-  function softRefreshSchedule() {
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function applyHeroActions(summary) {
+    const wrap = document.querySelector('[data-boo-live-hero-actions]');
+    if (!wrap) return;
+    const primary = wrap.querySelector('.bs-button-primary');
+    if (!primary) return;
+    if (summary.active_lesson && summary.active_lesson.room_url) {
+      const a = document.createElement('a');
+      a.className = 'bs-button bs-button-primary';
+      a.href = summary.active_lesson.room_url;
+      a.innerHTML = '<span>Войти на урок</span> <i class="ph ph-arrow-right" aria-hidden="true"></i>';
+      primary.replaceWith(a);
+      if (window.BooLive) window.BooLive.pulse(a, 'accent');
+    } else if (summary.course_next_lesson && summary.course_next_lesson.room_url) {
+      const a = document.createElement('a');
+      a.className = 'bs-button bs-button-primary';
+      a.href = summary.course_next_lesson.room_url;
+      a.innerHTML = '<span>Продолжить обучение</span> <i class="ph ph-arrow-right" aria-hidden="true"></i>';
+      primary.replaceWith(a);
+      if (window.BooLive) window.BooLive.pulse(a, 'accent');
+    } else {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'bs-button bs-button-primary is-disabled bs-soon-target';
+      btn.disabled = true;
+      btn.setAttribute('aria-disabled', 'true');
+      btn.title = 'Раздел курсов обновляется';
+      btn.innerHTML = 'Продолжить обучение <span class="bs-badge-soon">Скоро...</span>';
+      primary.replaceWith(btn);
+    }
+  }
+  function applyNextLessonCard(summary) {
+    const card = document.querySelector('[data-boo-live-next-lesson]');
+    if (!card) return;
+    const nl = summary.next_lesson;
+    const isActive = Boolean(summary.active_lesson);
+    const isUpcoming = Boolean(summary.upcoming_lesson);
+    if (!nl) {
+      card.innerHTML = '<div class="student-dashboard-empty student-dashboard-empty-on-color"><i class="ph ph-calendar-x" aria-hidden="true"></i><strong>Ближайших занятий нет</strong><span>Когда преподаватель добавит урок, он появится здесь.</span><a class="bs-button bs-button-secondary" href="/schedule">Открыть расписание</a></div>';
+    } else {
+      const kicker = isActive ? 'Сейчас идёт урок' : (isUpcoming ? 'Ближайший урок' : 'Последнее занятие');
+      const btnLabel = isActive ? 'Войти на урок' : 'Открыть урок';
+      const meta = [];
+      if (nl.date_label) meta.push(`<span><i class="ph ph-calendar-blank" aria-hidden="true"></i>${esc(nl.date_label)}</span>`);
+      if (nl.duration) meta.push(`<span><i class="ph ph-hourglass" aria-hidden="true"></i>${esc(nl.duration)} мин</span>`);
+      if (nl.lesson_format) meta.push(`<span><i class="ph ph-video-camera" aria-hidden="true"></i>${esc(nl.lesson_format)}</span>`);
+      card.innerHTML =
+        `<div class="student-dashboard-card-kicker"><i class="ph ph-calendar-blank" aria-hidden="true"></i><span class="student-dashboard-kicker-label">${esc(kicker)}</span></div>` +
+        `<h3>${esc(nl.topic || 'Занятие без темы')}</h3>` +
+        `<div class="student-dashboard-meta-row">${meta.join('')}</div>` +
+        `<a class="bs-button bs-button-primary" href="${esc(nl.room_url)}">${esc(btnLabel)} <i class="ph ph-arrow-right" aria-hidden="true"></i></a>` +
+        `<span class="student-dashboard-next-note"><i class="ph ph-sparkle" aria-hidden="true"></i>Следующий шаг в твоём плане</span>` +
+        `<img class="student-dashboard-next-art" src="/static/images/lesson/lesson_task_mascot.png" alt="" aria-hidden="true" loading="lazy">`;
+    }
+    if (window.BooLive) window.BooLive.pulse(card, 'accent');
+    const modalFooter = document.querySelector('[data-boo-live-modal-footer]');
+    if (modalFooter) {
+      const existing = modalFooter.querySelector('a.bs-button-primary, button.bs-button-primary');
+      if (existing) {
+        if (isActive && summary.active_lesson?.room_url) {
+          const a = document.createElement('a');
+          a.className = 'bs-button bs-button-primary';
+          a.href = summary.active_lesson.room_url;
+          a.innerHTML = 'Войти на урок <i class="ph ph-arrow-right"></i>';
+          existing.replaceWith(a);
+        } else if (nl?.room_url) {
+          const a = document.createElement('a');
+          a.className = 'bs-button bs-button-primary';
+          a.href = nl.room_url;
+          a.innerHTML = 'К материалам урока <i class="ph ph-arrow-right"></i>';
+          existing.replaceWith(a);
+        }
+      }
+    }
+  }
+  function applyHwTile(summary) {
+    const tile = document.querySelector('[data-boo-live-hw-tile]');
+    if (!tile) return;
+    const hw = summary.next_assignment;
+    const titleEl = tile.querySelector('strong');
+    const linkEl = tile.querySelector('a.student-dashboard-tile-action');
+    if (titleEl) titleEl.textContent = hw ? hw.title : 'Нет активных работ';
+    if (linkEl) linkEl.href = hw ? hw.url : '/submissions';
+    if (window.BooLive) window.BooLive.pulse(tile, 'accent');
+  }
+  function softRefreshDashboard() {
     if (t) clearTimeout(t);
     t = setTimeout(async () => {
       try {
-        const resp = await fetch(window.location.href, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
-        if (!resp.ok) return;
-        const doc = new DOMParser().parseFromString(await resp.text(), 'text/html');
-        const cur = document.querySelector('[data-boo-live-schedule-widget]');
-        const next = doc.querySelector('[data-boo-live-schedule-widget]');
-        if (cur && next) {
-          cur.innerHTML = next.innerHTML;
-          if (window.BooLive) window.BooLive.pulse(cur, 'accent');
+        const [sumResp, htmlResp] = await Promise.all([
+          fetch('/api/live/dashboard-summary', { credentials: 'same-origin', headers: { Accept: 'application/json' } }),
+          fetch(window.location.href, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } }),
+        ]);
+        if (sumResp.ok) {
+          const data = await sumResp.json();
+          if (data && data.ok) {
+            applyHeroActions(data);
+            applyNextLessonCard(data);
+            applyHwTile(data);
+          }
+        }
+        if (htmlResp.ok) {
+          const doc = new DOMParser().parseFromString(await htmlResp.text(), 'text/html');
+          const cur = document.querySelector('[data-boo-live-schedule-widget]');
+          const next = doc.querySelector('[data-boo-live-schedule-widget]');
+          if (cur && next) {
+            cur.innerHTML = next.innerHTML;
+            if (window.BooLive) window.BooLive.pulse(cur, 'accent');
+          }
         }
       } catch (_) {}
-    }, 180);
+    }, 150);
   }
   function attach() {
     if (!window.BooLive) return false;
-    window.BooLive.on('schedule.*', softRefreshSchedule);
-    window.BooLive.on('balance.updated', softRefreshSchedule);
+    window.BooLive.on('schedule.*', softRefreshDashboard);
+    window.BooLive.on('balance.updated', softRefreshDashboard);
+    window.BooLive.on('assignment.*', softRefreshDashboard);
+    window.BooLive.on('submission.*', softRefreshDashboard);
     return true;
   }
   if (!attach()) document.addEventListener('DOMContentLoaded', attach, { once: true });

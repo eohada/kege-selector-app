@@ -158,7 +158,7 @@
         el.style.display = '';
         pulseEl(el, 'success');
       });
-      // Не дублируем тост для событий расписания/баланса — для них уже пришёл специализированный живой тост
+      // Не дублируем тост для событий расписания/баланса/работ — для них уже пришёл специализированный живой тост
       const kind = String(payload.kind || '').toLowerCase();
       const dedupedKinds = new Set([
         'lesson_scheduled',
@@ -166,8 +166,15 @@
         'lesson_cancelled',
         'lesson_balance_changed',
         'balance_changed',
+        'lesson_comment',
+        'family_learning_comment',
       ]);
-      if (!self && !dedupedKinds.has(kind)) {
+      const isWorkKind =
+        dedupedKinds.has(kind) ||
+        kind.startsWith('homework_') ||
+        kind.startsWith('assignment_') ||
+        kind.startsWith('submission_');
+      if (!self && !isWorkKind) {
         toast({
           title: payload.title || 'Новое уведомление',
           body: payload.body || '',
@@ -247,6 +254,84 @@
           href,
         });
       }
+      return;
+    }
+
+    // 4. Живые тосты для контура работ (Stage 2: v3.38.0) — строго не-актору и 1 тост на событие
+    if (!self && (type.startsWith('assignment.') || type.startsWith('submission.'))) {
+      const role = getRole();
+      const title = payload.assignment_title || payload.title || 'Работа';
+      const subId = payload.submission_id;
+      const isTeacher = ['tutor', 'teacher', 'creator', 'admin', 'chief_admin'].includes(role);
+      const isParent = role === 'parent';
+      const subHref = subId
+        ? (isTeacher ? `/submissions/${subId}/grade` : `/submissions/${subId}`)
+        : (isTeacher ? '/assignments' : (isParent ? '/parents/dashboard' : '/submissions'));
+
+      if (type === 'assignment.assigned') {
+        toast({
+          title: `Новая работа: ${title}`,
+          body: payload.deadline ? `Срок: ${formatRuDateShort(payload.deadline)}` : 'Добавлена в список заданий',
+          kind: 'info',
+          href: isParent ? '/parents/dashboard' : (isTeacher ? '/assignments' : '/submissions'),
+        });
+      } else if (type === 'assignment.created') {
+        // Не дублируем тост: рядом приходит адресное assignment.assigned
+        return;
+      } else if (type === 'assignment.updated') {
+        toast({
+          title: `Обновлена работа: ${title}`,
+          body: payload.deadline ? `Актуальный срок: ${formatRuDateShort(payload.deadline)}` : 'Параметры работы изменены',
+          kind: 'info',
+          href: subHref,
+        });
+      } else if (type === 'assignment.archived' || type === 'assignment.deleted') {
+        toast({
+          title: type === 'assignment.archived' ? `Работа в архиве: ${title}` : `Работа отозвана: ${title}`,
+          body: '',
+          kind: 'warning',
+          href: isTeacher ? '/assignments' : (isParent ? '/parents/dashboard' : '/submissions'),
+        });
+      } else if (type === 'submission.started' && isTeacher) {
+        toast({
+          title: 'Ученик приступил к работе',
+          body: `${payload.student_name ? payload.student_name + ' · ' : ''}${title}`,
+          kind: 'info',
+          href: subHref,
+        });
+      } else if ((type === 'submission.submitted' || type === 'submission.resubmitted') && isTeacher) {
+        toast({
+          title: type === 'submission.resubmitted' ? 'Работа пересдана на проверку' : 'Сдана работа на проверку',
+          body: `${payload.student_name ? payload.student_name + ' · ' : ''}${title}`,
+          kind: 'success',
+          href: subHref,
+        });
+      } else if (type === 'submission.returned') {
+        toast({
+          title: `Возвращена на доработку: ${title}`,
+          body: payload.teacher_feedback || 'Можно внести правки и сдать повторно',
+          kind: 'warning',
+          href: subHref,
+        });
+      } else if (type === 'submission.graded') {
+        const hasScore = payload.total_score !== null && payload.total_score !== undefined;
+        const scoreText = hasScore && payload.max_score ? `${payload.total_score}/${payload.max_score}` : (hasScore ? String(payload.total_score) : '');
+        toast({
+          title: `Проверено: ${title}`,
+          body: scoreText ? `Итог: ${scoreText}` : (payload.teacher_feedback || 'Результаты доступны'),
+          kind: 'success',
+          href: subHref,
+        });
+      } else if (type === 'submission.comment_added') {
+        toast({
+          title: payload.is_family ? 'Комментарий для семьи' : 'Новый комментарий к работе',
+          body: `${payload.author_name ? payload.author_name + ': ' : ''}${payload.text_preview || ''}`.slice(0, 140),
+          kind: 'info',
+          href: payload.is_family
+            ? (isParent ? '/parents/dashboard' : `/family/learning-comments${payload.student_id ? '?student_id=' + payload.student_id : ''}`)
+            : subHref,
+        });
+      }
     }
   }
 
@@ -275,12 +360,26 @@
     return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>';
   }
 
+  const recentToastKeys = new Map();
   function toast(opts) {
     if (!opts) return null;
     const cfg = typeof opts === 'string' ? { title: opts } : opts;
     const title = String(cfg.title || '').trim();
     const body = String(cfg.body || '').trim();
     if (!title && !body) return null;
+
+    const dedupeKey = `${title}|${body}`;
+    const nowTs = Date.now();
+    const prevTs = recentToastKeys.get(dedupeKey);
+    if (prevTs && nowTs - prevTs < 2500) {
+      return null;
+    }
+    recentToastKeys.set(dedupeKey, nowTs);
+    if (recentToastKeys.size > 40) {
+      for (const [k, ts] of recentToastKeys) {
+        if (nowTs - ts > 5000) recentToastKeys.delete(k);
+      }
+    }
 
     const kind = cfg.kind || 'info';
     const duration = typeof cfg.duration === 'number' ? cfg.duration : DEFAULT_TOAST_MS;

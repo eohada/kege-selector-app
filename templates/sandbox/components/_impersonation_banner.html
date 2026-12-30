@@ -1,5 +1,5 @@
 {% if session.get('impersonator_id') %}
-<!-- IMPERSONATION BANNER — v3.25.0, desktop bottom pill / mobile top 38px bar, zero overlap -->
+<!-- IMPERSONATION BANNER — v3.38.0, collapsible & freely draggable with localStorage persistence -->
 <style>
   #impersonation-banner {
     position: fixed;
@@ -12,16 +12,37 @@
     color: #f8fafc;
     border: 1px solid #334155;
     border-radius: 12px;
-    padding: 7px 12px;
+    padding: 6px 8px 6px 6px;
     font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
     font-size: 12px;
     font-weight: 700;
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.55);
-    max-width: calc(100vw - 36px);
+    max-width: calc(100vw - 24px);
+    user-select: none;
+    touch-action: none;
   }
+  #impersonation-banner.is-dragging {
+    cursor: grabbing;
+    opacity: 0.94;
+    box-shadow: 0 18px 40px -10px rgba(15, 23, 42, 0.65);
+  }
+  .boo-imp-grip {
+    width: 20px;
+    height: 26px;
+    border-radius: 7px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #94a3b8;
+    cursor: grab;
+    flex-shrink: 0;
+    font-size: 14px;
+  }
+  .boo-imp-grip:hover { background: rgba(148, 163, 184, 0.16); color: #f8fafc; }
+  .boo-imp-grip:active { cursor: grabbing; }
   .boo-imp-dot {
     width: 8px;
     height: 8px;
@@ -52,10 +73,52 @@
     white-space: nowrap;
     flex-shrink: 0;
   }
+  .boo-imp-min-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    background: transparent;
+    color: #cbd5e1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-size: 13px;
+    padding: 0;
+  }
+  .boo-imp-min-btn:hover { background: rgba(148, 163, 184, 0.18); color: #ffffff; }
+  .boo-imp-mini-pill {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 6px 2px 2px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: grab;
+    white-space: nowrap;
+  }
+  .boo-imp-mini-pill:active { cursor: grabbing; }
+  #impersonation-banner.is-collapsed {
+    padding: 5px 10px;
+    border-radius: 999px;
+    gap: 6px;
+  }
+  #impersonation-banner.is-collapsed .boo-imp-expanded { display: none; }
+  #impersonation-banner.is-collapsed .boo-imp-mini-pill { display: inline-flex; }
+  .boo-imp-expanded {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
   .boo-imp-mobile-label { display: none; }
   .boo-imp-desktop-label { display: inline; }
   @media (max-width: 1023px) {
-    #impersonation-banner {
+    #impersonation-banner:not(.is-dragged):not(.is-collapsed) {
       top: 0;
       bottom: auto;
       left: 0;
@@ -67,13 +130,17 @@
       border-radius: 0;
       border: 0;
       border-bottom: 1px solid rgba(79, 70, 229, 0.18);
-      padding: 0 12px;
+      padding: 0 10px;
       justify-content: space-between;
       z-index: 960;
       box-shadow: none;
       background: #eef2ff;
       color: #312e81;
       font-weight: 600;
+    }
+    #impersonation-banner:not(.is-dragged):not(.is-collapsed) .boo-imp-expanded {
+      width: 100%;
+      justify-content: space-between;
     }
     #impersonation-banner .boo-imp-exit-btn {
       height: 22px;
@@ -85,28 +152,149 @@
       font-size: 11px;
       font-weight: 700;
     }
+    .boo-imp-min-btn { color: #475569; border-color: rgba(79, 70, 229, 0.2); }
+    .boo-imp-grip { display: none; }
     .boo-imp-desktop-label { display: none; }
     .boo-imp-mobile-label { display: inline; }
   }
 </style>
 <div id="impersonation-banner" role="status" aria-label="Активен тестовый профиль">
-  <span style="display:inline-flex;align-items:center;gap:6px;min-width:0;flex:1">
-    <span class="boo-imp-dot" aria-hidden="true"></span>
-    <span class="boo-imp-text">
-      <span class="boo-imp-desktop-label">Тестовый профиль: <strong>{{ current_user.username }}</strong> ({{ current_user.role }})</span>
-      <span class="boo-imp-mobile-label">QA: <strong>{{ current_user.username }}</strong></span>
+  <div class="boo-imp-expanded">
+    <span class="boo-imp-grip" data-imp-drag title="Перетащить плашку" aria-hidden="true">
+      <i class="ph ph-dots-six-vertical"></i>
     </span>
-  </span>
-  <form method="POST" action="/admin/impersonate/exit" style="margin:0;flex-shrink:0">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
-    <button type="submit" class="boo-imp-exit-btn">
-      <i class="ph-bold ph-sign-out" aria-hidden="true"></i>
-      <span class="boo-imp-desktop-label">Вернуться в свой аккаунт</span>
-      <span class="boo-imp-mobile-label">Выйти</span>
+    <span style="display:inline-flex;align-items:center;gap:6px;min-width:0;flex:1">
+      <span class="boo-imp-dot" aria-hidden="true"></span>
+      <span class="boo-imp-text">
+        <span class="boo-imp-desktop-label">Тестовый профиль: <strong>{{ current_user.username }}</strong> ({{ current_user.role }})</span>
+        <span class="boo-imp-mobile-label">QA: <strong>{{ current_user.username }}</strong></span>
+      </span>
+    </span>
+    <form method="POST" action="/admin/impersonate/exit" style="margin:0;flex-shrink:0">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+      <button type="submit" class="boo-imp-exit-btn">
+        <i class="ph-bold ph-sign-out" aria-hidden="true"></i>
+        <span class="boo-imp-desktop-label">Вернуться в свой аккаунт</span>
+        <span class="boo-imp-mobile-label">Выйти</span>
+      </button>
+    </form>
+    <button type="button" class="boo-imp-min-btn" id="boo-imp-collapse-btn" title="Свернуть плашку" aria-label="Свернуть плашку имперсонации">
+      <i class="ph ph-minus" aria-hidden="true"></i>
     </button>
-  </form>
+  </div>
+  <button type="button" class="boo-imp-mini-pill" id="boo-imp-expand-btn" data-imp-drag title="Клик — развернуть · Перетащи — сдвинуть" aria-label="Развернуть плашку имперсонации">
+    <span class="boo-imp-dot" aria-hidden="true"></span>
+    <span>QA · {{ current_user.username }}</span>
+  </button>
 </div>
 <script>
-  document.body.classList.add('has-imp-banner');
+  (function () {
+    document.body.classList.add('has-imp-banner');
+    const el = document.getElementById('impersonation-banner');
+    if (!el) return;
+    const POS_KEY = 'boo_imp_banner_pos_v1';
+    const COL_KEY = 'boo_imp_banner_collapsed_v1';
+
+    function clampPos(x, y) {
+      const r = el.getBoundingClientRect();
+      const w = r.width || 160;
+      const h = r.height || 36;
+      const maxX = Math.max(8, window.innerWidth - w - 8);
+      const maxY = Math.max(8, window.innerHeight - h - 8);
+      return {
+        x: Math.min(maxX, Math.max(8, Math.round(x))),
+        y: Math.min(maxY, Math.max(8, Math.round(y))),
+      };
+    }
+
+    function applyPos(pos) {
+      if (!pos || typeof pos.x !== 'number' || typeof pos.y !== 'number') return;
+      const c = clampPos(pos.x, pos.y);
+      el.classList.add('is-dragged');
+      el.style.left = c.x + 'px';
+      el.style.top = c.y + 'px';
+      el.style.right = 'auto';
+      el.style.bottom = 'auto';
+    }
+
+    function setCollapsed(on) {
+      el.classList.toggle('is-collapsed', !!on);
+      try { localStorage.setItem(COL_KEY, on ? '1' : '0'); } catch (_) {}
+      // Re-clamp inside viewport after size changes
+      if (el.classList.contains('is-dragged')) {
+        const r = el.getBoundingClientRect();
+        applyPos({ x: r.left, y: r.top });
+      }
+    }
+
+    try {
+      if (localStorage.getItem(COL_KEY) === '1') {
+        el.classList.add('is-collapsed');
+      }
+      const saved = JSON.parse(localStorage.getItem(POS_KEY) || 'null');
+      if (saved && typeof saved.x === 'number' && typeof saved.y === 'number') {
+        requestAnimationFrame(() => applyPos(saved));
+      }
+    } catch (_) {}
+
+    document.getElementById('boo-imp-collapse-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setCollapsed(true);
+    });
+
+    function attachDrag(handle, onClick) {
+      if (!handle) return;
+      let startX = 0, startY = 0, origLeft = 0, origTop = 0, moved = false, dragging = false;
+      handle.addEventListener('pointerdown', (e) => {
+        if (e.button !== undefined && e.button !== 0) return;
+        const r = el.getBoundingClientRect();
+        startX = e.clientX;
+        startY = e.clientY;
+        origLeft = r.left;
+        origTop = r.top;
+        moved = false;
+        dragging = true;
+        handle.setPointerCapture?.(e.pointerId);
+      });
+      handle.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (!moved && Math.hypot(dx, dy) > 4) {
+          moved = true;
+          el.classList.add('is-dragging');
+        }
+        if (moved) {
+          applyPos({ x: origLeft + dx, y: origTop + dy });
+        }
+      });
+      const finish = (e) => {
+        if (!dragging) return;
+        dragging = false;
+        el.classList.remove('is-dragging');
+        if (moved) {
+          const r = el.getBoundingClientRect();
+          const c = clampPos(r.left, r.top);
+          applyPos(c);
+          try { localStorage.setItem(POS_KEY, JSON.stringify(c)); } catch (_) {}
+          e.preventDefault();
+          e.stopPropagation();
+        } else if (typeof onClick === 'function') {
+          onClick();
+        }
+      };
+      handle.addEventListener('pointerup', finish);
+      handle.addEventListener('pointercancel', finish);
+    }
+
+    attachDrag(el.querySelector('.boo-imp-grip'));
+    attachDrag(document.getElementById('boo-imp-expand-btn'), () => setCollapsed(false));
+
+    window.addEventListener('resize', () => {
+      if (!el.classList.contains('is-dragged')) return;
+      const r = el.getBoundingClientRect();
+      applyPos({ x: r.left, y: r.top });
+    });
+  })();
 </script>
 {% endif %}

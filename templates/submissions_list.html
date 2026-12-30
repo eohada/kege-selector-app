@@ -980,6 +980,71 @@
 
   renderAllSections();
 
+  // BooStudy Live (v3.38.0): мгновенное обновление списка работ ученика без F5
+  let booSubTimer = null;
+  async function softRefreshSubmissionsList(evt) {
+    try {
+      const resp = await fetch(window.location.href, {
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      });
+      if (!resp.ok) return;
+      const html = await resp.text();
+      const m = html.match(/const submissionsData\s*=\s*(\[[\s\S]*?\]);\s*\n/);
+      if (m) {
+        const fresh = JSON.parse(m[1]);
+        if (Array.isArray(fresh)) {
+          const prevIds = new Set(submissionsData.map((s) => String(s.submission_id)));
+          submissionsData.length = 0;
+          fresh.forEach((item) => submissionsData.push(item));
+          if (selectedWorkId && !submissionsData.some((s) => String(s.submission_id) === String(selectedWorkId))) {
+            selectedWorkId = submissionsData.length ? submissionsData[0].submission_id : null;
+          } else if (!selectedWorkId && submissionsData.length) {
+            selectedWorkId = submissionsData[0].submission_id;
+          }
+          renderAllSections();
+          // Soft highlight new or updated card
+          const targetSubId = evt?.payload?.submission_id ? String(evt.payload.submission_id) : null;
+          const targetAsgnId = evt?.payload?.assignment_id ? String(evt.payload.assignment_id) : null;
+          document.querySelectorAll('[data-submission-id]').forEach((el) => {
+            const sid = el.getAttribute('data-submission-id');
+            if (!prevIds.has(sid) && window.BooLive?.enter) window.BooLive.enter(el);
+            else if (targetSubId && sid === targetSubId && window.BooLive?.pulse) window.BooLive.pulse(el, 'success');
+          });
+          if (targetAsgnId && !targetSubId) {
+            const matched = submissionsData.find((s) => String(s.assignment_id) === targetAsgnId);
+            if (matched) {
+              const card = document.querySelector(`[data-submission-id="${matched.submission_id}"]`);
+              if (card && window.BooLive?.pulse) window.BooLive.pulse(card, 'accent');
+            }
+          }
+        }
+      }
+      // Refresh top filter counters from parsed DOM
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      doc.querySelectorAll('[data-filter]').forEach((nextBtn) => {
+        const key = nextBtn.getAttribute('data-filter');
+        const curBtn = document.querySelector(`[data-filter="${key}"]`);
+        if (curBtn) {
+          const curBadge = curBtn.querySelector('span:last-child');
+          const nextBadge = nextBtn.querySelector('span:last-child');
+          if (curBadge && nextBadge) curBadge.textContent = nextBadge.textContent;
+        }
+      });
+    } catch (_) {}
+  }
+  function attachLiveSubmissionsList() {
+    if (!window.BooLive) return false;
+    const trigger = (evt) => {
+      if (booSubTimer) clearTimeout(booSubTimer);
+      booSubTimer = setTimeout(() => softRefreshSubmissionsList(evt), 160);
+    };
+    window.BooLive.on('assignment.*', trigger);
+    window.BooLive.on('submission.*', trigger);
+    return true;
+  }
+  if (!attachLiveSubmissionsList()) document.addEventListener('DOMContentLoaded', attachLiveSubmissionsList, { once: true });
+
   // KaTeX
   if (typeof renderMathInElement === 'function') {
     renderMathInElement(document.body, {

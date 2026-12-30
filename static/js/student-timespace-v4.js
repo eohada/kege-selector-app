@@ -413,8 +413,8 @@
     focusedDate: root.dataset.focusedDate || nowInitial.dateIso || '2026-11-26',
     miniMonth: startOfMonth(root.dataset.focusedDate || nowInitial.dateIso || '2026-11-26'),
     hourHeight: 64,
-    startHour: 7,
-    endHour: 23,
+    startHour: 0,
+    endHour: 24,
     dockTab: 'calendars',
     inboxFilter: 'active',
     lensOpen: false,
@@ -1565,7 +1565,20 @@
 
   function scrollGridToSmartHour() {
     const snap = nowPartsInZone();
-    const targetHour = Math.max(state.startHour, Math.min(state.endHour - 7, snap.hour - 5));
+    let targetHour = Math.max(state.startHour, Math.min(state.endHour - 7, snap.hour - 3));
+    const vis = typeof visibleItems === 'function' ? visibleItems().filter(it => it && it.start_time && it.kind === 'official_lesson') : [];
+    if (vis.length) {
+      const mins = vis.map(it => {
+        const parts = String(it.start_time || '08:00').split(':').map(Number);
+        return (parts[0] || 0) * 60 + (parts[1] || 0);
+      }).filter(Number.isFinite);
+      if (mins.length) {
+        const earliestHr = Math.max(state.startHour, Math.floor(Math.min(...mins) / 60) - 1);
+        if (Math.abs(snap.hour - Math.floor(Math.min(...mins) / 60)) > 5 || earliestHr < targetHour) {
+          targetHour = Math.min(state.endHour - 4, earliestHr);
+        }
+      }
+    }
     const offsetPx = Math.max(0, (targetHour - state.startHour) * state.hourHeight);
     const weekScroller = $('[data-week-scroll]');
     if (weekScroller) weekScroller.scrollTop = offsetPx;
@@ -1627,7 +1640,7 @@
     const hoursBtn = $('[data-action="toggle-hours"]');
     if (hoursLabel && hoursBtn) {
       const fullDay = state.startHour === 0 && state.endHour === 24;
-      hoursLabel.textContent = fullDay ? '00:00–24:00' : '07:00–23:00';
+      hoursLabel.textContent = fullDay ? '00:00–24:00 (Сутки)' : '07:00–23:00';
       hoursBtn.setAttribute('aria-pressed', fullDay ? 'true' : 'false');
     }
   }

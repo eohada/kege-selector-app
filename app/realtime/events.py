@@ -495,3 +495,355 @@ def emit_notification_created(
             publish_live_event("notification.created", entity=entity, payload=payload, rooms=[f"user:{uid}"], actor_id=actor_id)
     except Exception as exc:
         logger.warning("BooStudy Live emit_notification_created failed: %s", exc)
+
+
+# ---------------------------------------------------------------------------
+# Stage 2 (v3.38.0): Assignments, Submissions, Grading & Family Comments
+# ---------------------------------------------------------------------------
+
+def _iso_dt(value: Any) -> str | None:
+    if value is None:
+        return None
+    try:
+        if getattr(value, "tzinfo", None) is None:
+            return value.replace(tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
+        return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    except Exception:
+        return None
+
+
+def _assignment_tasks_count(assignment: Any) -> int:
+    try:
+        tasks = getattr(assignment, "tasks", None)
+        if tasks is not None:
+            return int(len(tasks))
+    except Exception:
+        pass
+    return 0
+
+
+def build_safe_assignment_payload(
+    assignment: Any,
+    *,
+    audience: str = "student",
+    submission: Any | None = None,
+) -> dict[str, Any]:
+    """Безопасный summary работы: БЕЗ условий задач, ответов/ключей и приватных заметок."""
+    hide_before_start = bool(getattr(assignment, "hide_before_start", True))
+    sub_status = str(getattr(submission, "status", "") or "").upper() if submission is not None else ""
+    conditions_hidden = bool(
+        audience != "teacher"
+        and hide_before_start
+        and sub_status in ("", "ASSIGNED", "NOT_STARTED")
+    )
+    data: dict[str, Any] = {
+        "assignment_id": int(getattr(assignment, "assignment_id", 0) or 0),
+        "title": (getattr(assignment, "title", None) or "Работа").strip(),
+        "assignment_type": str(getattr(assignment, "assignment_type", "homework") or "homework"),
+        "deadline": _iso_dt(getattr(assignment, "deadline", None)),
+        "hide_before_start": hide_before_start,
+        "hide_condition_until_start": hide_before_start,
+        "conditions_hidden": conditions_hidden,
+        "time_limit_minutes": getattr(assignment, "time_limit_minutes", None),
+        "time_limit_strict": bool(getattr(assignment, "time_limit_strict", False)),
+        "max_attempts_default": int(getattr(assignment, "max_attempts_default", 1) or 1),
+        "is_active": bool(getattr(assignment, "is_active", True)),
+        "is_archived": not bool(getattr(assignment, "is_active", True)),
+        "created_by_id": int(assignment.created_by_id) if getattr(assignment, "created_by_id", None) else None,
+        "tasks_count": _assignment_tasks_count(assignment),
+    }
+    if submission is not None:
+        data["submission_id"] = int(getattr(submission, "submission_id", 0) or 0)
+        data["submission_status"] = sub_status or "ASSIGNED"
+    return data
+
+
+def build_safe_submission_payload(
+    submission: Any,
+    *,
+    audience: str = "student",
+    assignment: Any | None = None,
+    include_grade_details: bool | None = None,
+) -> dict[str, Any]:
+    """Безопасный summary сдачи: черновые оценки НЕ утекают ученику/родителю до завершения проверки."""
+    asgn = assignment if assignment is not None else getattr(submission, "assignment", None)
+    status = str(getattr(submission, "status", "ASSIGNED") or "ASSIGNED").upper()
+    hide_before_start = bool(getattr(asgn, "hide_before_start", True)) if asgn is not None else False
+    conditions_hidden = bool(
+        audience != "teacher"
+        and hide_before_start
+        and status in ("ASSIGNED", "NOT_STARTED")
+    )
+    student = getattr(submission, "student", None)
+    if student is None and getattr(submission, "student_id", None):
+        try:
+            from core.db_models import Student
+
+            student = Student.query.get(int(submission.student_id))
+        except Exception:
+            student = None
+
+    finalized_for_family = status in ("GRADED", "RETURNED", "PUBLISHED") or bool(
+        getattr(submission, "results_published_at", None)
+    )
+    if include_grade_details is None:
+        expose_grade = audience == "teacher" or finalized_for_family
+    else:
+        expose_grade = bool(include_grade_details) and (audience == "teacher" or finalized_for_family)
+
+    data: dict[str, Any] = {
+        "submission_id": int(getattr(submission, "submission_id", 0) or 0),
+        "assignment_id": int(getattr(submission, "assignment_id", 0) or 0),
+        "assignment_title": ((getattr(asgn, "title", None) if asgn is not None else None) or "Работа").strip(),
+        "assignment_type": str((getattr(asgn, "assignment_type", "homework") if asgn is not None else "homework") or "homework"),
+        "deadline": _iso_dt(getattr(asgn, "deadline", None)) if asgn is not None else None,
+        "hide_before_start": hide_before_start,
+        "hide_condition_until_start": hide_before_start,
+        "conditions_hidden": conditions_hidden,
+        "student_id": int(submission.student_id) if getattr(submission, "student_id", None) else None,
+        "student_user_id": int(student.user_id) if student is not None and getattr(student, "user_id", None) else None,
+        "student_name": (getattr(student, "name", "") or "") if student is not None else "",
+        "status": status,
+        "started_at": _iso_dt(getattr(submission, "started_at", None)),
+        "submitted_at": _iso_dt(getattr(submission, "submitted_at", None)),
+        "graded_at": _iso_dt(getattr(submission, "graded_at", None)),
+        "results_published_at": _iso_dt(getattr(submission, "results_published_at", None)),
+        "is_late": bool(getattr(submission, "is_late", False)),
+        "attempt_number": int(getattr(submission, "attempt_number", 1) or 1),
+        "max_score": getattr(submission, "max_score", None) if expose_grade else None,
+        "total_score": getattr(submission, "total_score", None) if expose_grade else None,
+        "percentage": getattr(submission, "percentage", None) if expose_grade else None,
+    }
+    if audience == "teacher":
+        data["teacher_feedback_preview"] = (getattr(submission, "teacher_feedback", None) or "")[:240]
+    elif finalized_for_family:
+        # Только итоговый опубликованный комментарий (НЕ приватные заметки).
+        tf = (getattr(submission, "teacher_feedback", None) or "").strip()
+        if tf:
+            data["teacher_feedback"] = tf[:500]
+    return data
+
+
+def targets_for_assignment(
+    assignment: Any,
+    *,
+    extra_user_ids: list[int] | set[int] | None = None,
+    include_creator: bool = True,
+) -> list[str]:
+    """Адресные комнаты для работы: владелец/преподаватель, назначенные ученики, их родители (FamilyTie), creator."""
+    rooms: set[str] = set()
+    if assignment is None:
+        return []
+    owner_id = getattr(assignment, "created_by_id", None)
+    if owner_id:
+        rooms.add(f"user:{int(owner_id)}")
+
+    try:
+        submissions = list(getattr(assignment, "submissions", None) or [])
+    except Exception:
+        submissions = []
+
+    if not submissions and getattr(assignment, "assignment_id", None):
+        try:
+            from core.db_models import Submission
+
+            submissions = Submission.query.filter_by(assignment_id=int(assignment.assignment_id)).all()
+        except Exception:
+            submissions = []
+
+    student_user_ids: set[int] = set()
+    for sub in submissions:
+        student = getattr(sub, "student", None)
+        if student is None and getattr(sub, "student_id", None):
+            try:
+                from core.db_models import Student
+
+                student = Student.query.get(int(sub.student_id))
+            except Exception:
+                student = None
+        if student is not None:
+            if getattr(student, "user_id", None):
+                student_user_ids.add(int(student.user_id))
+            if getattr(student, "mentor_id", None):
+                rooms.add(f"user:{int(student.mentor_id)}")
+
+    for suid in student_user_ids:
+        rooms.add(f"user:{suid}")
+        rooms.add(f"family_of:{suid}")
+        for pid in _resolve_family_parents(suid):
+            rooms.add(f"user:{pid}")
+
+    if extra_user_ids:
+        for euid in extra_user_ids:
+            if euid:
+                rooms.add(f"user:{int(euid)}")
+
+    if include_creator:
+        rooms.add("role:creator")
+
+    return sorted(rooms)
+
+
+def targets_for_submission(
+    submission: Any,
+    *,
+    assignment: Any | None = None,
+    extra_user_ids: list[int] | set[int] | None = None,
+    include_creator: bool = True,
+    teacher_only: bool = False,
+) -> list[str]:
+    """Адресные комнаты для сдачи работы. При teacher_only=True — строго без ученика и родителей."""
+    rooms: set[str] = set()
+    if submission is None:
+        return []
+    asgn = assignment if assignment is not None else getattr(submission, "assignment", None)
+    if asgn is not None and getattr(asgn, "created_by_id", None):
+        rooms.add(f"user:{int(asgn.created_by_id)}")
+
+    student = getattr(submission, "student", None)
+    if student is None and getattr(submission, "student_id", None):
+        try:
+            from core.db_models import Student
+
+            student = Student.query.get(int(submission.student_id))
+        except Exception:
+            student = None
+
+    if student is not None:
+        if getattr(student, "mentor_id", None):
+            rooms.add(f"user:{int(student.mentor_id)}")
+        if not teacher_only and getattr(student, "user_id", None):
+            suid = int(student.user_id)
+            rooms.add(f"user:{suid}")
+            rooms.add(f"family_of:{suid}")
+            for pid in _resolve_family_parents(suid):
+                rooms.add(f"user:{pid}")
+
+    if extra_user_ids:
+        for euid in extra_user_ids:
+            if euid:
+                rooms.add(f"user:{int(euid)}")
+
+    if include_creator:
+        rooms.add("role:creator")
+
+    return sorted(rooms)
+
+
+def emit_assignment_event(
+    event_type: str,
+    assignment: Any,
+    *,
+    actor_id: int | None = None,
+    extra_payload: dict[str, Any] | None = None,
+    rooms_override: list[str] | None = None,
+    submission: Any | None = None,
+    defer_to_commit: bool = True,
+) -> None:
+    """Публикует безопасное событие работы (assignment.*) строго после commit."""
+    try:
+        payload = build_safe_assignment_payload(assignment, audience="student", submission=submission)
+        if extra_payload:
+            payload.update(extra_payload)
+        rooms = rooms_override if rooms_override is not None else targets_for_assignment(assignment)
+        if not rooms:
+            return
+        entity = {"kind": "assignment", "id": int(payload.get("assignment_id") or 0)}
+        if defer_to_commit:
+            enqueue_live_event(event_type, entity=entity, payload=payload, rooms=rooms, actor_id=actor_id)
+        else:
+            publish_live_event(event_type, entity=entity, payload=payload, rooms=rooms, actor_id=actor_id)
+    except Exception as exc:
+        logger.warning("BooStudy Live emit_assignment_event failed (%s): %s", event_type, exc)
+
+
+def emit_submission_event(
+    event_type: str,
+    submission: Any,
+    *,
+    assignment: Any | None = None,
+    actor_id: int | None = None,
+    extra_payload: dict[str, Any] | None = None,
+    rooms_override: list[str] | None = None,
+    teacher_only: bool = False,
+    defer_to_commit: bool = True,
+) -> None:
+    """Публикует безопасное событие сдачи/проверки (submission.*) строго после commit."""
+    try:
+        audience = "teacher" if teacher_only else "student"
+        payload = build_safe_submission_payload(submission, audience=audience, assignment=assignment)
+        if extra_payload:
+            payload.update(extra_payload)
+        rooms = (
+            rooms_override
+            if rooms_override is not None
+            else targets_for_submission(submission, assignment=assignment, teacher_only=teacher_only)
+        )
+        if not rooms:
+            return
+        entity = {"kind": "submission", "id": int(payload.get("submission_id") or 0)}
+        if defer_to_commit:
+            enqueue_live_event(event_type, entity=entity, payload=payload, rooms=rooms, actor_id=actor_id)
+        else:
+            publish_live_event(event_type, entity=entity, payload=payload, rooms=rooms, actor_id=actor_id)
+    except Exception as exc:
+        logger.warning("BooStudy Live emit_submission_event failed (%s): %s", event_type, exc)
+
+
+def emit_submission_comment_event(
+    submission: Any | None = None,
+    *,
+    comment_id: int | None = None,
+    student: Any | None = None,
+    assignment: Any | None = None,
+    author_id: int | None = None,
+    author_name: str = "",
+    author_role: str = "",
+    text: str = "",
+    assignment_task_id: int | None = None,
+    is_family: bool = False,
+    teacher_only: bool = False,
+    defer_to_commit: bool = True,
+) -> None:
+    """Публикует submission.comment_added (комментарий к работе или комментарий для семьи)."""
+    try:
+        if teacher_only:
+            rooms = targets_for_submission(submission, assignment=assignment, teacher_only=True) if submission is not None else (
+                [f"user:{int(author_id)}", "role:creator"] if author_id else ["role:creator"]
+            )
+        elif is_family and student is not None:
+            rset = set(targets_for_student(student))
+            if getattr(student, "mentor_id", None):
+                rset.add(f"user:{int(student.mentor_id)}")
+            if author_id:
+                rset.add(f"user:{int(author_id)}")
+            rooms = sorted(rset)
+        else:
+            rooms = targets_for_submission(submission, assignment=assignment, teacher_only=False) if submission is not None else []
+        if not rooms:
+            return
+
+        payload: dict[str, Any] = {
+            "comment_id": int(comment_id) if comment_id else None,
+            "submission_id": int(submission.submission_id) if submission is not None and getattr(submission, "submission_id", None) else None,
+            "assignment_id": int(submission.assignment_id) if submission is not None and getattr(submission, "assignment_id", None) else None,
+            "assignment_task_id": int(assignment_task_id) if assignment_task_id else None,
+            "student_id": int(student.student_id) if student is not None and getattr(student, "student_id", None) else (
+                int(submission.student_id) if submission is not None and getattr(submission, "student_id", None) else None
+            ),
+            "author_id": int(author_id) if author_id else None,
+            "author_name": str(author_name or "")[:120],
+            "author_role": str(author_role or "")[:40],
+            "text_preview": str(text or "").strip()[:300],
+            "is_family": bool(is_family),
+            "teacher_only": bool(teacher_only),
+        }
+        entity_kind = "family_comment" if is_family else "submission_comment"
+        entity_id = int(comment_id or payload.get("submission_id") or payload.get("student_id") or 0)
+        entity = {"kind": entity_kind, "id": entity_id}
+        if defer_to_commit:
+            enqueue_live_event("submission.comment_added", entity=entity, payload=payload, rooms=rooms, actor_id=author_id)
+        else:
+            publish_live_event("submission.comment_added", entity=entity, payload=payload, rooms=rooms, actor_id=author_id)
+    except Exception as exc:
+        logger.warning("BooStudy Live emit_submission_comment_event failed: %s", exc)

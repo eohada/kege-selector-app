@@ -1033,12 +1033,12 @@ function generateStudentInvite() {
       input.value = data.invite_url;
       input.select();
     } else {
-      alert(data.message || 'Ошибка генерации ссылки');
+      if (window.BooLive?.toast) window.BooLive.toast({ title: 'Ошибка генерации ссылки', body: data.message || '', kind: 'warning' });
     }
   })
   .catch(err => {
     console.error(err);
-    alert('Не удалось сгенерировать ссылку');
+    if (window.BooLive?.toast) window.BooLive.toast({ title: 'Не удалось сгенерировать ссылку', kind: 'warning' });
   });
 }
 
@@ -1225,10 +1225,10 @@ function submitAddTodo(event) {
       if (container) container.appendChild(label);
       closeAddTodoModal();
     } else {
-      alert(data.message || 'Не удалось добавить заметку');
+      if (window.BooLive?.toast) window.BooLive.toast({ title: 'Не удалось добавить заметку', body: data.message || '', kind: 'warning' });
     }
   })
-  .catch(err => { console.error('Error adding todo:', err); alert('Не удалось добавить заметку'); });
+  .catch(err => { console.error('Error adding todo:', err); if (window.BooLive?.toast) window.BooLive.toast({ title: 'Не удалось добавить заметку', kind: 'warning' }); });
 }
 
 function toggleTodo(id, checkbox) {
@@ -1367,6 +1367,23 @@ function switchChartTab(mode) {
 renderTeacherChart('7d');
 (function wireBooLiveTeacherDashboard() {
   let t = null;
+  async function syncReviewKpis() {
+    try {
+      const r = await fetch('/api/live/dashboard-summary', { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+      if (!r.ok) return;
+      const d = await r.json();
+      if (!d || !d.ok || typeof d.review_queue_count !== 'number') return;
+      document.querySelectorAll('.bs-dashboard-metric-label').forEach((lbl) => {
+        if ((lbl.textContent || '').includes('работы на проверку')) {
+          const val = lbl.parentElement?.querySelector('.bs-dashboard-metric-value');
+          if (val) {
+            val.textContent = String(d.review_queue_count);
+            if (window.BooLive?.pulse) window.BooLive.pulse(val, 'accent');
+          }
+        }
+      });
+    } catch (_) {}
+  }
   function attach() {
     if (!window.BooLive) return false;
     window.BooLive.on('schedule.*', () => {
@@ -1375,6 +1392,8 @@ renderTeacherChart('7d');
         if (typeof refreshDashboardSoft === 'function') refreshDashboardSoft();
       }, 220);
     });
+    window.BooLive.on('assignment.*', syncReviewKpis);
+    window.BooLive.on('submission.*', syncReviewKpis);
     return true;
   }
   if (!attach()) document.addEventListener('DOMContentLoaded', attach, { once: true });

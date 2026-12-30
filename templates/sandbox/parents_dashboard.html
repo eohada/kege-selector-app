@@ -188,6 +188,19 @@
                     </div>
                 </div>
 
+                <!-- LIVE HOMEWORK RESULTS & FAMILY COMMENTS (v3.38.0) -->
+                <div class="bg-[#F4F7FA] border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] rounded-[2rem] p-6 space-y-4">
+                    <div class="flex items-center justify-between">
+                        <h4 class="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
+                            <i class="ph-bold ph-check-square text-emerald-600 text-lg"></i> Работы и комментарии
+                        </h4>
+                        <a href="{{ url_for('family_comments.learning_comments', role='parent') }}" class="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 no-underline">Все комментарии &rarr;</a>
+                    </div>
+                    <div class="space-y-3" data-boo-live-parent-works>
+                        <p class="text-xs font-bold text-slate-400 text-center py-3">Актуальные результаты и комментарии преподавателя появляются здесь в реальном времени.</p>
+                    </div>
+                </div>
+
             </div>
 
         </div>
@@ -376,6 +389,60 @@ async function executeUnlinkChild() {
 }
 (function wireBooLiveParentDashboard() {
     let t = null;
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+    function statusRu(st) {
+        const s = String(st || '').toUpperCase();
+        if (s === 'GRADED') return { label: 'Проверено', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' };
+        if (s === 'RETURNED' || s === 'NEEDS_REVISION') return { label: 'На доработке', cls: 'bg-amber-100 text-amber-800 border-amber-200' };
+        if (s === 'SUBMITTED') return { label: 'На проверке', cls: 'bg-indigo-100 text-indigo-800 border-indigo-200' };
+        return { label: 'В работе', cls: 'bg-slate-100 text-slate-700 border-slate-200' };
+    }
+    async function refreshParentWorks(highlightEvt) {
+        const host = document.querySelector('[data-boo-live-parent-works]');
+        if (!host) return;
+        try {
+            const resp = await fetch('/api/live/dashboard-summary', { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+            if (!resp.ok) return;
+            const d = await resp.json();
+            if (!d || !d.ok || !Array.isArray(d.children)) return;
+            const rows = [];
+            d.children.forEach((ch) => {
+                const ls = ch.latest_submission;
+                if (!ls) return;
+                const st = statusRu(ls.status);
+                const hasScore = ls.total_score !== null && ls.total_score !== undefined;
+                const scoreStr = hasScore ? (ls.max_score ? `${ls.total_score}/${ls.max_score}` : String(ls.total_score)) : '';
+                rows.push(
+                    `<div class="p-3.5 bg-white border border-slate-200/80 rounded-xl space-y-1.5" data-submission-id="${esc(ls.submission_id)}">` +
+                    `<div class="flex items-center justify-between gap-2">` +
+                    `<span class="text-[10px] font-black text-slate-500 uppercase tracking-wider truncate">${esc(ch.name || 'Ученик')}</span>` +
+                    `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black border ${st.cls}">${esc(st.label)}</span>` +
+                    `</div>` +
+                    `<div class="flex items-center justify-between gap-2">` +
+                    `<span class="text-xs font-black text-slate-800 truncate">${esc(ls.assignment_title || 'Работа')}</span>` +
+                    (scoreStr ? `<span class="text-xs font-black text-emerald-700 shrink-0">${esc(scoreStr)}</span>` : '') +
+                    `</div>` +
+                    (ls.teacher_feedback ? `<p class="text-[11px] font-semibold text-slate-600 leading-snug m-0">${esc(ls.teacher_feedback)}</p>` : '') +
+                    `</div>`
+                );
+            });
+            if (highlightEvt?.type === 'submission.comment_added' && highlightEvt.payload?.text_preview) {
+                const p = highlightEvt.payload;
+                rows.unshift(
+                    `<div class="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-xl space-y-1" data-boo-live-family-comment="${esc(p.comment_id || '')}">` +
+                    `<div class="text-[10px] font-black text-indigo-700 uppercase tracking-wider">${esc(p.is_family ? 'Комментарий для семьи' : 'Новый комментарий')}${p.author_name ? ' · ' + esc(p.author_name) : ''}</div>` +
+                    `<p class="text-xs font-semibold text-slate-800 leading-snug m-0">${esc(p.text_preview)}</p>` +
+                    `</div>`
+                );
+            }
+            if (rows.length) {
+                host.innerHTML = rows.join('');
+                if (window.BooLive?.pulse) window.BooLive.pulse(host, 'success');
+            }
+        } catch (_) {}
+    }
     function softRefreshUpcoming() {
         if (t) clearTimeout(t);
         t = setTimeout(async () => {
@@ -393,8 +460,11 @@ async function executeUnlinkChild() {
         }, 180);
     }
     function attach() {
+        refreshParentWorks(null);
         if (!window.BooLive) return false;
         window.BooLive.on('schedule.*', softRefreshUpcoming);
+        window.BooLive.on('assignment.*', refreshParentWorks);
+        window.BooLive.on('submission.*', refreshParentWorks);
         return true;
     }
     if (!attach()) document.addEventListener('DOMContentLoaded', attach, { once: true });

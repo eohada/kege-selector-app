@@ -180,15 +180,33 @@
     background: #0f172a; border-color: rgba(148,163,184,0.24); color: #f1f5f9;
   }
   .sb-modal-bg {
-    position: fixed; inset: 0; z-index: 9700; background: rgba(15,23,42,0.62);
+    position: fixed; inset: 0; z-index: 10450; background: rgba(15,23,42,0.62);
     backdrop-filter: blur(3px); display: none; align-items: center; justify-content: center; padding: 16px;
+    pointer-events: auto;
   }
+  .sb-modal-bg:not(.is-open) { display: none !important; pointer-events: none; }
   .sb-modal-bg.is-open { display: flex; }
   .sb-modal-box {
+    position: relative;
     width: min(420px, 94vw); background: #ffffff; color: #0f172a;
     border: 1px solid #cbd5e1; border-radius: 14px; padding: 20px;
     box-shadow: 0 24px 60px rgba(15,23,42,0.35);
     font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif;
+    pointer-events: auto;
+  }
+  .sb-modal-close {
+    position: absolute; top: 12px; right: 12px;
+    width: 30px; height: 30px; border-radius: 8px;
+    border: 1px solid #e2e8f0; background: transparent; color: #64748b;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 16px; line-height: 1;
+  }
+  .sb-modal-close:hover { background: #f1f5f9; color: #0f172a; }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-modal-close {
+    border-color: #334155; color: #94a3b8;
+  }
+  :is(html.dark, [data-theme="dark"], body.dark) .sb-modal-close:hover {
+    background: #1e293b; color: #f8fafc;
   }
   :is(html.dark, [data-theme="dark"], body.dark) .sb-modal-box {
     background: #0f172a; color: #f1f5f9; border-color: #334155;
@@ -337,9 +355,12 @@
 </aside>
 
 <!-- Custom Confirm Modal for Force Mode (Zero native confirm!) -->
-<div class="sb-modal-bg" id="sb-force-modal">
-  <div class="sb-modal-box">
-    <h3 style="margin:0 0 10px;font-size:16px;font-weight:800;display:flex;align-items:center;gap:8px">
+<div class="sb-modal-bg" id="sb-force-modal" role="dialog" aria-modal="true" aria-labelledby="sb-force-modal-title" aria-hidden="true">
+  <div class="sb-modal-box" role="document">
+    <button type="button" class="sb-modal-close" id="sb-force-modal-close-x" data-modal-close title="Закрыть" aria-label="Закрыть" onclick="window.sbCloseForceModal()">
+      <i class="ph ph-x" aria-hidden="true"></i>
+    </button>
+    <h3 id="sb-force-modal-title" style="margin:0 32px 10px 0;font-size:16px;font-weight:800;display:flex;align-items:center;gap:8px">
       <i class="ph ph-lightning" style="color:#f59e0b"></i>
       <span>Включить Force Mode?</span>
     </h3>
@@ -352,8 +373,8 @@
       <li>Действия при нулевом балансе и повторных запусках.</li>
     </ul>
     <div style="display:flex;justify-content:flex-end;gap:8px">
-      <button type="button" class="sb-btn" onclick="document.getElementById('sb-force-modal').classList.remove('is-open')">Отмена</button>
-      <button type="button" class="sb-btn sb-btn-primary" onclick="window.sbSetForceMode(true)">Включить Force Mode</button>
+      <button type="button" class="sb-btn" id="sb-force-cancel-btn" onclick="window.sbCloseForceModal()">Отмена</button>
+      <button type="button" class="sb-btn sb-btn-primary" id="sb-force-confirm-btn" onclick="window.sbSetForceMode(true)">Включить Force Mode</button>
     </div>
   </div>
 </div>
@@ -484,26 +505,68 @@
     syncTargetHeader();
     renderTimeList();
   };
-  window.sbClickForceToggle = function () {
+  window.sbOpenForceModal = function () {
+    const m = document.getElementById('sb-force-modal');
+    if (!m) return;
+    m.classList.add('is-open');
+    m.setAttribute('aria-hidden', 'false');
+    setTimeout(() => document.getElementById('sb-force-cancel-btn')?.focus(), 0);
+  };
+  window.sbCloseForceModal = function () {
+    const m = document.getElementById('sb-force-modal');
+    if (!m) return;
+    m.classList.remove('is-open');
+    m.setAttribute('aria-hidden', 'true');
+  };
+  window.sbClickForceToggle = function (ev) {
+    if (ev && ev.isTrusted === false) return;
     if (sbState.force_mode) {
       window.sbSetForceMode(false);
     } else {
-      document.getElementById('sb-force-modal')?.classList.add('is-open');
+      window.sbOpenForceModal();
     }
   };
   window.sbSetForceMode = async function (enabled) {
-    document.getElementById('sb-force-modal')?.classList.remove('is-open');
-    const r = await fetch('/qa/sandbox/force-mode', {
-      method: 'POST', credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ enabled: !!enabled })
-    });
-    const d = await r.json();
-    if (d.success) {
-      updateForceUi(d.force_mode);
-      setStatus(d.message || 'Готово.');
+    window.sbCloseForceModal();
+    const confirmBtn = document.getElementById('sb-force-confirm-btn');
+    if (confirmBtn) confirmBtn.disabled = true;
+    try {
+      const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+      const r = await fetch('/qa/sandbox/force-mode', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', ...(csrf ? { 'X-CSRFToken': csrf } : {}) },
+        body: JSON.stringify({ enabled: !!enabled })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.success) {
+        updateForceUi(d.force_mode);
+        setStatus(d.message || 'Готово.');
+      } else {
+        setStatus(d.error || ('Не удалось переключить Force Mode (HTTP ' + r.status + ').'));
+      }
+    } catch (_) {
+      setStatus('Сетевая ошибка при переключении Force Mode.');
+    } finally {
+      if (confirmBtn) confirmBtn.disabled = false;
     }
   };
+  (function bindForceModalSafety() {
+    const m = document.getElementById('sb-force-modal');
+    if (!m) return;
+    // Always start strictly closed on load / bfcache restore
+    window.sbCloseForceModal();
+    window.addEventListener('pageshow', () => window.sbCloseForceModal());
+    m.addEventListener('click', (e) => {
+      if (e.target === m) window.sbCloseForceModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && m.classList.contains('is-open')) {
+        e.preventDefault();
+        e.stopPropagation();
+        window.sbCloseForceModal();
+      }
+    }, true);
+  })();
 
   window.sbSwitchTab = function (name) {
     document.querySelectorAll('[data-sb-tab]').forEach(b => b.classList.toggle('is-active', b.dataset.sbTab === name));

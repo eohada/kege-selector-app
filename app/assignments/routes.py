@@ -1231,6 +1231,12 @@ def submission_quick_return(submission_id: int):
         pass
 
     try:
+        from app.realtime.events import emit_submission_event
+        emit_submission_event('submission.returned', submission, assignment=assignment, actor_id=current_user.id)
+    except Exception as live_err:
+        logger.debug("Live submission.returned emit skipped: %s", live_err)
+
+    try:
         db.session.commit()
     except Exception as e:
         db.session.rollback()
@@ -2798,7 +2804,24 @@ def distribute_assignment():
 
         if draft_to_remove is not None:
             db.session.delete(draft_to_remove)
-        
+
+        try:
+            from app.realtime.events import emit_assignment_event
+            emit_assignment_event(
+                'assignment.created',
+                assignment,
+                actor_id=current_user.id,
+                extra_payload={'recipients_count': len(student_ids)},
+            )
+            emit_assignment_event(
+                'assignment.assigned',
+                assignment,
+                actor_id=current_user.id,
+                extra_payload={'recipients_count': len(student_ids)},
+            )
+        except Exception as live_err:
+            logger.debug("Live assignment.created emit skipped: %s", live_err)
+
         db.session.commit()
         
         audit_logger.log(
@@ -4259,6 +4282,12 @@ def assignment_update(assignment_id: int):
             if sub.total_score is not None and new_total > 0:
                 sub.percentage = round((sub.total_score / new_total) * 100, 1)
 
+        try:
+            from app.realtime.events import emit_assignment_event
+            emit_assignment_event('assignment.updated', assignment, actor_id=current_user.id)
+        except Exception as live_err:
+            logger.debug("Live assignment.updated emit skipped: %s", live_err)
+
         db.session.commit()
         return jsonify({'success': True, 'redirect': url_for('assignments.assignment_view', assignment_id=assignment.assignment_id)})
     except Exception as e:
@@ -4314,6 +4343,12 @@ def assignment_add_tasks(assignment_id: int):
             if sub.total_score is not None and new_total > 0:
                 sub.percentage = round((sub.total_score / new_total) * 100, 1)
 
+        try:
+            from app.realtime.events import emit_assignment_event
+            emit_assignment_event('assignment.updated', assignment, actor_id=current_user.id)
+        except Exception as live_err:
+            logger.debug("Live assignment.updated emit skipped: %s", live_err)
+
         db.session.commit()
         return jsonify({'success': True, 'added': added, 'redirect': url_for('assignments.assignment_edit', assignment_id=assignment.assignment_id)})
     except Exception as e:
@@ -4336,6 +4371,11 @@ def assignment_archive(assignment_id: int):
         return jsonify({'success': False, 'error': 'Доступ запрещен'}), 403
 
     assignment.is_active = False
+    try:
+        from app.realtime.events import emit_assignment_event
+        emit_assignment_event('assignment.archived', assignment, actor_id=current_user.id)
+    except Exception as live_err:
+        logger.debug("Live assignment.archived emit skipped: %s", live_err)
     try:
         db.session.commit()
     except Exception as e:
@@ -4371,6 +4411,11 @@ def submission_revoke(submission_id: int):
         return jsonify({'success': True, 'already_revoked': True}), 200
 
     submission.status = 'REVOKED'
+    try:
+        from app.realtime.events import emit_submission_event
+        emit_submission_event('assignment.deleted', submission, assignment=assignment, actor_id=current_user.id, extra_payload={'revoked': True})
+    except Exception as live_err:
+        logger.debug("Live submission revoke emit skipped: %s", live_err)
     try:
         db.session.commit()
     except Exception as e:
@@ -4545,6 +4590,11 @@ def assignment_duplicate(assignment_id: int):
             max_score=max_total,
         ))
 
+    try:
+        from app.realtime.events import emit_assignment_event
+        emit_assignment_event('assignment.assigned', new_assignment, actor_id=current_user.id, extra_payload={'duplicated_from': assignment.assignment_id})
+    except Exception as live_err:
+        logger.debug("Live assignment duplicate emit skipped: %s", live_err)
     try:
         db.session.commit()
     except Exception as e:
@@ -5515,6 +5565,11 @@ def submission_start(submission_id):
     try:
         submission = owned_submission(current_user, submission_id)
         start(submission)
+        try:
+            from app.realtime.events import emit_submission_event
+            emit_submission_event('submission.started', submission, actor_id=current_user.id)
+        except Exception as live_err:
+            logger.debug("Live submission.started emit skipped: %s", live_err)
         db.session.commit()
         return jsonify({'success': True, 'started_at': submission.started_at.isoformat()}), 200
     except DraftError as exc:
@@ -6297,7 +6352,19 @@ def submit_with_actor(submission_id, actor, data):
             logger.warning(f"Could not record SubmissionAttempt for {submission.submission_id}: {e}")
 
         _sync_synthetic_lesson_task_projection(submission)
-        
+
+        try:
+            from app.realtime.events import emit_submission_event
+            is_resubmit = int(getattr(submission, 'attempt_number', 1) or 1) > 1 or bool(getattr(submission, 'graded_at', None))
+            emit_submission_event(
+                'submission.resubmitted' if is_resubmit else 'submission.submitted',
+                submission,
+                assignment=assignment,
+                actor_id=current_user.id,
+            )
+        except Exception as live_err:
+            logger.debug("Live submission.submitted emit skipped: %s", live_err)
+
         db.session.commit()
 
         # A submission is a persisted learning action.  Award the base reward
@@ -7715,6 +7782,17 @@ def grade_with_actor(submission_id, actor, data, *, commit=True):
             )
 
         if commit:
+            if not scores_only and status in ('GRADED', 'RETURNED'):
+                try:
+                    from app.realtime.events import emit_submission_event
+                    emit_submission_event(
+                        'submission.graded' if status == 'GRADED' else 'submission.returned',
+                        submission,
+                        assignment=assignment,
+                        actor_id=cur_user_id or current_user.id,
+                    )
+                except Exception as live_err:
+                    logger.debug("Live submission grade emit skipped: %s", live_err)
             db.session.commit()
 
         if commit and not scores_only and status in ('GRADED', 'RETURNED'):
@@ -7774,6 +7852,11 @@ def submission_publish_results(submission_id):
         return jsonify({'success': False, 'error': 'Доступ запрещен'}), 403
 
     submission.results_published_at = utc_now()
+    try:
+        from app.realtime.events import emit_submission_event
+        emit_submission_event('submission.graded', submission, assignment=assignment, actor_id=cur_user_id or current_user.id, extra_payload={'published': True})
+    except Exception as live_err:
+        logger.debug("Live publish-results emit skipped: %s", live_err)
     db.session.commit()
     return jsonify({
         'success': True,
@@ -7816,6 +7899,25 @@ def submission_comment_create(submission_id):
             created_at=utc_now()
         )
         db.session.add(comment)
+        db.session.flush()
+        try:
+            from app.realtime.events import emit_submission_comment_event
+            _author_name = current_user.username
+            if getattr(current_user, 'profile', None):
+                _author_name = f"{current_user.profile.first_name or ''} {current_user.profile.last_name or ''}".strip() or current_user.username
+            emit_submission_comment_event(
+                submission,
+                comment_id=comment.comment_id,
+                author_id=current_user.id,
+                author_name=_author_name,
+                author_role=str(getattr(current_user, 'role', '') or ''),
+                text=text,
+                assignment_task_id=assignment_task_id,
+                is_family=False,
+                teacher_only=False,
+            )
+        except Exception as live_err:
+            logger.debug("Live submission.comment_added emit skipped: %s", live_err)
         db.session.commit()
 
         try:

@@ -1176,4 +1176,131 @@ document.addEventListener('DOMContentLoaded', function() {
 {% endif %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/task-content-prose.css') }}">
 <script src="{{ url_for('static', filename='js/task-content-lightbox.js') }}" defer></script>
+{% if submission and submission.submission_id %}
+<script>
+(function wireBooLiveSubmissionDetail() {
+  const SUB_ID = {{ submission.submission_id }};
+  const ASGN_ID = {{ assignment.assignment_id if assignment else 'null' }};
+  let statusBar = null;
+  let commentFeed = null;
+
+  function ensureLiveBanner() {
+    if (statusBar && document.body.contains(statusBar)) return statusBar;
+    const host = document.querySelector('#task-stepper-container') || document.querySelector('.max-w-\\[1400px\\]') || document.querySelector('main');
+    if (!host || !host.parentElement) return null;
+    statusBar = document.createElement('div');
+    statusBar.id = 'boo-live-submission-banner';
+    statusBar.className = 'hidden mb-4 rounded-2xl border-2 px-4 py-3 text-sm font-bold flex flex-wrap items-center justify-between gap-3 shadow-sm';
+    host.parentElement.insertBefore(statusBar, host);
+    return statusBar;
+  }
+
+  function ensureCommentFeed() {
+    if (commentFeed && document.body.contains(commentFeed)) return commentFeed;
+    const host = ensureLiveBanner();
+    if (!host || !host.parentElement) return null;
+    commentFeed = document.createElement('div');
+    commentFeed.id = 'boo-live-submission-comments';
+    commentFeed.className = 'hidden mb-4 rounded-2xl border-2 border-indigo-200 bg-indigo-50/70 px-4 py-3 space-y-2';
+    host.insertAdjacentElement('afterend', commentFeed);
+    return commentFeed;
+  }
+
+  function isUserTyping() {
+    const ae = document.activeElement;
+    if (!ae) return false;
+    const tag = (ae.tagName || '').toUpperCase();
+    return tag === 'INPUT' || tag === 'TEXTAREA' || ae.isContentEditable;
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function renderStatusBanner(payload, mode) {
+    const el = ensureLiveBanner();
+    if (!el) return;
+    const st = String(payload?.status || '').toUpperCase();
+    const score = (payload?.total_score !== null && payload?.total_score !== undefined)
+      ? (payload?.max_score ? `${payload.total_score}/${payload.max_score}` : String(payload.total_score))
+      : '';
+    if (st === 'GRADED') {
+      el.className = 'mb-4 rounded-2xl border-2 border-emerald-200 bg-emerald-50 text-emerald-900 px-4 py-3 text-sm font-bold flex flex-wrap items-center justify-between gap-3 shadow-sm';
+      el.innerHTML =
+        `<div class="flex flex-wrap items-center gap-2 min-w-0">` +
+        `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-xs font-black">Проверено</span>` +
+        (score ? `<span class="font-black" data-boo-live-score>Итог: ${esc(score)}</span>` : '') +
+        (payload.teacher_feedback ? `<span class="text-emerald-800 font-semibold" data-boo-live-feedback>${esc(payload.teacher_feedback)}</span>` : '') +
+        `</div>` +
+        `<button type="button" class="px-3 py-1.5 rounded-xl bg-white border border-emerald-300 text-emerald-800 text-xs font-black cursor-pointer hover:bg-emerald-100" onclick="window.location.href=window.location.href">Обновить вид</button>`;
+    } else if (st === 'RETURNED' || st === 'NEEDS_REVISION') {
+      el.className = 'mb-4 rounded-2xl border-2 border-amber-200 bg-amber-50 text-amber-900 px-4 py-3 text-sm font-bold flex flex-wrap items-center justify-between gap-3 shadow-sm';
+      el.innerHTML =
+        `<div class="flex flex-wrap items-center gap-2 min-w-0">` +
+        `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500 text-white text-xs font-black">На доработке</span>` +
+        (payload.teacher_feedback ? `<span class="text-amber-800 font-semibold">${esc(payload.teacher_feedback)}</span>` : `<span>Можно внести правки и отправить повторно.</span>`) +
+        `</div>` +
+        `<button type="button" class="px-3 py-1.5 rounded-xl bg-white border border-amber-300 text-amber-800 text-xs font-black cursor-pointer hover:bg-amber-100" onclick="window.location.href=window.location.href">Обновить вид</button>`;
+    } else {
+      el.className = 'mb-4 rounded-2xl border-2 border-indigo-200 bg-indigo-50 text-indigo-900 px-4 py-3 text-sm font-bold flex flex-wrap items-center justify-between gap-3 shadow-sm';
+      el.innerHTML =
+        `<span>${mode === 'typing' ? 'Работа обновилась — нажмите, чтобы обновить вид.' : 'Параметры работы обновились.'}</span>` +
+        `<button type="button" class="px-3 py-1.5 rounded-xl bg-white border border-indigo-300 text-indigo-800 text-xs font-black cursor-pointer hover:bg-indigo-100" onclick="window.location.href=window.location.href">Обновить вид</button>`;
+    }
+    if (window.BooLive?.pulse) window.BooLive.pulse(el, st === 'GRADED' ? 'success' : 'accent');
+  }
+
+  function appendComment(payload) {
+    const feed = ensureCommentFeed();
+    if (!feed) return;
+    feed.classList.remove('hidden');
+    const row = document.createElement('div');
+    row.className = 'rounded-xl bg-white border border-indigo-100 px-3 py-2 text-xs text-slate-800';
+    row.setAttribute('data-boo-live-comment-id', String(payload.comment_id || ''));
+    const label = payload.is_family ? 'Комментарий для семьи' : 'Комментарий';
+    row.innerHTML =
+      `<div class="flex items-center justify-between gap-2 mb-0.5">` +
+      `<span class="font-black text-indigo-700">${esc(label)}${payload.author_name ? ' · ' + esc(payload.author_name) : ''}</span>` +
+      `</div>` +
+      `<div class="font-semibold text-slate-700">${esc(payload.text_preview || '')}</div>`;
+    feed.appendChild(row);
+    if (window.BooLive?.enter) window.BooLive.enter(row);
+  }
+
+  function handleEvent(evt) {
+    const p = evt?.payload || {};
+    const type = evt?.type || '';
+    const matchSub = p.submission_id && Number(p.submission_id) === SUB_ID;
+    const matchAsgn = ASGN_ID && p.assignment_id && Number(p.assignment_id) === ASGN_ID;
+    const isFamily = Boolean(p.is_family);
+    if (!matchSub && !matchAsgn && !isFamily) return;
+
+    if (type === 'submission.comment_added') {
+      if (p.teacher_only) return;
+      appendComment(p);
+      return;
+    }
+    if (type === 'submission.graded' || type === 'submission.returned') {
+      renderStatusBanner(p, isUserTyping() ? 'typing' : 'final');
+      // Also update any visible header status pill if present
+      document.querySelectorAll('[data-boo-live-sub-status]').forEach((b) => {
+        b.textContent = type === 'submission.graded' ? 'Проверено' : 'На доработке';
+      });
+      return;
+    }
+    if (type === 'assignment.updated' && matchAsgn) {
+      renderStatusBanner(p, isUserTyping() ? 'typing' : 'updated');
+    }
+  }
+
+  function attach() {
+    if (!window.BooLive) return false;
+    window.BooLive.on('submission.*', handleEvent);
+    window.BooLive.on('assignment.updated', handleEvent);
+    return true;
+  }
+  if (!attach()) document.addEventListener('DOMContentLoaded', attach, { once: true });
+})();
+</script>
+{% endif %}
 {% endblock %}

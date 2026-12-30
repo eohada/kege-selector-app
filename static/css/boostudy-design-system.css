@@ -3778,18 +3778,28 @@ html body.bs-student-shell.bs-lesson-room .bs-dashboard-content {
   gap: 8px;
   white-space: nowrap;
 }
-.bs-student-dashboard-v2 .student-dashboard-next-lesson { min-width: 0; }
+.bs-student-dashboard-v2 .student-dashboard-next-lesson { min-width: 0; height: auto !important; min-height: 196px; padding: 18px; justify-content: flex-start; gap: 6px; overflow: visible; }
 .bs-student-dashboard-v2 .student-dashboard-next-lesson h3 {
   display: -webkit-box;
+  flex: 0 0 auto;
   width: calc(100% - 120px);
+  max-width: calc(100% - 120px);
   min-width: 0;
   min-height: 0;
-  margin: 6px 0;
+  height: auto;
+  max-height: calc(2 * 1.28em + 4px);
+  margin: 4px 0 6px;
+  padding-bottom: 2px;
+  font-size: clamp(19px, 1.6vw, 24px);
+  line-height: 1.28;
   overflow: hidden;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
+.bs-student-dashboard-v2 .student-dashboard-schedule .student-dashboard-card-heading { gap: 8px; }
+.bs-student-dashboard-v2 .student-dashboard-schedule .student-dashboard-card-heading h2 { font-size: 16px; white-space: nowrap; }
+.bs-student-dashboard-v2 .student-dashboard-schedule .student-dashboard-card-heading > a { font-size: 11px; white-space: nowrap; }
 .bs-student-dashboard-v2 .student-dashboard-next-lesson .student-dashboard-meta-row {
   margin-bottom: 10px;
 }

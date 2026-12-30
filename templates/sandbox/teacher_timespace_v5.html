@@ -20,6 +20,7 @@
      data-timezone="{{ schedule_page_data.timezone|default('Europe/Moscow') }}"
      data-reminders="{{ 'true' if timespace_reminders_enabled else 'false' }}"
      data-personal="{{ 'true' if timespace_personal_enabled else 'false' }}"
+     data-impersonating="{{ 'true' if session.get('impersonator_id') else 'false' }}"
      data-today="{{ schedule_page_data.today_iso }}"
      data-focused-date="{{ schedule_page_data.focused_date }}">
 
@@ -310,9 +311,9 @@
             <span class="ttp-hide-sm">Вид</span>
           </button>
 
-          <button type="button" class="ttp-chip-btn is-active" data-action="toggle-hours-range" title="Переключить диапазон сетки 08:00–22:00 / 00:00–24:00">
+          <button type="button" class="ttp-chip-btn is-active" data-action="toggle-hours-range" title="Переключить диапазон сетки 00:00–24:00 (Сутки) / 08:00–22:00">
             <i class="ph ph-clock"></i>
-            <span data-hours-label>08:00–22:00</span>
+            <span data-hours-label>00:00–24:00 (Сутки)</span>
           </button>
 
           <div class="ttp-zoom-control" title="Масштаб сетки">

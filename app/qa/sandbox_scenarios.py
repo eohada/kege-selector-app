@@ -762,11 +762,21 @@ def shift_sandbox_dates(
         a.deadline = _compute(a.deadline)
         updated_assignments += 1
         new_iso = a.deadline.isoformat()
+        try:
+            from app.realtime.events import emit_assignment_event
+            emit_assignment_event('assignment.updated', a, extra_payload={'source': 'sandbox_time_travel'})
+        except Exception:
+            pass
 
     for l in sb_lessons:
         l.lesson_date = _compute(l.lesson_date)
         updated_lessons += 1
         new_iso = l.lesson_date.isoformat()
+        try:
+            from app.realtime.events import emit_lesson_event
+            emit_lesson_event('schedule.lesson_updated', l, extra_payload={'source': 'sandbox_time_travel'})
+        except Exception:
+            pass
 
     db.session.commit()
     return {
@@ -846,6 +856,11 @@ def reopen_submission_attempt(submission_id: int) -> dict[str, Any]:
     for ans in Answer.query.filter_by(submission_id=sub.submission_id).all():
         ans.reviewed_at = None
         ans.needs_revision = False
+    try:
+        from app.realtime.events import emit_submission_event
+        emit_submission_event('submission.returned', sub, extra_payload={'source': 'sandbox_reopen'})
+    except Exception:
+        pass
     db.session.commit()
     return {
         "submission_id": sub.submission_id,

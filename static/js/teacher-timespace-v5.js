@@ -111,7 +111,7 @@
     colorMode: safeStorageGet('ttp_color_mode') || 'status',
     availStyle: safeStorageGet('ttp_avail_style') || 'quiet',
     zoomPx: Number(safeStorageGet('ttp_zoom') || 64),
-    hoursRange: safeStorageGet('ttp_hours_range') || 'work',
+    hoursRange: safeStorageGet('ttp_hours_range_v2') || 'full',
     miniCalMonth: ((urlDate && /^\d{4}-\d{2}-\d{2}$/.test(urlDate)) ? urlDate : (PAGE_DATA.focused_date || PAGE_DATA.today_iso || new Date().toISOString().slice(0, 10))).slice(0, 7),
     monthHeatmap: false,
     layers: savedLayers,
@@ -180,6 +180,7 @@
     })(),
     remindersEnabled: root.dataset.reminders === 'true',
     personalEnabled: root.dataset.personal === 'true',
+    isImpersonating: root.dataset.impersonating === 'true' || Boolean(window.__QA_META__ && window.__QA_META__.is_impersonating),
     role: root.dataset.role || 'tutor',
     isAdmin: root.dataset.isAdmin === 'true',
     canTeach: root.dataset.canTeach === 'true' || ['tutor', 'teacher', 'creator', 'admin', 'chief_admin'].includes((root.dataset.role || '').toLowerCase()),
@@ -968,13 +969,15 @@
     const targetAvailTid = state.isAdmin && state.creatorScope.startsWith('teacher:') ? Number(state.creatorScope.split(':')[1]) : null;
     const availQ = targetAvailTid ? `?teacher_id=${encodeURIComponent(targetAvailTid)}` : '';
 
+    const canLoadPersonal = state.personalEnabled && !state.isImpersonating;
+    const canLoadReminders = state.remindersEnabled && !state.isImpersonating;
     const [calResult, eventsResult, pCalResult, tasksResult, notifResult, remResult, seriesResult, availWResult, availEResult] = await Promise.allSettled([
       fetchAllCalendarPages(start, end, state.timezone),
       api(`/api/schedule/events?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&timezone=${encodeURIComponent(state.timezone)}${scopeQuery ? `&${scopeQuery}` : ''}`).catch(() => ({ events: [] })),
-      state.personalEnabled ? api('/api/timespace/calendars') : Promise.resolve({ items: [] }),
-      state.personalEnabled ? api('/api/timespace/tasks?limit=200') : Promise.resolve({ items: [] }),
-      state.remindersEnabled ? api('/api/timespace/reminder-notifications') : Promise.resolve({ items: [] }),
-      state.remindersEnabled ? api('/api/timespace/reminders').catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
+      canLoadPersonal ? api('/api/timespace/calendars') : Promise.resolve({ items: [] }),
+      canLoadPersonal ? api('/api/timespace/tasks?limit=200') : Promise.resolve({ items: [] }),
+      canLoadReminders ? api('/api/timespace/reminder-notifications') : Promise.resolve({ items: [] }),
+      canLoadReminders ? api('/api/timespace/reminders').catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
       api(`/api/schedule/recurring/list${scopeQuery ? `?${scopeQuery}` : ''}`).catch(() => null),
       state.canTeach ? api(`/api/schedule/availability/weekly${availQ}`).catch(() => null) : Promise.resolve(null),
       state.canTeach ? api(`/api/schedule/availability/exceptions${availQ}`).catch(() => null) : Promise.resolve(null),
@@ -993,19 +996,19 @@
       const allCals = Array.isArray(pCalResult.value.items) ? pCalResult.value.items : [];
       state.calendars = allCals.filter((c) => !c.archived);
       state.archivedCalendars = allCals.filter((c) => Boolean(c.archived));
-    } else {
+    } else if (!state.isImpersonating && pCalResult.reason?.status !== 403) {
       state.loadErrors.personalCalendars = pCalResult.reason?.message || 'Ошибка загрузки личных календарей';
     }
 
     if (tasksResult.status === 'fulfilled') {
       state.tasks = Array.isArray(tasksResult.value.items) ? tasksResult.value.items : [];
-    } else {
+    } else if (!state.isImpersonating && tasksResult.reason?.status !== 403) {
       state.loadErrors.tasks = tasksResult.reason?.message || 'Ошибка загрузки задач';
     }
 
     if (notifResult.status === 'fulfilled') {
       state.notifications = Array.isArray(notifResult.value.items) ? notifResult.value.items : [];
-    } else {
+    } else if (!state.isImpersonating && notifResult.reason?.status !== 403) {
       state.loadErrors.notifications = notifResult.reason?.message || 'Ошибка загрузки напоминаний';
     }
 
@@ -1104,14 +1107,15 @@
   function renderLoadAlert() {
     const bar = root.querySelector('[data-load-alert]');
     const txt = root.querySelector('[data-load-alert-text]');
-    const errs = Object.values(state.loadErrors).filter(Boolean);
-    if (errs.length === 0 && !state.dataTruncated) {
+    const rawErrs = Object.values(state.loadErrors).filter(Boolean);
+    const filteredErrs = Array.from(new Set(rawErrs.filter((msg) => !String(msg).includes('Личные данные недоступны в режиме имперсонации'))));
+    if (filteredErrs.length === 0 && !state.dataTruncated) {
       bar.hidden = true;
       return;
     }
     bar.hidden = false;
-    txt.textContent = errs.length
-      ? `Часть данных не загружена: ${errs.join('; ')}`
+    txt.textContent = filteredErrs.length
+      ? `Часть данных не загружена: ${filteredErrs.join('; ')}`
       : 'Показаны не все события периода (достигнут лимит пагинации). Итоги нагрузки и доступности могут быть неполными.';
   }
 
@@ -2794,7 +2798,7 @@
     panel.querySelectorAll('[data-oob-block]').forEach((b) => b.addEventListener('click', (e) => selectBlockById(b.dataset.oobBlock, e.currentTarget)));
     panel.querySelector('[data-oob-expand-hours]')?.addEventListener('click', () => {
       state.hoursRange = 'full';
-      safeStorageSet('ttp_hours_range', 'full');
+      safeStorageSet('ttp_hours_range_v2', 'full');
       if (state.scrollAnchor.gridTopMinute === null || state.scrollAnchor.gridTopMinute === undefined) {
         state.scrollAnchor.gridTopMinute = 21 * 60;
       }
@@ -2812,7 +2816,20 @@
       const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
       if (!sa.initialized || sa.policy === 'today') {
         const nowP = tzParts(new Date(), state.timezone);
-        const targetHr = nowP ? Math.max(startHr, Math.min(endHr - 4, nowP.hour - 2)) : 9;
+        let targetHr = nowP ? Math.max(startHr, Math.min(endHr - 4, nowP.hour - 1)) : 8;
+        const visLessons = filteredLessons().filter((l) => dates.includes(l.start_date) && l.status !== 'cancelled');
+        if (visLessons.length) {
+          const earliestMin = Math.min(...visLessons.map((l) => {
+            const p = String(l.start_time || '08:00').split(':').map(Number);
+            return (p[0] || 0) * 60 + (p[1] || 0);
+          }));
+          const earliestHr = Math.max(startHr, Math.floor(earliestMin / 60) - 1);
+          if (nowP && Math.abs(nowP.hour - Math.floor(earliestMin / 60)) > 5) {
+            targetHr = Math.min(endHr - 4, earliestHr);
+          } else if (earliestHr < targetHr) {
+            targetHr = earliestHr;
+          }
+        }
         scroller.scrollTop = Math.min(maxScroll, Math.max(0, (targetHr - startHr) * state.zoomPx));
         sa.initialized = true;
         sa.policy = 'preserve';
@@ -5534,8 +5551,8 @@
     renderView();
     renderInspector();
     const hoursLbl = root.querySelector('[data-hours-label]');
-    if (hoursLbl) hoursLbl.textContent = state.hoursRange === 'work' ? '08:00–22:00' : '00:00–24:00';
-    root.querySelector('[data-action="toggle-hours-range"]')?.classList.toggle('is-active', state.hoursRange === 'work');
+    if (hoursLbl) hoursLbl.textContent = state.hoursRange === 'work' ? '08:00–22:00' : '00:00–24:00 (Сутки)';
+    root.querySelector('[data-action="toggle-hours-range"]')?.classList.toggle('is-active', state.hoursRange === 'full');
     const sliderEl = root.querySelector('[data-action="zoom-slider"]');
     if (sliderEl) sliderEl.value = String(state.zoomPx);
     const zoomLbl = root.querySelector('[data-zoom-label]');
@@ -5637,13 +5654,13 @@
   root.querySelector('[data-action="toggle-hours-range"]')?.addEventListener('click', () => {
     captureWorkspaceScroll();
     state.hoursRange = state.hoursRange === 'work' ? 'full' : 'work';
-    safeStorageSet('ttp_hours_range', state.hoursRange);
+    safeStorageSet('ttp_hours_range_v2', state.hoursRange);
     renderAll();
   });
   root.querySelector('[data-action="view-settings"]')?.addEventListener('click', (e) => openViewSettingsPopover(e.currentTarget));
   root.querySelectorAll('[data-hours-range]').forEach((b) => b.addEventListener('click', () => {
     captureWorkspaceScroll();
-    state.hoursRange = b.dataset.hoursRange; safeStorageSet('ttp_hours_range', state.hoursRange);
+    state.hoursRange = b.dataset.hoursRange; safeStorageSet('ttp_hours_range_v2', state.hoursRange);
     root.querySelectorAll('[data-hours-range]').forEach((x) => x.classList.toggle('is-active', x.dataset.hoursRange === state.hoursRange));
     renderView();
   }));

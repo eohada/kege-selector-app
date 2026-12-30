@@ -3905,4 +3905,58 @@
     </script>
     <script src="{{ url_for('static', filename='confirm-dialog.js') }}"></script>
     {% include '_partials/canvas_viewer_modal.html' %}
+    <script>
+    (function wireBooLiveSubmissionGrade() {
+      const SUB_ID = {{ submission.submission_id }};
+      let liveBanner = null;
+      function ensureBanner() {
+        if (liveBanner && document.body.contains(liveBanner)) return liveBanner;
+        liveBanner = document.createElement('div');
+        liveBanner.id = 'boo-live-grade-banner';
+        liveBanner.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:10600;display:none;align-items:center;gap:12px;padding:10px 16px;border-radius:14px;border:1px solid #c7d2fe;background:#eef2ff;color:#1e1b4b;box-shadow:0 12px 30px rgba(15,23,42,.15);font:700 13px/1.3 Inter,system-ui,sans-serif;';
+        document.body.appendChild(liveBanner);
+        return liveBanner;
+      }
+      function showNotice(text, kind) {
+        const el = ensureBanner();
+        const isOk = kind === 'success';
+        el.style.background = isOk ? '#ecfdf5' : '#eef2ff';
+        el.style.borderColor = isOk ? '#a7f3d0' : '#c7d2fe';
+        el.style.color = isOk ? '#065f46' : '#1e1b4b';
+        el.innerHTML = '';
+        const span = document.createElement('span');
+        span.textContent = text;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = 'Обновить вид';
+        btn.style.cssText = 'border:1px solid rgba(15,23,42,.16);background:#fff;color:#0f172a;border-radius:8px;padding:5px 10px;font:700 12px/1 Inter,system-ui,sans-serif;cursor:pointer;';
+        btn.onclick = () => { window.location.href = window.location.href; };
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.textContent = '×';
+        close.setAttribute('aria-label', 'Закрыть');
+        close.style.cssText = 'border:0;background:transparent;color:inherit;font-size:18px;line-height:1;cursor:pointer;padding:0 2px;';
+        close.onclick = () => { el.style.display = 'none'; };
+        el.append(span, btn, close);
+        el.style.display = 'inline-flex';
+      }
+      function attach() {
+        if (!window.BooLive) return false;
+        window.BooLive.on('submission.*', (evt) => {
+          const p = evt?.payload || {};
+          if (!p.submission_id || Number(p.submission_id) !== SUB_ID) return;
+          if (window.BooLive.isSelfEvent && window.BooLive.isSelfEvent(evt)) return;
+          if (evt.type === 'submission.submitted' || evt.type === 'submission.resubmitted') {
+            showNotice(evt.type === 'submission.resubmitted' ? 'Ученик пересдал работу — обновите вид.' : 'Ученик сдал работу — обновите вид.', 'success');
+          } else if (evt.type === 'submission.started') {
+            showNotice('Ученик приступил к выполнению работы.', 'info');
+          } else if (evt.type === 'submission.comment_added') {
+            showNotice(`Новый комментарий: ${(p.text_preview || '').slice(0, 80)}`, 'info');
+          }
+        });
+        return true;
+      }
+      if (!attach()) document.addEventListener('DOMContentLoaded', attach, { once: true });
+    })();
+    </script>
 {% endblock %}

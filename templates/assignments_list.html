@@ -98,7 +98,7 @@
             </div>
 
             <!-- Filter Segmented Pill-Tabs -->
-            <div class="flex items-center p-1.5 bg-[#F4F7FA] rounded-[1.25rem] border border-slate-200 shadow-[inset_0_2px_4px_rgba(0,0,0,0.03)] overflow-x-auto hide-scrollbar">
+            <div data-boo-live-assignments-tabs class="flex items-center p-1.5 bg-[#F4F7FA] rounded-[1.25rem] border border-slate-200 shadow-[inset_0_2px_4px_rgba(0,0,0,0.03)] overflow-x-auto hide-scrollbar">
                 {% for stat, label, count in [
                     ('all', 'Все работы', kpis.total if kpis else 0),
                     ('active', 'Активные', kpis.active if kpis else 0),
@@ -477,10 +477,55 @@
             const url = '/assignments/' + encodeURIComponent(String(assignmentId)) + '/archive';
             const { ok, data } = await postJson(url, {});
             if (!ok || !data || !data.success) { toastAny('error', (data && data.error) ? data.error : 'Не удалось архивировать.'); return; }
+            const card = document.querySelector(`[data-assignment-id="${assignmentId}"]`);
+            if (card && window.BooLive && window.BooLive.exit) {
+                window.BooLive.exit(card);
+                setTimeout(() => softRefreshAssignments(null), 260);
+            } else {
+                await softRefreshAssignments(null);
+            }
             toastAny('success', 'Работа отправлена в архив.');
-            window.location.reload();
         } catch (e) { toastAny('error', 'Ошибка архивации.'); }
     };
+    let liveRefreshTimer = null;
+    async function softRefreshAssignments(highlightEvt) {
+        try {
+            const scrollY = window.scrollY;
+            const resp = await fetch(window.location.href, {
+                credentials: 'same-origin',
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            });
+            if (!resp.ok) return;
+            const doc = new DOMParser().parseFromString(await resp.text(), 'text/html');
+            const curTabs = document.querySelector('[data-boo-live-assignments-tabs]');
+            const nextTabs = doc.querySelector('[data-boo-live-assignments-tabs]');
+            if (curTabs && nextTabs) curTabs.innerHTML = nextTabs.innerHTML;
+            const curGrid = document.getElementById('assignmentsGrid');
+            const nextGrid = doc.getElementById('assignmentsGrid');
+            if (curGrid && nextGrid) {
+                const prevIds = new Set(Array.from(curGrid.querySelectorAll('[data-assignment-id]')).map((el) => el.getAttribute('data-assignment-id')));
+                curGrid.innerHTML = nextGrid.innerHTML;
+                const targetId = highlightEvt?.payload?.assignment_id ? String(highlightEvt.payload.assignment_id) : null;
+                curGrid.querySelectorAll('[data-assignment-id]').forEach((el) => {
+                    const id = el.getAttribute('data-assignment-id');
+                    if (!prevIds.has(id) && window.BooLive?.enter) window.BooLive.enter(el);
+                    else if (targetId && id === targetId && window.BooLive?.pulse) window.BooLive.pulse(el, 'accent');
+                });
+            }
+            window.scrollTo({ top: scrollY, behavior: 'instant' });
+        } catch (_) {}
+    }
+    function scheduleLiveAssignmentsRefresh(evt) {
+        if (liveRefreshTimer) clearTimeout(liveRefreshTimer);
+        liveRefreshTimer = setTimeout(() => softRefreshAssignments(evt), 180);
+    }
+    function attachLiveAssignments() {
+        if (!window.BooLive) return false;
+        window.BooLive.on('assignment.*', scheduleLiveAssignmentsRefresh);
+        window.BooLive.on('submission.*', scheduleLiveAssignmentsRefresh);
+        return true;
+    }
+    if (!attachLiveAssignments()) document.addEventListener('DOMContentLoaded', attachLiveAssignments, { once: true });
     const duplicateModal = document.getElementById('duplicate-modal');
     const duplicateRecipientList = document.getElementById('dup-recipient-list');
     const duplicateRecipientSearch = document.getElementById('dup-recipient-search');

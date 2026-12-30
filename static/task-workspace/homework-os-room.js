@@ -533,7 +533,7 @@
             confirmText: 'Удалить',
             danger: true,
           })
-        : window.confirm(`Удалить файл «${fname}»?`);
+        : false;
       if (!confirmed) return;
       try {
         const resp = await fetch(`/workspace/${item.id}`, {
@@ -717,7 +717,7 @@
               message: `Файл «${data.filename || file.name}» уже существует. Перезаписать его содержимое?`,
               confirmText: 'Заменить',
             })
-          : window.confirm(`Файл «${data.filename || file.name}» уже существует. Заменить его?`);
+          : false;
         if (ok) return uploadWithConflictHandling(file, true);
         return null;
       }
@@ -3421,6 +3421,123 @@
     };
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
-  else init();
+  function wireBooLiveHomeworkOs() {
+    let banner = null;
+    let statusRow = null;
+    let commentRow = null;
+    const params = new URLSearchParams(window.location.search || '');
+    const subId = Number(params.get('context_id') || window.HOMEWORK_SUBMISSION_ID || 0) || null;
+    const ensureBanner = () => {
+      if (banner && document.body.contains(banner)) return banner;
+      banner = document.createElement('div');
+      banner.id = 'boo-live-hw-os-banner';
+      banner.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:10620;display:none;flex-direction:column;gap:6px;max-width:min(760px,calc(100vw - 32px));padding:10px 14px;border-radius:14px;border:1.5px solid #c7d2fe;background:#ffffff;color:#0f172a;box-shadow:0 14px 36px rgba(15,23,42,.16);font:700 13px/1.35 Inter,system-ui,sans-serif;';
+      const head = document.createElement('div');
+      head.style.cssText = 'display:flex;align-items:flex-start;justify-content:space-between;gap:12px;';
+      const body = document.createElement('div');
+      body.style.cssText = 'display:flex;flex-direction:column;gap:6px;min-width:0;flex:1;';
+      statusRow = document.createElement('div');
+      statusRow.style.cssText = 'display:none;align-items:center;gap:8px;flex-wrap:wrap;';
+      commentRow = document.createElement('div');
+      commentRow.style.cssText = 'display:none;align-items:center;gap:8px;flex-wrap:wrap;';
+      body.append(statusRow, commentRow);
+      const actions = document.createElement('div');
+      actions.style.cssText = 'display:flex;align-items:center;gap:6px;flex-shrink:0;';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = 'Обновить вид';
+      btn.style.cssText = 'border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;border-radius:8px;padding:5px 10px;font:700 12px/1 Inter,system-ui,sans-serif;cursor:pointer;white-space:nowrap;';
+      btn.onclick = () => { window.location.href = window.location.href; };
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.textContent = '×';
+      close.setAttribute('aria-label', 'Закрыть');
+      close.style.cssText = 'border:0;background:transparent;color:#64748b;font-size:18px;line-height:1;cursor:pointer;padding:0 2px;';
+      close.onclick = () => { banner.style.display = 'none'; };
+      actions.append(btn, close);
+      head.append(body, actions);
+      banner.appendChild(head);
+      document.body.appendChild(banner);
+      return banner;
+    };
+    const fillRow = (row, badgeText, badgeBg, badgeColor, text) => {
+      row.innerHTML = '';
+      const badge = document.createElement('span');
+      badge.textContent = badgeText;
+      badge.style.cssText = `padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:800;background:${badgeBg};color:${badgeColor};flex-shrink:0;`;
+      const msg = document.createElement('span');
+      msg.textContent = text;
+      msg.style.cssText = 'min-width:0;color:#0f172a;font-weight:650;';
+      row.append(badge, msg);
+      row.style.display = 'flex';
+    };
+    const showStatus = (badgeText, badgeBg, badgeColor, text, borderColor) => {
+      const el = ensureBanner();
+      el.style.borderColor = borderColor || '#c7d2fe';
+      fillRow(statusRow, badgeText, badgeBg, badgeColor, text);
+      el.style.display = 'flex';
+      if (window.BooLive?.pulse) window.BooLive.pulse(el, 'success');
+    };
+    const showComment = (badgeText, badgeBg, badgeColor, text) => {
+      const el = ensureBanner();
+      fillRow(commentRow, badgeText, badgeBg, badgeColor, text);
+      el.style.display = 'flex';
+      if (window.BooLive?.pulse) window.BooLive.pulse(el, 'accent');
+    };
+    const attach = () => {
+      if (!window.BooLive) return false;
+      window.BooLive.on('submission.*', (evt) => {
+        const p = evt?.payload || {};
+        if (subId && p.submission_id && Number(p.submission_id) !== subId && !p.is_family) return;
+        const type = evt?.type || '';
+        if (type === 'submission.graded') {
+          const hasScore = p.total_score !== null && p.total_score !== undefined;
+          const sc = hasScore ? (p.max_score ? `${p.total_score}/${p.max_score}` : String(p.total_score)) : '';
+          showStatus(
+            'Проверено',
+            '#059669',
+            '#ffffff',
+            [sc ? `Итог: ${sc}` : '', p.teacher_feedback || 'Результаты проверки готовы'].filter(Boolean).join(' · '),
+            '#a7f3d0',
+          );
+        } else if (type === 'submission.returned') {
+          showStatus(
+            'На доработке',
+            '#d97706',
+            '#ffffff',
+            p.teacher_feedback || 'Преподаватель вернул работу на доработку',
+            '#fde68a',
+          );
+        } else if (type === 'submission.comment_added' && !p.teacher_only) {
+          showComment(
+            p.is_family ? 'Комментарий для семьи' : 'Комментарий',
+            '#4f46e5',
+            '#ffffff',
+            `${p.author_name ? p.author_name + ': ' : ''}${p.text_preview || ''}`,
+          );
+        } else if (type === 'submission.submitted' || type === 'submission.resubmitted') {
+          if (window.BooLive.isSelfEvent && window.BooLive.isSelfEvent(evt)) return;
+          showStatus(
+            'Сдано',
+            '#4f46e5',
+            '#ffffff',
+            type === 'submission.resubmitted' ? 'Ученик пересдал работу' : 'Ученик сдал работу на проверку',
+            '#c7d2fe',
+          );
+        }
+      });
+      return true;
+    };
+    if (!attach()) {
+      window.addEventListener('load', attach, { once: true });
+      let tries = 0;
+      const poll = setInterval(() => {
+        tries += 1;
+        if (attach() || tries >= 25) clearInterval(poll);
+      }, 150);
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { init(); wireBooLiveHomeworkOs(); }, { once: true });
+  else { init(); wireBooLiveHomeworkOs(); }
 })();

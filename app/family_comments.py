@@ -121,6 +121,23 @@ def publish_comment(user, student_id, body, request_key):
                         link_url='/family/learning-comments?student_id=' + str(sid),
                         meta={'recipient_role': 'parent', 'student_id': sid, 'comment_id': row.id,
                               'actor_user_id': user.id})
+        try:
+            from app.realtime.events import emit_submission_comment_event
+            _author_name = getattr(user, 'username', '') or ''
+            if getattr(user, 'profile', None):
+                _author_name = f"{user.profile.first_name or ''} {user.profile.last_name or ''}".strip() or _author_name
+            emit_submission_comment_event(
+                comment_id=row.id,
+                student=student,
+                author_id=user.id,
+                author_name=_author_name,
+                author_role=str(getattr(user, 'role', '') or 'teacher'),
+                text=body,
+                is_family=True,
+                teacher_only=False,
+            )
+        except Exception:
+            pass
     return _record(row)
 
 
