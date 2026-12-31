@@ -273,12 +273,14 @@ def test_parent_routes_schedule_submissions_plan_diagnostics_comments_profile(pa
     _login(client, 'p1_344')
     ids = parent_app.test_ids
 
-    # /schedule -> read-only student_timespace_v4, NEVER teacher v5
+    # /schedule -> clean parent-native schedule (NO student_timespace_v4 clutter!)
     r_sched = client.get(f"/schedule?student_id={ids['st1_user_id']}")
     assert r_sched.status_code == 200
     sched_html = r_sched.get_data(as_text=True)
-    assert 'id="student-timespace"' in sched_html
-    assert 'data-readonly="true"' in sched_html
+    assert 'Расписание и уроки' in sched_html
+    assert 'Мои календари' not in sched_html
+    assert '+ Создать' not in sched_html
+    assert 'Корзина' not in sched_html
     assert 'Рабочая среда преподавателя' not in sched_html
 
     # /api/student/schedule supports parent
@@ -286,10 +288,15 @@ def test_parent_routes_schedule_submissions_plan_diagnostics_comments_profile(pa
     assert r_api_sched.status_code == 200
     assert len(r_api_sched.get_json()['lessons']) >= 2
 
-    # /submissions and /assignments redirect work for parent
-    r_sub = client.get(f"/submissions?student_id={ids['st1_user_id']}")
-    assert r_sub.status_code == 200
-    assert 'ДЗ по графам' in r_sub.get_data(as_text=True)
+    # /submissions and /parents/assignments -> clean parent-native master-detail (NO student CTAs!)
+    for hw_url in (f"/submissions?student_id={ids['st1_user_id']}", f"/parents/assignments?student_id={ids['st1_user_id']}"):
+        r_sub = client.get(hw_url)
+        assert r_sub.status_code == 200
+        sub_html = r_sub.get_data(as_text=True)
+        assert 'ДЗ по графам' in sub_html
+        assert 'Твои работы' not in sub_html
+        assert 'Начать работу' not in sub_html
+        assert 'Начать →' not in sub_html
 
     # /family/learning-comments?role=parent == 200 (not 404!)
     r_flc = client.get(f"/family/learning-comments?role=parent&student_id={ids['st1_id']}")
@@ -402,3 +409,86 @@ def test_balance_transaction_reschedule_lifecycle_child_switch_and_notifications
             user_id=ids['parent1_id'], role='parent', event_kind='lesson_reminder'
         ).first()
         assert row is not None and row.is_enabled is False
+
+
+def test_v3_44_1_honest_live_balance_attendance_dashboard_and_contact_modal(parent_app):
+    from app.models import CallRequest, TariffPlan, UserSubscription
+    ids = parent_app.test_ids
+
+    with parent_app.app_context():
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        # 1. Past in_progress lesson (3 days ago) MUST NOT show as "Идёт сейчас"
+        stale_live = Lesson(
+            student_id=ids['st1_id'],
+            teacher_id=ids['teacher_id'],
+            topic='Старый зависший урок',
+            lesson_date=now - timedelta(days=3),
+            duration=60,
+            status='in_progress',
+        )
+        # 2. Missed lesson with student_late=True MUST show "Пропуск", NOT "Опоздание"
+        missed_late = Lesson(
+            student_id=ids['st1_id'],
+            teacher_id=ids['teacher_id'],
+            topic='Пропущенный урок',
+            lesson_date=now - timedelta(days=5),
+            duration=60,
+            status='missed',
+            student_late=True,
+        )
+        db.session.add_all([stale_live, missed_late])
+
+        # 3. Student2 has student.lessons_balance=0 but active subscription with 31 remaining
+        st2 = db.session.get(Student, ids['st2_id'])
+        st2.lessons_balance = 0
+        plan = TariffPlan(title='SENIOR+', price_rub=25000, lessons_count=32, is_active=True)
+        db.session.add(plan)
+        db.session.flush()
+        db.session.add(UserSubscription(
+            user_id=ids['st2_user_id'],
+            plan_id=plan.plan_id,
+            status='active',
+            lessons_remaining=31,
+            started_at=now - timedelta(days=2),
+            ends_at=now + timedelta(days=60),
+        ))
+        db.session.commit()
+
+    client = parent_app.test_client()
+    _login(client, 'p1_344')
+
+    # /dashboard highlights Обзор and has NO teacher search placeholder
+    r_dash = client.get(f"/dashboard?student_id={ids['st1_user_id']}")
+    assert r_dash.status_code == 200
+    dash_html = r_dash.get_data(as_text=True)
+    assert 'Поиск по BooStudy: ученики, уроки, задания...' not in dash_html
+    assert 'class="bs-dashboard-nav-link is-active" href="/parents/dashboard"' in dash_html
+    assert 'Идёт сейчас' not in dash_html
+
+    # History view: missed lesson must NOT show Опоздание next to Пропущенный урок
+    r_hist = client.get(f"/parents/schedule?student_id={ids['st1_user_id']}&view=history")
+    assert r_hist.status_code == 200
+    hist_html = r_hist.get_data(as_text=True)
+    assert 'Пропущенный урок' in hist_html
+    assert 'Опоздания: 0' in hist_html
+    assert 'Пропуски: 1' in hist_html
+
+    # Finances for st2: shows 31 (NOT false 0 / low-balance warning!)
+    r_fin = client.get(f"/parents/finances?student_id={ids['st2_user_id']}")
+    assert r_fin.status_code == 200
+    fin_html = r_fin.get_data(as_text=True)
+    assert '31' in fin_html
+    assert 'SENIOR+' in fin_html
+    assert 'Осталось немного занятий' not in fin_html
+    assert 'v3.44' not in fin_html
+
+    # Async parent contact request API
+    r_contact = client.post('/parents/api/contact-request', json={
+        'student_id': ids['st1_user_id'],
+        'topic': 'Оплата и пакет занятий',
+        'message': 'Хотим продлить пакет на следующий месяц',
+    })
+    assert r_contact.status_code == 201
+    with parent_app.app_context():
+        cr = CallRequest.query.filter_by(student_id=ids['st1_id'], source='parent_cabinet').first()
+        assert cr is not None and 'Оплата и пакет занятий' in cr.message

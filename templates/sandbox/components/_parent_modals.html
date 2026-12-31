@@ -1,0 +1,242 @@
+{# Shared Full-Viewport Modals for Parent Cabinet (rendered in shell_overlays at z-index: 9999) #}
+
+<!-- 1. MODAL: LINK CHILD BY CODE ONLY -->
+<div id="pc-modal-link" class="pc-modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="pc-modal-link-title">
+  <div class="pc-modal-box">
+    <button type="button" class="pc-modal-close" onclick="window.ParentModals.close('pc-modal-link')" aria-label="Закрыть">
+      <i class="ph-bold ph-x"></i>
+    </button>
+    <h3 id="pc-modal-link-title" style="margin:0 0 4px;font-size:18px;font-weight:900;color:#0F172A;">Привязать профиль ребёнка</h3>
+    <p style="margin:0 0 18px;font-size:13px;font-weight:600;color:#64748B;">Введите уникальный 6-значный код из раздела «Профиль» в кабинете ученика.</p>
+    <form id="pc-form-link" onsubmit="window.ParentModals.submitLink(event)">
+      <div class="pc-field">
+        <label for="pc-link-code-input">Код привязки ученика</label>
+        <input id="pc-link-code-input" class="pc-input" type="text" required autocomplete="off" placeholder="Например: BS-893A">
+      </div>
+      <div id="pc-link-err" class="pc-badge pc-badge-danger" style="display:none;width:100%;padding:8px 12px;border-radius:10px;margin-bottom:14px;white-space:normal;"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="pc-btn" onclick="window.ParentModals.close('pc-modal-link')">Отмена</button>
+        <button type="submit" id="pc-link-submit" class="pc-btn pc-btn-primary">Привязать</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 2. MODAL: CONTACT TEACHER / CALL REQUEST (POLITE PARENT UX) -->
+<div id="pc-modal-contact" class="pc-modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="pc-modal-contact-title">
+  <div class="pc-modal-box">
+    <button type="button" class="pc-modal-close" onclick="window.ParentModals.close('pc-modal-contact')" aria-label="Закрыть">
+      <i class="ph-bold ph-x"></i>
+    </button>
+    <h3 id="pc-modal-contact-title" style="margin:0 0 4px;font-size:18px;font-weight:900;color:#0F172A;">Связаться с преподавателем</h3>
+    <p style="margin:0 0 18px;font-size:13px;font-weight:600;color:#64748B;">Опишите ваш вопрос или удобное время для созвона — преподаватель получит уведомление.</p>
+    <form id="pc-form-contact" onsubmit="window.ParentModals.submitContact(event)">
+      <input type="hidden" id="pc-contact-student-id" value="{{ selected_child.user_id if (selected_child is defined and selected_child) else '' }}">
+      <div class="pc-field">
+        <label for="pc-contact-topic">Тема обращения</label>
+        <select id="pc-contact-topic" class="pc-select">
+          <option value="Успеваемость">Успеваемость и прогресс</option>
+          <option value="Перенос и расписание">Перенос и расписание</option>
+          <option value="Оплата и пакет занятий">Оплата и пакет занятий</option>
+          <option value="Другой вопрос">Другой вопрос</option>
+        </select>
+      </div>
+      <div class="pc-field">
+        <label for="pc-contact-date">Желаемое время созвона (необязательно)</label>
+        <input id="pc-contact-date" class="pc-input" type="datetime-local">
+      </div>
+      <div class="pc-field">
+        <label for="pc-contact-message">Комментарий</label>
+        <textarea id="pc-contact-message" class="pc-textarea" rows="3" required maxlength="1500" placeholder="Напишите, что вы хотели бы обсудить с преподавателем"></textarea>
+      </div>
+      <div id="pc-contact-err" class="pc-badge pc-badge-danger" style="display:none;width:100%;padding:8px 12px;border-radius:10px;margin-bottom:14px;white-space:normal;"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="pc-btn" onclick="window.ParentModals.close('pc-modal-contact')">Отмена</button>
+        <button type="submit" id="pc-contact-submit" class="pc-btn pc-btn-primary">Отправить обращение</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 3. MODAL: RESCHEDULE LESSON REQUEST -->
+<div id="pc-modal-reschedule" class="pc-modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="pc-modal-reschedule-title">
+  <div class="pc-modal-box">
+    <button type="button" class="pc-modal-close" onclick="window.ParentModals.close('pc-modal-reschedule')" aria-label="Закрыть">
+      <i class="ph-bold ph-x"></i>
+    </button>
+    <h3 id="pc-modal-reschedule-title" style="margin:0 0 4px;font-size:18px;font-weight:900;color:#0F172A;">Запрос переноса урока</h3>
+    <p id="pc-reschedule-subtitle" style="margin:0 0 18px;font-size:13px;font-weight:600;color:#64748B;">Выберите предстоящее занятие и укажите удобное время.</p>
+    <form id="pc-form-reschedule" onsubmit="window.ParentModals.submitReschedule(event)">
+      <div class="pc-field">
+        <label for="pc-reschedule-lesson-select">Предстоящий урок</label>
+        <select id="pc-reschedule-lesson-select" class="pc-select" required></select>
+      </div>
+      <div class="pc-field">
+        <label for="pc-reschedule-date">Желаемая новая дата и время (необязательно)</label>
+        <input id="pc-reschedule-date" class="pc-input" type="datetime-local">
+      </div>
+      <div class="pc-field">
+        <label for="pc-reschedule-comment">Комментарий для преподавателя</label>
+        <textarea id="pc-reschedule-comment" class="pc-textarea" rows="3" required maxlength="1000" placeholder="Укажите причину и удобные варианты времени"></textarea>
+      </div>
+      <div id="pc-reschedule-err" class="pc-badge pc-badge-danger" style="display:none;width:100%;padding:8px 12px;border-radius:10px;margin-bottom:14px;white-space:normal;"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="pc-btn" onclick="window.ParentModals.close('pc-modal-reschedule')">Отмена</button>
+        <button type="submit" id="pc-reschedule-submit" class="pc-btn pc-btn-primary">Отправить запрос</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+(function() {
+  function csrf() {
+    const m = document.querySelector('meta[name="csrf-token"]');
+    return m ? m.getAttribute('content') : '';
+  }
+  function toast(msg, type) {
+    if (window.BooLive && typeof window.BooLive.toast === 'function') {
+      window.BooLive.toast(msg, type || 'success');
+    }
+  }
+  function showErr(id, msg) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (msg) { el.textContent = msg; el.style.display = 'inline-flex'; }
+    else { el.textContent = ''; el.style.display = 'none'; }
+  }
+  window.ParentModals = {
+    open(id) {
+      const el = document.getElementById(id);
+      if (el) el.hidden = false;
+    },
+    close(id) {
+      const el = document.getElementById(id);
+      if (el) el.hidden = true;
+    },
+    openLink() {
+      showErr('pc-link-err', '');
+      const inp = document.getElementById('pc-link-code-input');
+      if (inp) inp.value = '';
+      this.open('pc-modal-link');
+    },
+    openContact(topic, studentUserId) {
+      showErr('pc-contact-err', '');
+      const sel = document.getElementById('pc-contact-topic');
+      if (sel && topic) sel.value = topic;
+      const sid = document.getElementById('pc-contact-student-id');
+      if (sid && studentUserId) sid.value = String(studentUserId);
+      const msg = document.getElementById('pc-contact-message');
+      if (msg) msg.value = '';
+      const dt = document.getElementById('pc-contact-date');
+      if (dt) dt.value = '';
+      this.open('pc-modal-contact');
+    },
+    openReschedule(lessonsList, selectedLessonId) {
+      showErr('pc-reschedule-err', '');
+      const sel = document.getElementById('pc-reschedule-lesson-select');
+      if (!sel) return;
+      sel.innerHTML = '';
+      (lessonsList || []).forEach((item) => {
+        const opt = document.createElement('option');
+        opt.value = String(item.lesson_id);
+        opt.textContent = (item.date_label ? item.date_label + ' · ' : '') + (item.topic || ('Урок #' + item.lesson_id));
+        if (selectedLessonId && Number(selectedLessonId) === Number(item.lesson_id)) opt.selected = true;
+        sel.appendChild(opt);
+      });
+      document.getElementById('pc-reschedule-comment').value = '';
+      document.getElementById('pc-reschedule-date').value = '';
+      this.open('pc-modal-reschedule');
+    },
+    async submitLink(ev) {
+      ev.preventDefault();
+      const inp = document.getElementById('pc-link-code-input');
+      const btn = document.getElementById('pc-link-submit');
+      showErr('pc-link-err', '');
+      btn.disabled = true;
+      try {
+        const r = await fetch('/api/parent/link_child', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+          body: JSON.stringify({ parent_link_code: (inp.value || '').trim() }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok && d.success) {
+          this.close('pc-modal-link');
+          toast(d.message || 'Профиль ребёнка привязан', 'success');
+          if (typeof window.__pcSoftRefresh === 'function') window.__pcSoftRefresh();
+        } else {
+          showErr('pc-link-err', d.message || 'Не удалось привязать профиль.');
+        }
+      } catch (_) {
+        showErr('pc-link-err', 'Ошибка соединения.');
+      } finally {
+        btn.disabled = false;
+      }
+    },
+    async submitContact(ev) {
+      ev.preventDefault();
+      const btn = document.getElementById('pc-contact-submit');
+      showErr('pc-contact-err', '');
+      btn.disabled = true;
+      try {
+        const r = await fetch('/parents/api/contact-request', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+          body: JSON.stringify({
+            student_id: document.getElementById('pc-contact-student-id')?.value || null,
+            topic: document.getElementById('pc-contact-topic')?.value || 'Общий вопрос',
+            preferred_at: document.getElementById('pc-contact-date')?.value || null,
+            message: document.getElementById('pc-contact-message')?.value || '',
+          }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok && d.success) {
+          this.close('pc-modal-contact');
+          toast(d.message || 'Обращение отправлено преподавателю', 'success');
+        } else {
+          showErr('pc-contact-err', d.error || 'Не удалось отправить обращение.');
+        }
+      } catch (_) {
+        showErr('pc-contact-err', 'Ошибка соединения.');
+      } finally {
+        btn.disabled = false;
+      }
+    },
+    async submitReschedule(ev) {
+      ev.preventDefault();
+      const btn = document.getElementById('pc-reschedule-submit');
+      showErr('pc-reschedule-err', '');
+      btn.disabled = true;
+      try {
+        const r = await fetch('/parents/api/reschedule-requests', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+          body: JSON.stringify({
+            lesson_id: Number(document.getElementById('pc-reschedule-lesson-select')?.value || 0),
+            requested_date: document.getElementById('pc-reschedule-date')?.value || null,
+            comment: document.getElementById('pc-reschedule-comment')?.value || '',
+          }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok && d.success) {
+          this.close('pc-modal-reschedule');
+          toast('Запрос переноса отправлен преподавателю', 'success');
+          if (typeof window.__pcSoftRefresh === 'function') window.__pcSoftRefresh();
+        } else {
+          showErr('pc-reschedule-err', d.error || 'Не удалось отправить запрос.');
+        }
+      } catch (_) {
+        showErr('pc-reschedule-err', 'Ошибка соединения.');
+      } finally {
+        btn.disabled = false;
+      }
+    },
+  };
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      ['pc-modal-link', 'pc-modal-contact', 'pc-modal-reschedule'].forEach((id) => window.ParentModals.close(id));
+    }
+  });
+})();
+</script>

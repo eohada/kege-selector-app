@@ -807,19 +807,11 @@ def schedule(preview_template=None):
     # Время зрителя: query-параметр имеет приоритет (для быстрого переключения в шапке), иначе профиль
     timezone = (request.args.get('timezone') or _schedule_timezone_from_user()).strip()
     student_filter = request.args.get('student_id', type=int)
+    if current_user.is_parent():
+        from app.main.routes import parents_schedule
+        return parents_schedule()
     parent_children_ctx = []
     selected_parent_child = None
-    if current_user.is_parent():
-        from app.parents.routes import build_parent_children_context
-        p_ctx = build_parent_children_context(current_user, student_filter)
-        parent_children_ctx = p_ctx['children']
-        selected_parent_child = p_ctx['selected']
-        if selected_parent_child:
-            if not selected_parent_child['can_schedule']:
-                from flask import abort
-                abort(403)
-            if selected_parent_child['student_id']:
-                student_filter = selected_parent_child['student_id']
 
     timezone = timezone_name(timezone)
     display_tz = timezone_from_name(timezone)

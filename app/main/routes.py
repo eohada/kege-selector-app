@@ -5030,17 +5030,22 @@ def parents_dashboard():
     from core.db_models import (
         Assignment,
         BalanceTransaction,
+        GradebookEntry,
         Lesson,
         LessonOutcome,
         LessonRescheduleRequest,
         Student,
         Submission,
-        UserSubscription,
         moscow_now,
     )
     from app.models import LearningTrajectory, LearningItem, StudentSkill
-    from app.parents.routes import build_parent_children_context
-    from app.students.stats_service import StatsService
+    from app.parents.routes import (
+        build_parent_children_context,
+        classify_lesson_badge,
+        compute_effective_balance,
+        get_honest_upcoming_lessons,
+        is_lesson_truly_live,
+    )
 
     requested_sid = request.args.get('student_id', type=int)
     ctx = build_parent_children_context(current_user, requested_sid)
@@ -5049,19 +5054,25 @@ def parents_dashboard():
 
     total_balance = sum(c['lessons_balance'] for c in parent_children if c['can_finance'])
     now_dt = moscow_now().replace(tzinfo=None)
+    empty_bal = compute_effective_balance(None, None)
 
-    # Rich KPI & timeline data strictly for the selected child (respecting access_level & privacy)
     selected_data = {
-        'balance': 0,
-        'low_balance': False,
-        'active_sub': None,
+        'balance_info': selected['balance_info'] if selected else empty_bal,
+        'balance': selected['balance_info']['effective_balance'] if selected else 0,
+        'low_balance': selected['balance_info']['low_balance'] if selected else False,
+        'active_sub': selected['balance_info']['active_sub'] if selected else None,
         'next_lesson': None,
         'next_lesson_is_live': False,
+        'has_upcoming_lessons': False,
         'hw_active': 0,
         'hw_overdue': 0,
         'hw_graded': 0,
+        'hw_total': 0,
         'hw_on_time_pct': None,
+        'hw_attention_list': [],
+        'hw_graded_list': [],
         'recent_submissions': [],
+        'recent_grades': [],
         'completion_pct': 0,
         'completed_lessons': 0,
         'total_lessons': 0,
@@ -5081,8 +5092,6 @@ def parents_dashboard():
     if selected and selected['student']:
         st = selected['student']
         st_user = selected['user']
-        selected_data['balance'] = int(st.lessons_balance or 0)
-        selected_data['low_balance'] = selected_data['balance'] <= 2
 
         mentor_id = getattr(st, 'mentor_id', None) or getattr(st, 'teacher_id', None)
         if mentor_id:
@@ -5090,22 +5099,12 @@ def parents_dashboard():
 
         if selected['can_finance']:
             try:
-                selected_data['active_sub'] = (
-                    UserSubscription.query
-                    .options(joinedload(UserSubscription.plan))
-                    .filter_by(user_id=st_user.id, status='active')
-                    .order_by(UserSubscription.ends_at.desc().nullslast())
-                    .first()
-                )
-            except Exception:
-                db.session.rollback()
-            try:
                 selected_data['recent_transactions'] = (
                     BalanceTransaction.query
                     .options(joinedload(BalanceTransaction.lesson))
                     .filter_by(student_id=st.student_id)
                     .order_by(BalanceTransaction.created_at.desc(), BalanceTransaction.id.desc())
-                    .limit(6)
+                    .limit(5)
                     .all()
                 )
             except Exception:
@@ -5118,30 +5117,12 @@ def parents_dashboard():
             selected_data['completed_lessons'] = completed
             selected_data['completion_pct'] = int(round((completed / total_less) * 100)) if total_less > 0 else 0
 
-            live_lesson = (
-                Lesson.query
-                .filter(Lesson.student_id == st.student_id, Lesson.status == 'in_progress')
-                .order_by(Lesson.lesson_date.desc())
-                .first()
-            )
-            upcoming = (
-                Lesson.query
-                .filter(
-                    Lesson.student_id == st.student_id,
-                    Lesson.status.in_(['planned', 'scheduled', 'in_progress']),
-                    Lesson.lesson_date >= (now_dt - timedelta(hours=3)),
-                )
-                .order_by(Lesson.lesson_date.asc())
-                .limit(5)
-                .all()
-            )
+            upcoming = get_honest_upcoming_lessons(st.student_id, now_dt, limit=5)
             selected_data['upcoming_lessons'] = upcoming
-            if live_lesson:
-                selected_data['next_lesson'] = live_lesson
-                selected_data['next_lesson_is_live'] = True
-            elif upcoming:
+            selected_data['has_upcoming_lessons'] = len(upcoming) > 0
+            if upcoming:
                 selected_data['next_lesson'] = upcoming[0]
-                selected_data['next_lesson_is_live'] = (upcoming[0].status == 'in_progress')
+                selected_data['next_lesson_is_live'] = is_lesson_truly_live(upcoming[0], now_dt)
 
             past_lessons = (
                 Lesson.query
@@ -5150,7 +5131,7 @@ def parents_dashboard():
                     Lesson.status.in_(['completed', 'cancelled', 'missed']),
                 )
                 .order_by(Lesson.lesson_date.desc().nullslast())
-                .limit(6)
+                .limit(5)
                 .all()
             )
             lesson_ids = [l.lesson_id for l in past_lessons]
@@ -5167,7 +5148,7 @@ def parents_dashboard():
                 except Exception:
                     db.session.rollback()
             selected_data['recent_lessons'] = [
-                {'lesson': l, 'outcome': outcomes_by_lesson.get(l.lesson_id)}
+                {'lesson': l, 'badge': classify_lesson_badge(l, now_dt), 'outcome': outcomes_by_lesson.get(l.lesson_id)}
                 for l in past_lessons
             ]
 
@@ -5177,7 +5158,7 @@ def parents_dashboard():
                     .options(joinedload(LessonRescheduleRequest.lesson))
                     .filter_by(student_id=st.student_id)
                     .order_by(LessonRescheduleRequest.created_at.desc())
-                    .limit(5)
+                    .limit(4)
                     .all()
                 )
             except Exception:
@@ -5202,29 +5183,52 @@ def parents_dashboard():
                 graded_cnt = 0
                 submitted_total = 0
                 submitted_on_time = 0
+                attention_list = []
+                graded_list = []
                 for sub in all_subs:
                     st_up = (sub.status or '').upper()
                     dl = sub.assignment.deadline if sub.assignment else None
                     dl_naive = dl.replace(tzinfo=None) if dl and getattr(dl, 'tzinfo', None) else dl
+                    is_ov = bool(dl_naive and dl_naive < now_dt and st_up in {'ASSIGNED', 'IN_PROGRESS', 'RETURNED', 'NEEDS_REVISION'})
                     if st_up in {'ASSIGNED', 'IN_PROGRESS', 'RETURNED', 'NEEDS_REVISION'}:
                         active_cnt += 1
-                        if dl_naive and dl_naive < now_dt:
+                        if is_ov:
                             overdue_cnt += 1
+                        if len(attention_list) < 6:
+                            attention_list.append({'sub': sub, 'is_overdue': is_ov})
                     elif st_up in {'SUBMITTED', 'GRADED', 'NEEDS_MANUAL_REVIEW'}:
                         submitted_total += 1
                         if not getattr(sub, 'is_late', False):
                             submitted_on_time += 1
                         if st_up == 'GRADED':
                             graded_cnt += 1
+                            if len(graded_list) < 6:
+                                graded_list.append({'sub': sub, 'is_overdue': False})
+                        elif len(attention_list) < 6:
+                            attention_list.append({'sub': sub, 'is_overdue': False})
                 selected_data['hw_active'] = active_cnt
                 selected_data['hw_overdue'] = overdue_cnt
                 selected_data['hw_graded'] = graded_cnt
+                selected_data['hw_total'] = len(all_subs)
                 selected_data['hw_on_time_pct'] = (
                     int(round((submitted_on_time / submitted_total) * 100)) if submitted_total > 0 else None
                 )
+                selected_data['hw_attention_list'] = attention_list
+                selected_data['hw_graded_list'] = graded_list
                 selected_data['recent_submissions'] = all_subs[:6]
             except Exception as exc:
                 logger.warning('Parent dashboard submissions error: %s', exc)
+                db.session.rollback()
+
+            try:
+                selected_data['recent_grades'] = (
+                    GradebookEntry.query
+                    .filter_by(student_id=st.student_id)
+                    .order_by(GradebookEntry.created_at.desc())
+                    .limit(4)
+                    .all()
+                )
+            except Exception:
                 db.session.rollback()
 
             try:
@@ -5277,7 +5281,7 @@ def parents_dashboard():
                         FamilyLearningComment.revoked_at.is_(None),
                     )
                     .order_by(FamilyLearningComment.created_at.desc())
-                    .limit(4)
+                    .limit(5)
                     .all()
                 )
                 selected_data['family_comments'] = [_flc_record(r) for r in flc_rows]
@@ -5406,18 +5410,28 @@ def api_parent_unlink_child(student_id):
 @main_bp.route('/parent/schedule', methods=['GET'])
 @login_required
 def parents_schedule():
-    """История уроков и предстоящие занятия выбранного ребёнка (read-only + запрос переноса)."""
+    """Чистый родительский экран: Неделя (уроки + дедлайны ДЗ) и Список/История уроков."""
     active_role = get_active_role()
     if active_role not in ['parent', 'admin', 'creator', 'chief_admin']:
         flash('Доступ к расписанию родителя ограничен.', 'warning')
         return redirect(url_for('main.dashboard'))
 
+    import json
     from datetime import timedelta
     from sqlalchemy.orm import joinedload
-    from core.db_models import Lesson, LessonOutcome, LessonRescheduleRequest, moscow_now
-    from app.parents.routes import build_parent_children_context
+    from core.db_models import Assignment, Lesson, LessonOutcome, LessonRescheduleRequest, Submission, moscow_now
+    from app.parents.routes import (
+        build_parent_children_context,
+        classify_lesson_badge,
+        get_honest_upcoming_lessons,
+    )
 
     requested_sid = request.args.get('student_id', type=int)
+    view_mode = (request.args.get('view') or 'week').strip().lower()
+    if view_mode not in {'week', 'history'}:
+        view_mode = 'week'
+    week_offset = max(-26, min(26, request.args.get('week', 0, type=int) or 0))
+
     ctx = build_parent_children_context(current_user, requested_sid)
     selected = ctx['selected']
 
@@ -5425,49 +5439,145 @@ def parents_schedule():
         abort(403)
 
     now_dt = moscow_now().replace(tzinfo=None)
+    today = now_dt.date()
+    monday = today - timedelta(days=today.weekday()) + timedelta(weeks=week_offset)
+    sunday = monday + timedelta(days=6)
+    ru_days = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
+    ru_months = ['', 'янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек']
+    week_label = f'{monday.day} {ru_months[monday.month]} — {sunday.day} {ru_months[sunday.month]} {sunday.year}'
+
+    week_days = []
+    for i in range(7):
+        d = monday + timedelta(days=i)
+        week_days.append({
+            'iso': d.isoformat(),
+            'day_name': ru_days[i],
+            'day_num': d.day,
+            'month_short': ru_months[d.month],
+            'is_today': d == today,
+            'lessons': [],
+            'deadlines': [],
+        })
+    days_by_iso = {wd['iso']: wd for wd in week_days}
+
     upcoming_lessons = []
     past_lessons = []
     reschedule_requests = []
+    attendance_stats = {'completed': 0, 'late': 0, 'missed': 0, 'cancelled': 0}
+    lessons_detail_map = {}
 
     if selected and selected['student']:
         st = selected['student']
-        upcoming_lessons = (
+        upcoming_lessons = get_honest_upcoming_lessons(st.student_id, now_dt, limit=20)
+        upcoming_ids = {l.lesson_id for l in upcoming_lessons}
+
+        all_lessons = (
             Lesson.query
-            .filter(
-                Lesson.student_id == st.student_id,
-                Lesson.status.in_(['planned', 'scheduled', 'in_progress']),
-                Lesson.lesson_date >= (now_dt - timedelta(hours=3)),
-            )
-            .order_by(Lesson.lesson_date.asc())
-            .all()
-        )
-        past_rows = (
-            Lesson.query
-            .filter(
-                Lesson.student_id == st.student_id,
-                db.or_(
-                    Lesson.status.in_(['completed', 'cancelled', 'missed']),
-                    Lesson.lesson_date < (now_dt - timedelta(hours=3)),
-                ),
-            )
+            .filter_by(student_id=st.student_id)
             .order_by(Lesson.lesson_date.desc().nullslast())
-            .limit(40)
+            .limit(120)
             .all()
         )
-        lids = [l.lesson_id for l in past_rows]
+        lids = [l.lesson_id for l in all_lessons]
         outcomes_map = {}
+        comments_by_lesson = {}
         if lids:
             try:
                 for oc in LessonOutcome.query.filter(LessonOutcome.lesson_id.in_(lids)).all():
                     outcomes_map[oc.lesson_id] = {
-                        'covered': oc.covered,
-                        'mastery': oc.mastery,
-                        'next_action': oc.next_action,
-                        'homework_assigned': oc.homework_assigned,
+                        'covered': oc.covered or '',
+                        'mastery': oc.mastery or '',
+                        'next_action': oc.next_action or '',
+                        'homework_assigned': bool(oc.homework_assigned),
                     }
             except Exception:
                 db.session.rollback()
-        past_lessons = [{'lesson': l, 'outcome': outcomes_map.get(l.lesson_id)} for l in past_rows]
+            try:
+                from app.family_comments import FamilyLearningComment
+                flc_rows = (
+                    FamilyLearningComment.query
+                    .filter(
+                        FamilyLearningComment.student_id == st.student_id,
+                        FamilyLearningComment.lesson_id.in_(lids),
+                        FamilyLearningComment.revoked_at.is_(None),
+                    )
+                    .order_by(FamilyLearningComment.created_at.desc())
+                    .all()
+                )
+                for c in flc_rows:
+                    if c.lesson_id and c.lesson_id not in comments_by_lesson:
+                        comments_by_lesson[c.lesson_id] = c.body
+            except Exception:
+                db.session.rollback()
+
+        for l in all_lessons:
+            badge = classify_lesson_badge(l, now_dt)
+            if badge['key'] == 'completed':
+                attendance_stats['completed'] += 1
+            elif badge['key'] == 'late':
+                attendance_stats['late'] += 1
+            elif badge['key'] == 'missed':
+                attendance_stats['missed'] += 1
+            elif badge['key'] == 'cancelled':
+                attendance_stats['cancelled'] += 1
+
+            ld = l.lesson_date.replace(tzinfo=None) if l.lesson_date and getattr(l.lesson_date, 'tzinfo', None) else l.lesson_date
+            can_reschedule = l.lesson_id in upcoming_ids and badge['key'] in {'planned', 'live'}
+            detail = {
+                'lesson_id': l.lesson_id,
+                'topic': l.topic or f'Урок #{l.lesson_id}',
+                'subject': l.subject or selected['category'],
+                'date_label': ld.strftime('%d.%m.%Y %H:%M') if ld else 'Дата уточняется',
+                'time_label': ld.strftime('%H:%M') if ld else '—',
+                'duration': int(l.duration or 60),
+                'badge': badge,
+                'can_reschedule': can_reschedule,
+                'outcome': outcomes_map.get(l.lesson_id),
+                'family_comment': comments_by_lesson.get(l.lesson_id) or '',
+            }
+            lessons_detail_map[str(l.lesson_id)] = detail
+
+            if ld and ld.date().isoformat() in days_by_iso:
+                days_by_iso[ld.date().isoformat()]['lessons'].append(detail)
+
+            if l.lesson_id not in upcoming_ids and len(past_lessons) < 40:
+                past_lessons.append({'lesson': l, 'badge': badge, 'outcome': outcomes_map.get(l.lesson_id), 'detail': detail})
+
+        # Sort each day's lessons chronologically
+        for wd in week_days:
+            wd['lessons'].sort(key=lambda x: x['time_label'])
+
+        # Add HW deadlines for the selected week (if parent has learning access)
+        if selected['can_learning']:
+            try:
+                week_start_dt = datetime.combine(monday, datetime.min.time())
+                week_end_dt = datetime.combine(sunday, datetime.max.time())
+                dl_subs = (
+                    Submission.query
+                    .join(Assignment, Assignment.assignment_id == Submission.assignment_id)
+                    .options(joinedload(Submission.assignment))
+                    .filter(
+                        Submission.student_id == st.student_id,
+                        Assignment.is_active == True,  # noqa: E712
+                        Assignment.deadline.isnot(None),
+                        Assignment.deadline >= week_start_dt,
+                        Assignment.deadline <= week_end_dt,
+                    )
+                    .all()
+                )
+                for s in dl_subs:
+                    dl = s.assignment.deadline
+                    dl_n = dl.replace(tzinfo=None) if dl and getattr(dl, 'tzinfo', None) else dl
+                    if dl_n and dl_n.date().isoformat() in days_by_iso:
+                        days_by_iso[dl_n.date().isoformat()]['deadlines'].append({
+                            'submission_id': s.submission_id,
+                            'title': s.assignment.title or 'Домашнее задание',
+                            'time': dl_n.strftime('%H:%M'),
+                            'status': (s.status or '').upper(),
+                            'url': url_for('assignments.submission_view', submission_id=s.submission_id),
+                        })
+            except Exception:
+                db.session.rollback()
 
         try:
             reschedule_requests = (
@@ -5485,9 +5595,15 @@ def parents_schedule():
         'sandbox/parents_schedule.html',
         parent_children=ctx['children'],
         selected_child=selected,
-        upcoming_lessons=upcoming_lessons,
+        view_mode=view_mode,
+        week_offset=week_offset,
+        week_label=week_label,
+        week_days=week_days,
+        upcoming_lessons=[lessons_detail_map[str(l.lesson_id)] for l in upcoming_lessons if str(l.lesson_id) in lessons_detail_map],
         past_lessons=past_lessons,
+        attendance_stats=attendance_stats,
         reschedule_requests=reschedule_requests,
+        lessons_detail_json=json.dumps(lessons_detail_map, ensure_ascii=False),
     )
 
 

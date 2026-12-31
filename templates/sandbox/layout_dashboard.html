@@ -24,6 +24,9 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/admin-ui.css') }}?v={{ asset_ver('css/admin-ui.css') }}">
   {% endif %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/boo-live.css') }}?v={{ asset_ver('css/boo-live.css') }}">
+  {% if current_user is defined and current_user and current_user.is_authenticated and current_user.is_parent() %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/parent-cabinet.css') }}?v={{ asset_ver('css/parent-cabinet.css') }}">
+  {% endif %}
   <script src="{{ url_for('static', filename='vendor/phosphor/index.js') }}?v=2.1.2"></script>
   {% block extra_head %}{% endblock %}
 </head>
@@ -41,13 +44,13 @@
     <p class="bs-dashboard-nav-label">{% if is_parent_shell %}Кабинет родителя{% elif is_student_shell %}Учебное пространство{% elif dashboard_admin_shell %}Администрирование{% else %}Рабочее пространство{% endif %}</p>
     <nav class="bs-dashboard-nav" aria-label="Разделы BooStudy">
       {% if is_parent_shell %}
-        <a class="bs-dashboard-nav-link {% if request.path in ['/parents/dashboard', '/parent/dashboard'] %}is-active{% endif %}" href="{{ url_for('main.parents_dashboard') }}"><i class="ph ph-house"></i><span>Главная</span></a>
-        <a class="bs-dashboard-nav-link {% if request.path.startswith('/schedule') %}is-active{% endif %}" href="{{ url_for('schedule.schedule') }}"><i class="ph ph-calendar-blank" aria-hidden="true"></i><span>Расписание</span></a>
-        <a class="bs-dashboard-nav-link {% if request.path in ['/parents/schedule', '/parent/schedule'] %}is-active{% endif %}" href="{{ url_for('main.parents_schedule') }}"><i class="ph ph-clock-counter-clockwise"></i><span>История уроков</span></a>
-        <a class="bs-dashboard-nav-link {% if request.path.startswith('/submissions') or request.path.startswith('/assignments') %}is-active{% endif %}" href="/submissions"><i class="ph ph-check-square"></i><span>Домашние задания</span></a>
-        <a class="bs-dashboard-nav-link {% if request.path.startswith('/parents/progress') or request.path.startswith('/student/') %}is-active{% endif %}" href="{{ url_for('parents.parents_progress') }}"><i class="ph ph-chart-line-up"></i><span>Прогресс и оценки</span></a>
+        <a class="bs-dashboard-nav-link {% if request.path in ['/', '/dashboard', '/parents/dashboard', '/parent/dashboard'] %}is-active{% endif %}" href="{{ url_for('main.parents_dashboard') }}"><i class="ph ph-house"></i><span>Обзор</span></a>
+        <a class="bs-dashboard-nav-link {% if request.path in ['/parents/schedule', '/parent/schedule'] or request.path.startswith('/schedule') %}is-active{% endif %}" href="{{ url_for('main.parents_schedule') }}"><i class="ph ph-calendar-blank" aria-hidden="true"></i><span>Расписание и уроки</span></a>
+        <a class="bs-dashboard-nav-link {% if request.path.startswith('/parents/assignments') or request.path.startswith('/submissions') or request.path.startswith('/assignments') %}is-active{% endif %}" href="{{ url_for('parents.parents_assignments') }}"><i class="ph ph-check-square"></i><span>Домашние задания</span></a>
+        <a class="bs-dashboard-nav-link {% if request.path.startswith('/parents/progress') or request.path.startswith('/student/') or request.path.startswith('/family/learning-comments') %}is-active{% endif %}" href="{{ url_for('parents.parents_progress') }}"><i class="ph ph-chart-line-up"></i><span>Успеваемость</span></a>
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/parents/finances') %}is-active{% endif %}" href="{{ url_for('parents.parents_finances') }}"><i class="ph ph-wallet"></i><span>Финансы</span></a>
-        <a class="bs-dashboard-nav-link {% if request.path.startswith('/family/learning-comments') %}is-active{% endif %}" href="{{ url_for('family_comments.learning_comments', role='parent') }}"><i class="ph ph-chat-centered-text"></i><span>Комментарии</span></a>
+        <div class="pc-sidebar-divider" aria-hidden="true"></div>
+        <a class="bs-dashboard-nav-link {% if request.path.startswith('/workspace/profile') %}is-active{% endif %}" href="/workspace/profile"><i class="ph ph-user-circle"></i><span>Профиль и уведомления</span></a>
         <a class="bs-dashboard-nav-link {% if request.path in ['/parents/faq', '/parent/faq'] %}is-active{% endif %}" href="{{ url_for('main.parents_faq') }}"><i class="ph ph-question"></i><span>Справка</span></a>
       {% elif is_student_shell %}
         {% set student_nav_profile = student if (student is defined and student) else current_user.student_profile %}
@@ -169,6 +172,11 @@
     </div>
 
     <header class="bs-dashboard-topbar{% if is_student_shell %} bs-dashboard-topbar-student{% endif %}{% if request.path.startswith('/lesson/') %} bs-dashboard-topbar-room{% endif %}">
+      {% if is_parent_shell %}
+      <div class="pc-topbar-title">
+        <span class="pc-topbar-title-text">{{ mobile_page_title if mobile_page_title != 'BooStudy' else 'Обзор обучения' }}</span>
+      </div>
+      {% else %}
       <div class="bs-dashboard-search" role="search" title="Глобальный поиск по доступным данным" data-search-shell>
         <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
         <input type="search" aria-label="Глобальный поиск по BooStudy" placeholder="{% if is_student_shell %}Поиск по заданиям, темам и материалам...{% else %}Поиск по BooStudy: ученики, уроки, задания...{% endif %}" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="dashboardSearchResults" data-ui-ready-search>
@@ -177,6 +185,7 @@
           <div class="bs-dashboard-search-results" data-search-results></div>
         </div>
       </div>
+      {% endif %}
       <div class="bs-dashboard-topbar-actions">
         {% if can_toggle_qa_visibility %}
         <div class="inline-flex items-center gap-0.5 rounded-xl border border-slate-200 bg-slate-100/90 p-0.5 shadow-xs" id="creator-qa-visibility-toggle" role="group" aria-label="Фильтр тестовых данных">
@@ -315,11 +324,10 @@
       {% endif %}
       <div class="boo-more-grid">
         {% if is_parent_shell %}
-          <a href="{{ url_for('main.parents_schedule') }}" class="boo-more-tile {% if request.path in ['/parents/schedule', '/parent/schedule'] %}is-active{% endif %}"><i class="ph ph-clock-counter-clockwise"></i><span>История уроков</span></a>
-          <a href="{{ url_for('parents.parents_progress') }}" class="boo-more-tile {% if request.path.startswith('/parents/progress') %}is-active{% endif %}"><i class="ph ph-chart-line-up"></i><span>Прогресс и оценки</span></a>
-          <a href="{{ url_for('family_comments.learning_comments', role='parent') }}" class="boo-more-tile {% if request.path.startswith('/family/learning-comments') %}is-active{% endif %}"><i class="ph ph-chat-centered-text"></i><span>Комментарии</span></a>
-          <a href="{{ url_for('main.parents_faq') }}" class="boo-more-tile {% if request.path in ['/parents/faq', '/parent/faq'] %}is-active{% endif %}"><i class="ph ph-question"></i><span>Справка</span></a>
+          <a href="{{ url_for('parents.parents_progress') }}" class="boo-more-tile {% if request.path.startswith('/parents/progress') %}is-active{% endif %}"><i class="ph ph-chart-line-up"></i><span>Успеваемость</span></a>
+          <a href="{{ url_for('parents.parents_finances') }}" class="boo-more-tile {% if request.path.startswith('/parents/finances') %}is-active{% endif %}"><i class="ph ph-wallet"></i><span>Финансы</span></a>
           <a href="/workspace/profile" class="boo-more-tile {% if request.path.startswith('/workspace/profile') %}is-active{% endif %}"><i class="ph ph-user-circle"></i><span>Профиль</span></a>
+          <a href="{{ url_for('main.parents_faq') }}" class="boo-more-tile {% if request.path in ['/parents/faq', '/parent/faq'] %}is-active{% endif %}"><i class="ph ph-question"></i><span>Справка</span></a>
           <a href="{{ url_for('auth.logout') }}" class="boo-more-tile is-danger"><i class="ph ph-sign-out"></i><span>Выйти</span></a>
         {% elif is_student_shell %}
           {% set st_nav_prof = student if (student is defined and student) else current_user.student_profile %}
@@ -382,10 +390,10 @@
     <a href="/admin/audit" class="{% if request.path.startswith('/admin/audit') %}is-active{% endif %}"><i class="ph ph-scroll"></i><span>Аудит</span></a>
     <a href="/admin/diagnostics" class="{% if request.path.startswith('/admin/diagnostics') %}is-active{% endif %}"><i class="ph ph-wrench"></i><span>Диагн.</span></a>
     {% elif is_parent_shell %}
-    <a href="{{ url_for('main.parents_dashboard') }}" class="{% if request.path in ['/parents/dashboard', '/parent/dashboard'] %}is-active{% endif %}"><i class="ph ph-house"></i><span>Главная</span></a>
-    <a href="{{ url_for('schedule.schedule') }}" class="{% if request.path.startswith('/schedule') %}is-active{% endif %}"><i class="ph ph-calendar-blank"></i><span>Расписание</span></a>
-    <a href="/submissions" class="{% if request.path.startswith('/submissions') or request.path.startswith('/assignments') %}is-active{% endif %}"><i class="ph ph-check-square"></i><span>Задания</span></a>
-    <a href="{{ url_for('parents.parents_finances') }}" class="{% if request.path.startswith('/parents/finances') %}is-active{% endif %}"><i class="ph ph-wallet"></i><span>Финансы</span></a>
+    <a href="{{ url_for('main.parents_dashboard') }}" class="{% if request.path in ['/', '/dashboard', '/parents/dashboard', '/parent/dashboard'] %}is-active{% endif %}"><i class="ph ph-house"></i><span>Обзор</span></a>
+    <a href="{{ url_for('main.parents_schedule') }}" class="{% if request.path in ['/parents/schedule', '/parent/schedule'] or request.path.startswith('/schedule') %}is-active{% endif %}"><i class="ph ph-calendar-blank"></i><span>Уроки</span></a>
+    <a href="{{ url_for('parents.parents_assignments') }}" class="{% if request.path.startswith('/parents/assignments') or request.path.startswith('/submissions') or request.path.startswith('/assignments') %}is-active{% endif %}"><i class="ph ph-check-square"></i><span>ДЗ</span></a>
+    <a href="{{ url_for('parents.parents_progress') }}" class="{% if request.path.startswith('/parents/progress') or request.path.startswith('/student/') %}is-active{% endif %}"><i class="ph ph-chart-line-up"></i><span>Успев.</span></a>
     {% elif is_student_shell %}
     <a href="{{ url_for('main.dashboard') }}" class="{% if request.path in ['/dashboard', '/'] %}is-active{% endif %}"><i class="ph ph-house"></i><span>Главная</span></a>
     <a href="/submissions" class="{% if request.path.startswith('/submissions') or request.path.startswith('/lesson/') or request.path.startswith('/student/mistakes') %}is-active{% endif %}"><i class="ph ph-check-square"></i><span>Задания</span></a>
@@ -404,6 +412,7 @@
 
   <script src="{{ url_for('static', filename='csrf-helper.js') }}?v=20260822-course-actions"></script>
   <script src="{{ url_for('static', filename='timezone-sync.js') }}?v=20260919-tz-v1"></script>
+  {% if is_parent_shell %}{% include 'sandbox/components/_parent_modals.html' %}{% endif %}
   {% block shell_overlays %}{% endblock %}
   <script src="{{ url_for('static', filename='js/boo-select.js') }}?v={{ asset_ver('js/boo-select.js') }}"></script>
   <script src="{{ url_for('static', filename='js/mobile-app-shell.js') }}?v={{ asset_ver('js/mobile-app-shell.js') }}"></script>

@@ -1,37 +1,43 @@
 """
-Маршруты и API кабинета родителя (BooStudy v3.44.0).
-- Редирект legacy /parents/parent/dashboard -> /parents/dashboard
-- Контекст выбранного ребёнка (с синхронизацией UserProfile.telegram_selected_child_id)
-- Разделы /parents/finances и /parents/progress
-- API запросов на перенос урока (LessonRescheduleRequest) для родителя и преподавателя
-- API матрицы уведомлений родителя (UserNotificationPreference, role='parent')
+Маршруты и API кабинета родителя (BooStudy v3.44.1).
+- Единый расчёт effective_lessons_balance (подписка + разовый баланс)
+- Честные статусы уроков (без ложного «Идёт сейчас» из прошлого и без «Опоздание» на пропусках)
+- 5 цельных разделов: Обзор, Расписание и уроки, Домашние задания, Успеваемость (4 вкладки), Финансы
+- API: выбор ребёнка, запросы переноса, связь/созвон с преподавателем (CallRequest), матрица уведомлений
 """
 from __future__ import annotations
 
+import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from flask import abort, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
+from sqlalchemy import func
 from sqlalchemy.orm import joinedload
 
-from app.auth.rbac_utils import require_parent
+from app.auth.rbac_utils import get_active_role, require_parent
 from app.models import (
     Assignment,
+    AssignmentTask,
     BalanceTransaction,
+    CallRequest,
     FamilyTie,
     GradebookEntry,
     LearningTrajectory,
     Lesson,
+    LessonOutcome,
     LessonRescheduleRequest,
     Student,
     StudentSkill,
     Submission,
-    TariffPlan,
+    Tasks,
     User,
+    UserMastery,
     UserNotificationPreference,
     UserProfile,
     UserSubscription,
+    UserTaskMMR,
     db,
 )
 from app.parents import parents_bp
@@ -40,10 +46,9 @@ from app.utils.relationship_scope import (
     can_user_access_student,
     get_confirmed_family_ties_for_parent,
     get_family_ties_for_parent,
-    get_parent_tie_access_level,
     parent_can_access_area,
 )
-from core.db_models import utc_now
+from core.db_models import moscow_now, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -65,17 +70,154 @@ def _resolve_student_for_user(student_user: User | None) -> Student | None:
     return Student.query.filter_by(user_id=student_user.id).first()
 
 
+def _clean_display_name(raw: str | None) -> str:
+    txt = (raw or '').strip()
+    if not txt:
+        return ''
+    if txt.isupper() and ('_' in txt or len(txt) > 5):
+        return txt.replace('_', ' ').title()
+    return txt
+
+
 def _child_display_name(student_user: User | None, student: Student | None = None) -> str:
+    if student_user and getattr(student_user, 'profile', None):
+        fn = (student_user.profile.first_name or '').strip()
+        ln = (student_user.profile.last_name or '').strip()
+        if fn or ln:
+            return f'{fn} {ln}'.strip()
     if student and (student.name or '').strip():
-        return student.name.strip()
+        return _clean_display_name(student.name)
     if student_user:
-        if getattr(student_user, 'profile', None):
-            fn = (student_user.profile.first_name or '').strip()
-            ln = (student_user.profile.last_name or '').strip()
-            if fn or ln:
-                return f'{fn} {ln}'.strip()
-        return (getattr(student_user, 'full_name', None) or student_user.username or f'Ученик #{student_user.id}').strip()
+        return _clean_display_name(getattr(student_user, 'full_name', None) or student_user.username) or f'Ученик #{student_user.id}'
     return 'Ученик'
+
+
+def compute_effective_balance(student: Student | None, student_user_id: int | None) -> dict:
+    """Unified honest balance calculation combining active UserSubscription + Student.lessons_balance."""
+    manual_balance = int(student.lessons_balance or 0) if student else 0
+    active_subs: list[UserSubscription] = []
+    if student_user_id:
+        try:
+            active_subs = (
+                UserSubscription.query
+                .options(joinedload(UserSubscription.plan))
+                .filter(
+                    UserSubscription.user_id == int(student_user_id),
+                    func.lower(func.coalesce(UserSubscription.status, '')) == 'active',
+                )
+                .order_by(UserSubscription.ends_at.desc().nullslast(), UserSubscription.subscription_id.desc())
+                .all()
+            )
+        except Exception:
+            db.session.rollback()
+            active_subs = []
+
+    active_sub = active_subs[0] if active_subs else None
+    is_unlimited = any(s.lessons_remaining is None for s in active_subs)
+    sub_remaining = sum(int(s.lessons_remaining) for s in active_subs if s.lessons_remaining is not None)
+
+    if is_unlimited:
+        effective = sub_remaining + max(0, manual_balance)
+        low_balance = False
+    elif active_subs:
+        effective = sub_remaining + max(0, manual_balance)
+        low_balance = effective <= 2
+    else:
+        effective = manual_balance
+        low_balance = effective <= 2
+
+    plan_title = None
+    if active_sub:
+        plan_title = (active_sub.plan.title if active_sub.plan and active_sub.plan.title else 'Активный пакет')
+
+    if is_unlimited:
+        source_label = f'Пакет «{plan_title}» (безлимит)'
+    elif active_subs and sub_remaining > 0 and manual_balance > 0:
+        source_label = f'Пакет «{plan_title}»: {sub_remaining} + разовые: {manual_balance}'
+    elif active_subs and sub_remaining > 0:
+        source_label = f'По пакету «{plan_title}»'
+    elif active_subs:
+        source_label = f'Пакет «{plan_title}»'
+    else:
+        source_label = 'Поурочный баланс'
+
+    return {
+        'effective_balance': effective,
+        'manual_balance': manual_balance,
+        'sub_remaining': sub_remaining,
+        'is_unlimited': is_unlimited,
+        'active_sub': active_sub,
+        'plan_title': plan_title,
+        'ends_at': active_sub.ends_at if active_sub else None,
+        'source_label': source_label,
+        'low_balance': low_balance,
+    }
+
+
+def is_lesson_truly_live(lesson: Lesson | None, now_dt: datetime) -> bool:
+    """True strictly when lesson is currently active (never for past/completed/cancelled/missed)."""
+    if not lesson:
+        return False
+    st = (lesson.status or '').lower()
+    if st in {'completed', 'cancelled', 'missed'}:
+        return False
+    ld = lesson.lesson_date
+    if ld and getattr(ld, 'tzinfo', None):
+        ld = ld.replace(tzinfo=None)
+    dur = int(lesson.duration or 60)
+    if st == 'in_progress':
+        if not ld:
+            return True
+        return (ld - timedelta(minutes=15)) <= now_dt <= (ld + timedelta(minutes=max(dur, 60) + 60))
+    if st in {'planned', 'scheduled'} and ld:
+        return ld <= now_dt <= (ld + timedelta(minutes=dur))
+    return False
+
+
+def classify_lesson_badge(lesson: Lesson, now_dt: datetime) -> dict:
+    """Mutually exclusive attendance/lesson status badge (never 'Опоздание' on missed/cancelled)."""
+    st = (lesson.status or '').lower()
+    if is_lesson_truly_live(lesson, now_dt):
+        return {'key': 'live', 'label': 'Идёт сейчас', 'tone': 'live'}
+    if st == 'completed':
+        if getattr(lesson, 'student_late', False):
+            return {'key': 'late', 'label': 'Опоздание', 'tone': 'warning'}
+        return {'key': 'completed', 'label': 'Проведён', 'tone': 'success'}
+    if st == 'missed':
+        return {'key': 'missed', 'label': 'Пропуск', 'tone': 'danger'}
+    if st == 'cancelled':
+        return {'key': 'cancelled', 'label': 'Отменён', 'tone': 'muted'}
+    if st in {'planned', 'scheduled', 'in_progress'}:
+        ld = lesson.lesson_date.replace(tzinfo=None) if lesson.lesson_date and getattr(lesson.lesson_date, 'tzinfo', None) else lesson.lesson_date
+        if ld and ld < (now_dt - timedelta(minutes=15)):
+            return {'key': 'past_unmarked', 'label': 'Завершён', 'tone': 'muted'}
+        return {'key': 'planned', 'label': 'Запланирован', 'tone': 'info'}
+    return {'key': 'other', 'label': 'Занятие', 'tone': 'muted'}
+
+
+def get_honest_upcoming_lessons(student_id: int, now_dt: datetime, limit: int = 10) -> list[Lesson]:
+    """Return ONLY genuinely upcoming or currently-live lessons (never missed/cancelled/completed or past)."""
+    cutoff = now_dt - timedelta(minutes=15)
+    candidates = (
+        Lesson.query
+        .filter(
+            Lesson.student_id == student_id,
+            Lesson.status.in_(['planned', 'scheduled', 'in_progress']),
+            Lesson.lesson_date.isnot(None),
+            Lesson.lesson_date >= (now_dt - timedelta(hours=3)),
+        )
+        .order_by(Lesson.lesson_date.asc())
+        .limit(limit * 2)
+        .all()
+    )
+    result = []
+    for l in candidates:
+        ld = l.lesson_date.replace(tzinfo=None) if getattr(l.lesson_date, 'tzinfo', None) else l.lesson_date
+        if is_lesson_truly_live(l, now_dt) or (ld and ld >= cutoff and (l.status or '').lower() in {'planned', 'scheduled'}):
+            result.append(l)
+        if len(result) >= limit:
+            break
+    return result
 
 
 def build_parent_children_context(parent_user: User, requested_student_id: int | None = None) -> dict:
@@ -88,6 +230,7 @@ def build_parent_children_context(parent_user: User, requested_student_id: int |
             continue
         st = _resolve_student_for_user(st_user)
         level = (tie.access_level or 'full').strip().lower()
+        bal = compute_effective_balance(st, st_user.id)
         children_ctx.append({
             'tie': tie,
             'access_level': level,
@@ -101,7 +244,8 @@ def build_parent_children_context(parent_user: User, requested_student_id: int |
             'name': _child_display_name(st_user, st),
             'avatar_url': getattr(st_user, 'avatar_url', None),
             'category': (st.category if (st and st.category) else 'Информатика КЕГЭ'),
-            'lessons_balance': int(st.lessons_balance or 0) if st else 0,
+            'lessons_balance': bal['effective_balance'],
+            'balance_info': bal,
         })
 
     if not children_ctx:
@@ -147,11 +291,136 @@ def parent_dashboard():
     return redirect(url_for('main.parents_dashboard'), code=302)
 
 
+@parents_bp.route('/assignments', methods=['GET'])
+@login_required
+def parents_assignments():
+    """Parent-native 2-column master-detail view of child's homework (read-only)."""
+    active_role = get_active_role()
+    if active_role not in ['parent', 'admin', 'creator', 'chief_admin']:
+        abort(403)
+
+    requested_sid = request.args.get('student_id', type=int)
+    ctx = build_parent_children_context(current_user, requested_sid)
+    selected = ctx['selected']
+
+    if selected and current_user.is_parent() and not selected['can_learning']:
+        abort(403)
+
+    now_dt = moscow_now().replace(tzinfo=None)
+    items: list[dict] = []
+    counts = {'all': 0, 'in_progress': 0, 'overdue': 0, 'under_review': 0, 'graded': 0}
+
+    if selected and selected['student']:
+        st = selected['student']
+        subs = (
+            Submission.query
+            .join(Assignment, Assignment.assignment_id == Submission.assignment_id)
+            .options(
+                joinedload(Submission.assignment).joinedload(Assignment.tasks).joinedload(AssignmentTask.task),
+                joinedload(Submission.answers),
+            )
+            .filter(
+                Submission.student_id == st.student_id,
+                Assignment.is_active == True,  # noqa: E712
+                func.upper(func.coalesce(Submission.status, '')) != 'REVOKED',
+            )
+            .order_by(Submission.assigned_at.desc())
+            .all()
+        )
+        for sub in subs:
+            assign = sub.assignment
+            if not assign:
+                continue
+            st_up = (sub.status or 'ASSIGNED').upper()
+            dl = assign.deadline
+            dl_naive = dl.replace(tzinfo=None) if dl and getattr(dl, 'tzinfo', None) else dl
+            is_overdue = bool(dl_naive and dl_naive < now_dt and st_up in {'ASSIGNED', 'IN_PROGRESS', 'RETURNED', 'NEEDS_REVISION'})
+
+            if st_up == 'GRADED':
+                filter_key, status_label, tone = 'graded', 'Проверено', 'success'
+            elif st_up in {'SUBMITTED', 'NEEDS_MANUAL_REVIEW'}:
+                filter_key, status_label, tone = 'under_review', 'На проверке', 'info'
+            elif is_overdue:
+                filter_key, status_label, tone = 'overdue', 'Просрочено', 'danger'
+            elif st_up in {'RETURNED', 'NEEDS_REVISION'}:
+                filter_key, status_label, tone = 'in_progress', 'На доработке', 'warning'
+            elif st_up == 'IN_PROGRESS':
+                filter_key, status_label, tone = 'in_progress', 'В работе', 'info'
+            else:
+                filter_key, status_label, tone = 'in_progress', 'Назначено', 'muted'
+
+            counts['all'] += 1
+            counts[filter_key] = counts.get(filter_key, 0) + 1
+
+            answers_by_at = {a.assignment_task_id: a for a in (sub.answers or [])}
+            ordered_tasks = sorted(assign.tasks or [], key=lambda t: (t.order_index or 0, t.assignment_task_id))
+            tasks_payload = []
+            done_cnt = 0
+            for idx, at in enumerate(ordered_tasks, start=1):
+                ans = answers_by_at.get(at.assignment_task_id)
+                has_answer = bool(ans and ((ans.value or '').strip() or (ans.student_code or '').strip() or ans.is_correct is not None))
+                if has_answer:
+                    done_cnt += 1
+                if ans and ans.is_correct is True:
+                    t_label, t_tone = 'Верно', 'success'
+                elif ans and ans.is_correct is False:
+                    t_label, t_tone = 'Ошибка', 'danger'
+                elif has_answer:
+                    t_label, t_tone = 'Отвечено', 'info'
+                else:
+                    t_label, t_tone = 'Не выполнено', 'muted'
+                task_num = at.task.task_number if at.task and at.task.task_number else idx
+                tasks_payload.append({
+                    'index': idx,
+                    'task_number': task_num,
+                    'label': f'Задание №{task_num}',
+                    'status_label': t_label,
+                    'tone': t_tone,
+                    'score': ans.score if ans and ans.score is not None else None,
+                    'max_score': at.max_score,
+                })
+
+            total_t = len(ordered_tasks)
+            pct = int(round((done_cnt / total_t) * 100)) if total_t > 0 else (100 if st_up == 'GRADED' else 0)
+            score_str = None
+            if sub.total_score is not None:
+                score_str = f'{sub.total_score}/{sub.max_score}' if sub.max_score else str(sub.total_score)
+
+            items.append({
+                'submission_id': sub.submission_id,
+                'title': assign.title or f'Работа #{sub.submission_id}',
+                'assignment_type': assign.assignment_type or 'homework',
+                'status_key': filter_key,
+                'status_label': status_label,
+                'tone': tone,
+                'is_overdue': is_overdue,
+                'deadline_str': dl_naive.strftime('%d.%m.%Y %H:%M') if dl_naive else 'Без дедлайна',
+                'submitted_str': sub.submitted_at.strftime('%d.%m.%Y %H:%M') if sub.submitted_at else None,
+                'graded_str': sub.graded_at.strftime('%d.%m.%Y %H:%M') if sub.graded_at else None,
+                'score_str': score_str,
+                'percentage': round(sub.percentage) if sub.percentage is not None else None,
+                'done_tasks': done_cnt,
+                'total_tasks': total_t,
+                'progress_pct': pct,
+                'teacher_feedback': (sub.teacher_feedback or '').strip(),
+                'tasks': tasks_payload,
+                'view_url': url_for('assignments.submission_view', submission_id=sub.submission_id),
+            })
+
+    return render_template(
+        'sandbox/parents_assignments.html',
+        parent_children=ctx['children'],
+        selected_child=selected,
+        items=items,
+        items_json=json.dumps(items, ensure_ascii=False),
+        counts=counts,
+    )
+
+
 @parents_bp.route('/finances', methods=['GET'])
 @login_required
 def parents_finances():
     """Финансы и история баланса занятий выбранного ребёнка."""
-    from app.auth.rbac_utils import get_active_role
     active_role = get_active_role()
     if active_role not in ['parent', 'admin', 'creator', 'chief_admin']:
         abort(403)
@@ -165,7 +434,7 @@ def parents_finances():
 
     transactions = []
     subscriptions = []
-    active_sub = None
+    balance_info = selected['balance_info'] if selected else compute_effective_balance(None, None)
     mentor = None
     total_balance = sum(c['lessons_balance'] for c in ctx['children'] if c['can_finance'])
 
@@ -194,7 +463,6 @@ def parents_finances():
                 .order_by(UserSubscription.started_at.desc().nullslast())
                 .all()
             )
-            active_sub = next((s for s in subscriptions if (s.status or '').lower() == 'active'), None)
         except Exception as exc:
             logger.warning('Could not load UserSubscription list: %s', exc)
             db.session.rollback()
@@ -207,10 +475,11 @@ def parents_finances():
         'sandbox/parents_finances.html',
         parent_children=ctx['children'],
         selected_child=selected,
+        balance_info=balance_info,
+        active_sub=balance_info['active_sub'],
         total_balance=total_balance,
         transactions=transactions,
         subscriptions=subscriptions,
-        active_sub=active_sub,
         mentor=mentor,
     )
 
@@ -218,13 +487,16 @@ def parents_finances():
 @parents_bp.route('/progress', methods=['GET'])
 @login_required
 def parents_progress():
-    """Прогресс, оценки и аналитика выбранного ребёнка."""
-    from app.auth.rbac_utils import get_active_role
+    """Единый центр успеваемости родителя с 4 вкладками: Сводка, Темы и навыки, Журнал оценок, Комментарии."""
     active_role = get_active_role()
     if active_role not in ['parent', 'admin', 'creator', 'chief_admin']:
         abort(403)
 
     requested_sid = request.args.get('student_id', type=int)
+    active_tab = (request.args.get('tab') or 'summary').strip().lower()
+    if active_tab not in {'summary', 'skills', 'gradebook', 'comments'}:
+        active_tab = 'summary'
+
     ctx = build_parent_children_context(current_user, requested_sid)
     selected = ctx['selected']
 
@@ -235,12 +507,19 @@ def parents_progress():
     problem_topics = []
     gradebook_entries = []
     trajectories = []
+    skills_grid = []
+    score_series = []
+    family_comments = []
+    attendance_stats = {'completed': 0, 'late': 0, 'missed': 0, 'total': 0}
+    hw_on_time_pct = None
     target_score = None
     forecast_score = None
 
     if selected and selected['student']:
         st = selected['student']
+        st_user = selected['user']
         target_score = st.target_score
+
         try:
             stats = StatsService(st.student_id)
             metrics = stats.get_summary_metrics() or {}
@@ -254,13 +533,64 @@ def parents_progress():
                 GradebookEntry.query
                 .filter_by(student_id=st.student_id)
                 .order_by(GradebookEntry.created_at.desc())
-                .limit(25)
+                .limit(60)
                 .all()
             )
-        except Exception as exc:
-            logger.warning('GradebookEntry load failed in parents_progress: %s', exc)
+            for g in reversed(gradebook_entries[-12:]):
+                if g.score is not None and g.max_score and g.max_score > 0:
+                    score_series.append({
+                        'label': g.created_at.strftime('%d.%m') if g.created_at else '',
+                        'title': g.title or g.kind or 'Работа',
+                        'pct': int(round((float(g.score) / float(g.max_score)) * 100)),
+                    })
+        except Exception:
             db.session.rollback()
 
+        # Attendance summary
+        try:
+            all_l = Lesson.query.filter_by(student_id=st.student_id).all()
+            for l in all_l:
+                st_l = (l.status or '').lower()
+                if st_l == 'completed':
+                    if getattr(l, 'student_late', False):
+                        attendance_stats['late'] += 1
+                    else:
+                        attendance_stats['completed'] += 1
+                elif st_l == 'missed':
+                    attendance_stats['missed'] += 1
+            attendance_stats['total'] = attendance_stats['completed'] + attendance_stats['late'] + attendance_stats['missed']
+        except Exception:
+            db.session.rollback()
+
+        # HW on-time % & fallback score series from graded submissions
+        try:
+            subs = (
+                Submission.query
+                .join(Assignment, Assignment.assignment_id == Submission.assignment_id)
+                .filter(
+                    Submission.student_id == st.student_id,
+                    Assignment.is_active == True,  # noqa: E712
+                    Submission.status.in_(['SUBMITTED', 'GRADED', 'NEEDS_MANUAL_REVIEW']),
+                )
+                .order_by(Submission.graded_at.asc().nullslast(), Submission.submitted_at.asc().nullslast())
+                .all()
+            )
+            if subs:
+                on_time = sum(1 for s in subs if not getattr(s, 'is_late', False))
+                hw_on_time_pct = int(round((on_time / len(subs)) * 100))
+            if len(score_series) < 2:
+                for s in subs[-12:]:
+                    if s.percentage is not None:
+                        dt_s = s.graded_at or s.submitted_at or s.assigned_at
+                        score_series.append({
+                            'label': dt_s.strftime('%d.%m') if dt_s else '',
+                            'title': s.assignment.title if s.assignment else 'ДЗ',
+                            'pct': int(round(float(s.percentage))),
+                        })
+        except Exception:
+            db.session.rollback()
+
+        # Trajectories & forecast
         try:
             trajectories = (
                 LearningTrajectory.query
@@ -272,18 +602,84 @@ def parents_progress():
                 forecast_score = trajectories[0].current_forecast
             if not target_score and trajectories and trajectories[0].target_score:
                 target_score = trajectories[0].target_score
-        except Exception as exc:
-            logger.warning('LearningTrajectory load failed in parents_progress: %s', exc)
+        except Exception:
+            db.session.rollback()
+
+        # Skills / Topics grid from UserTaskMMR + UserMastery + StudentSkill
+        try:
+            mmr_rows = UserTaskMMR.query.filter_by(user_id=st_user.id).order_by(UserTaskMMR.task_type.asc()).all()
+            for r in mmr_rows:
+                pct_val = max(0, min(100, int(round((float(r.mmr or 1000) - 800) / 6.0))))
+                status = 'mastered' if pct_val >= 75 else ('progress' if pct_val >= 45 else 'attention')
+                skills_grid.append({
+                    'title': f'Задание №{r.task_type}',
+                    'subtitle': f'Решено задач: {r.solved_count or 0}',
+                    'pct': pct_val,
+                    'status': status,
+                    'status_label': 'Освоено' if status == 'mastered' else ('В процессе' if status == 'progress' else 'Требует внимания'),
+                })
+        except Exception:
+            db.session.rollback()
+
+        if not skills_grid:
+            try:
+                sk_rows = StudentSkill.query.filter_by(student_id=st.student_id).limit(24).all()
+                for idx, sk in enumerate(sk_rows, start=1):
+                    pct_val = int(sk.mastery_percent or 0)
+                    status = 'mastered' if pct_val >= 75 else ('progress' if pct_val >= 45 else 'attention')
+                    skills_grid.append({
+                        'title': f'Навык #{sk.skill_id or idx}',
+                        'subtitle': f'ДЗ: {sk.homework_done or 0}/{sk.homework_total or 0}',
+                        'pct': pct_val,
+                        'status': status,
+                        'status_label': 'Освоено' if status == 'mastered' else ('В процессе' if status == 'progress' else 'Требует внимания'),
+                    })
+            except Exception:
+                db.session.rollback()
+
+        if not skills_grid and problem_topics:
+            for pt in problem_topics:
+                pct_val = int(round(float(pt.get('avg_percent') or 0)))
+                status = 'mastered' if pct_val >= 75 else ('progress' if pct_val >= 45 else 'attention')
+                skills_grid.append({
+                    'title': pt.get('name') or pt.get('topic') or 'Тема',
+                    'subtitle': 'По результатам проверок',
+                    'pct': pct_val,
+                    'status': status,
+                    'status_label': 'Освоено' if status == 'mastered' else ('В процессе' if status == 'progress' else 'Требует внимания'),
+                })
+
+        # Family comments
+        try:
+            from app.family_comments import FamilyLearningComment, _record as _flc_record
+            flc_rows = (
+                FamilyLearningComment.query
+                .filter(
+                    FamilyLearningComment.student_id == st.student_id,
+                    FamilyLearningComment.revoked_at.is_(None),
+                )
+                .order_by(FamilyLearningComment.created_at.desc())
+                .limit(30)
+                .all()
+            )
+            family_comments = [_flc_record(r) for r in flc_rows]
+        except Exception:
             db.session.rollback()
 
     return render_template(
         'sandbox/parents_progress.html',
         parent_children=ctx['children'],
         selected_child=selected,
+        active_tab=active_tab,
         metrics=metrics,
         problem_topics=problem_topics,
         gradebook_entries=gradebook_entries,
         trajectories=trajectories,
+        skills_grid=skills_grid,
+        score_series=score_series,
+        family_comments=family_comments,
+        attendance_stats=attendance_stats,
+        hw_on_time_pct=hw_on_time_pct,
         target_score=target_score,
         forecast_score=forecast_score,
     )
@@ -301,12 +697,14 @@ def api_parent_children():
             if not student_user:
                 continue
             student = _resolve_student_for_user(student_user)
+            bal = compute_effective_balance(student, student_user.id)
             children_data.append({
                 'user_id': student_user.id,
                 'username': student_user.username,
                 'student_id': student.student_id if student else None,
                 'student_name': _child_display_name(student_user, student),
                 'access_level': (tie.access_level or 'full').strip().lower(),
+                'effective_balance': bal['effective_balance'],
                 'confirmed': bool(tie.is_confirmed),
             })
         return jsonify({'success': True, 'children': children_data}), 200
@@ -338,6 +736,67 @@ def api_parent_select_child():
     profile.telegram_selected_child_id = sel['user_id']
     db.session.commit()
     return jsonify({'success': True, 'selected_user_id': sel['user_id'], 'selected_student_id': sel['student_id']}), 200
+
+
+@parents_bp.route('/api/contact-request', methods=['POST'])
+@require_parent
+def api_parent_contact_request():
+    """Асинхронная отправка обращения / запроса созвона от родителя к преподавателю (CallRequest)."""
+    data = request.get_json(silent=True) or request.form or {}
+    raw_sid = data.get('student_id')
+    sid_int = None
+    if raw_sid is not None and str(raw_sid).strip():
+        try:
+            sid_int = int(raw_sid)
+        except (TypeError, ValueError):
+            return jsonify({'success': False, 'error': 'Некорректный ученик'}), 400
+
+    ctx = build_parent_children_context(current_user, sid_int)
+    sel = ctx['selected']
+    if not sel or not sel['student']:
+        return jsonify({'success': False, 'error': 'Привязанный ученик не найден'}), 400
+
+    topic = (data.get('topic') or 'Общий вопрос').strip()[:120]
+    message = (data.get('message') or '').strip()[:1500]
+    if not message:
+        return jsonify({'success': False, 'error': 'Пожалуйста, напишите комментарий для преподавателя'}), 400
+
+    preferred_at = None
+    raw_dt = (data.get('preferred_at') or '').strip()
+    if raw_dt:
+        try:
+            preferred_at = datetime.fromisoformat(raw_dt.replace('Z', '+00:00')).replace(tzinfo=None)
+        except ValueError:
+            return jsonify({'success': False, 'error': 'Некорректный формат даты'}), 400
+
+    full_msg = f'[{topic}] {message}'
+    req = CallRequest(
+        student_id=sel['student'].student_id,
+        created_by_user_id=current_user.id,
+        preferred_at=preferred_at,
+        message=full_msg,
+        status='new',
+        source='parent_cabinet',
+    )
+    db.session.add(req)
+    db.session.commit()
+
+    mentor_id = getattr(sel['student'], 'mentor_id', None) or getattr(sel['student'], 'teacher_id', None)
+    if mentor_id:
+        try:
+            from app.notifications.service import notify_user
+            notify_user(
+                int(mentor_id),
+                kind='parent_contact_request',
+                title=f'Обращение родителя ({sel["name"]}): {topic}',
+                body=message,
+                link_url=f'/student/{sel["student"].student_id}/dashboard',
+                meta={'student_id': sel['student'].student_id, 'call_request_id': req.id, 'topic': topic},
+            )
+        except Exception:
+            pass
+
+    return jsonify({'success': True, 'id': req.id, 'message': 'Обращение отправлено преподавателю'}), 201
 
 
 def _serialize_reschedule(req: LessonRescheduleRequest) -> dict:
@@ -385,12 +844,11 @@ def api_parent_reschedule_requests():
         )
         return jsonify({'success': True, 'requests': [_serialize_reschedule(r) for r in rows]}), 200
 
-    # POST: create request
     data = request.get_json(silent=True) or request.form or {}
     try:
         lesson_id = int(data.get('lesson_id'))
     except (TypeError, ValueError):
-        return jsonify({'success': False, 'error': 'Укажите урок для переноса'}), 400
+        return jsonify({'success': False, 'error': 'Укажите предстоящий урок для переноса'}), 400
 
     lesson = db.session.get(Lesson, lesson_id)
     if not lesson or not lesson.student_id:
@@ -507,7 +965,6 @@ def api_teacher_resolve_reschedule(req_id: int):
     req.resolved_at = utc_now()
 
     if decision == 'approved' and req.lesson and req.requested_date:
-        # Store naive UTC/Moscow consistent with existing Lesson.lesson_date
         req.lesson.lesson_date = req.requested_date.replace(tzinfo=None)
 
     db.session.commit()
@@ -520,7 +977,7 @@ def api_teacher_resolve_reschedule(req_id: int):
             kind='lesson_reschedule_resolved',
             title=f'Запрос переноса урока {label}',
             body=teacher_response or f'Статус запроса: {label}.',
-            link_url='/parents/dashboard',
+            link_url='/parents/schedule',
             meta={'lesson_id': req.lesson_id, 'student_id': req.student_id, 'reschedule_request_id': req.id, 'decision': decision},
         )
     except Exception:

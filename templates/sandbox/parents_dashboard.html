@@ -1,663 +1,398 @@
 {% extends "sandbox/layout_dashboard.html" %}
-{% block title %}Кабинет родителя · BooStudy{% endblock %}
+{% block title %}Обзор обучения · Кабинет родителя · BooStudy{% endblock %}
 
 {% block sandbox_content %}
-<div class="w-full max-w-[1400px] mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-6" data-parent-dashboard-root>
+<div class="pc-page" data-parent-dashboard-root>
 
-  <!-- HEADER & CHILD SWITCHER -->
-  <header class="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-6 shadow-xs flex flex-col gap-4">
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-      <div class="min-w-0">
-        <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200/70 text-indigo-700 text-[11px] font-black uppercase tracking-wider mb-1.5">
-          <i class="ph-bold ph-shield-check text-sm" aria-hidden="true"></i>
-          <span>Кабинет родителя</span>
+  <!-- COMPACT CONTEXT HEADER BAR -->
+  <header class="pc-card">
+    <div class="pc-header-bar">
+      <div class="pc-header-left">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;">
+          <h1 class="pc-page-title">Обзор обучения</h1>
+          {% include "sandbox/components/_parent_child_switcher.html" %}
         </div>
-        <h1 class="text-2xl sm:text-3xl font-display font-black text-slate-900 tracking-tight m-0">Обзор обучения</h1>
-        <p class="text-xs font-semibold text-slate-500 mt-1 mb-0">
-          Успеваемость, расписание, домашние задания и баланс занятий в реальном времени
-        </p>
+        {% if selected_child and selected_child.student %}
+        <div class="pc-meta-row">
+          <span>{{ selected_child.category }}</span>
+          {% if selected_data.mentor %}
+          <span aria-hidden="true">·</span>
+          <span>Преподаватель: <strong style="color:#0F172A;">{{ selected_data.mentor.full_name or selected_data.mentor.username }}</strong></span>
+          {% endif %}
+        </div>
+        {% endif %}
       </div>
-      <div class="flex flex-wrap items-center gap-2 shrink-0">
-        <button type="button" onclick="openParentLinkModal()"
-                class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black border border-indigo-700 border-b-[3px] active:translate-y-[2px] transition-all cursor-pointer">
-          <i class="ph-bold ph-user-plus text-sm" aria-hidden="true"></i>
+      <div class="pc-header-actions">
+        {% if selected_child and selected_child.student %}
+        <button type="button" class="pc-btn pc-btn-soft" onclick="window.ParentModals.openContact('Успеваемость', {{ selected_child.user_id }})">
+          <i class="ph-bold ph-chat-circle-dots" aria-hidden="true"></i>
+          <span>Связаться с преподавателем</span>
+        </button>
+        {% endif %}
+        <button type="button" class="pc-btn pc-btn-primary" onclick="window.ParentModals.openLink()">
+          <i class="ph-bold ph-user-plus" aria-hidden="true"></i>
           <span>Привязать ребёнка</span>
         </button>
       </div>
     </div>
-
-    {% if parent_children %}
-    <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-      {% include "sandbox/components/_parent_child_switcher.html" %}
-      {% if selected_child and selected_child.student %}
-      <div class="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-500">
-        <span>{{ selected_child.category }}</span>
-        {% if selected_data.mentor %}
-        <span class="text-slate-300">·</span>
-        <span class="inline-flex items-center gap-1 text-slate-700">
-          <i class="ph-bold ph-chalkboard-teacher text-indigo-600" aria-hidden="true"></i>
-          {{ selected_data.mentor.full_name or selected_data.mentor.username }}
-        </span>
-        {% endif %}
-      </div>
-      {% endif %}
-    </div>
-    {% endif %}
   </header>
 
   {% if not parent_children %}
-  <!-- EMPTY STATE -->
-  <section class="bg-white border-2 border-dashed border-slate-200 rounded-3xl p-8 sm:p-12 text-center flex flex-col items-center justify-center gap-4">
-    <div class="w-16 h-16 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center">
-      <i class="ph-bold ph-users-three text-3xl" aria-hidden="true"></i>
+  <section class="pc-card" style="text-align:center;padding:40px 24px;">
+    <div class="pc-kpi-icon" style="margin:0 auto 12px;width:48px;height:48px;font-size:24px;">
+      <i class="ph-bold ph-users-three" aria-hidden="true"></i>
     </div>
-    <div class="space-y-1 max-w-md">
-      <h2 class="text-lg font-black text-slate-900 m-0">Профили детей пока не привязаны</h2>
-      <p class="text-xs font-semibold text-slate-500 leading-relaxed m-0">
-        Попросите ребёнка скопировать 6-значный код привязки на странице «Профиль» в его кабинете или используйте ссылку-приглашение от преподавателя.
-      </p>
-    </div>
-    <button type="button" onclick="openParentLinkModal()"
-            class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black border border-indigo-700 border-b-[3px] cursor-pointer">
-      <i class="ph-bold ph-key text-sm" aria-hidden="true"></i>
+    <h2 style="margin:0 0 6px;font-size:18px;font-weight:900;color:#0F172A;">Профили детей пока не привязаны</h2>
+    <p style="margin:0 auto 18px;max-width:440px;font-size:13px;font-weight:600;color:#64748B;">
+      Попросите ребёнка скопировать 6-значный код привязки в разделе «Профиль» в его кабинете или воспользуйтесь приглашением преподавателя.
+    </p>
+    <button type="button" class="pc-btn pc-btn-primary" onclick="window.ParentModals.openLink()">
+      <i class="ph-bold ph-key" aria-hidden="true"></i>
       <span>Ввести код привязки</span>
     </button>
   </section>
   {% else %}
 
-  <!-- 4 KPI BENTO CARDS -->
-  <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4" data-boo-live-parent-kpis>
-    <!-- KPI 1: Balance & Tariff -->
+  <!-- 4 DENSE KPI WIDGETS -->
+  {% set bal = selected_data.balance_info %}
+  <section class="pc-kpi-grid" data-boo-live-parent-kpis>
+    <!-- KPI 1: Honest Balance & Tariff -->
     <a href="{{ url_for('parents.parents_finances', student_id=selected_child.user_id) if selected_child.can_finance else '#' }}"
-       class="bg-white border {% if selected_data.low_balance and selected_child.can_finance %}border-amber-300{% else %}border-slate-200/80{% endif %} rounded-2xl p-5 shadow-xs hover:border-indigo-300 transition-colors flex flex-col justify-between gap-3 no-underline">
-      <div class="flex items-center justify-between gap-2">
-        <span class="text-[11px] font-black text-slate-400 uppercase tracking-wider">Баланс и пакет</span>
-        <span class="w-9 h-9 rounded-xl {% if selected_data.low_balance and selected_child.can_finance %}bg-amber-50 text-amber-600{% else %}bg-emerald-50 text-emerald-600{% endif %} flex items-center justify-center shrink-0">
-          <i class="ph-bold ph-wallet text-lg" aria-hidden="true"></i>
+       class="pc-kpi-card {% if selected_child.can_finance and bal.low_balance %}is-warn{% endif %}">
+      <div class="pc-kpi-top">
+        <span class="pc-kpi-label">Баланс и пакет</span>
+        <span class="pc-kpi-icon {% if bal.low_balance %}is-amber{% else %}is-emerald{% endif %}">
+          <i class="ph-bold ph-wallet" aria-hidden="true"></i>
         </span>
       </div>
       {% if selected_child.can_finance %}
       <div>
-        <div class="flex items-baseline gap-2">
-          <span class="text-3xl font-black {% if selected_data.low_balance %}text-amber-600{% else %}text-slate-900{% endif %}">{{ selected_data.balance }}</span>
-          <span class="text-xs font-bold text-slate-500">занятий</span>
+        <div class="pc-kpi-value">
+          {% if bal.is_unlimited %}Безлимит{% else %}{{ bal.effective_balance }}<span class="pc-kpi-unit">занятий</span>{% endif %}
         </div>
-        {% if selected_data.active_sub %}
-        <p class="text-[11px] font-bold text-slate-500 mt-1 mb-0 truncate">
-          {{ selected_data.active_sub.plan.title if selected_data.active_sub.plan else 'Активная подписка' }}
-          {% if selected_data.active_sub.ends_at %}· до {{ selected_data.active_sub.ends_at|user_dt_label('%d.%m.%Y') }}{% endif %}
-        </p>
-        {% elif selected_data.low_balance %}
-        <p class="text-[11px] font-extrabold text-amber-700 mt-1 mb-0">Пора пополнить баланс занятий</p>
-        {% else %}
-        <p class="text-[11px] font-semibold text-slate-400 mt-1 mb-0">Списания по факту проведённых уроков</p>
-        {% endif %}
+        <div class="pc-kpi-sub" style="margin-top:4px;">
+          {{ bal.source_label }}
+          {% if bal.ends_at %}· до {{ bal.ends_at|user_dt_label('%d.%m.%Y') }}{% endif %}
+          {% if bal.low_balance %}<span style="display:block;color:#B45309;font-weight:700;margin-top:2px;">Рекомендуем пополнить баланс</span>{% endif %}
+        </div>
       </div>
       {% else %}
-      <p class="text-xs font-semibold text-slate-400 m-0">Ограничено уровнем доступа</p>
+      <div class="pc-kpi-sub">Ограничено уровнем доступа</div>
       {% endif %}
     </a>
 
-    <!-- KPI 2: Next Lesson -->
-    <div class="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs flex flex-col justify-between gap-3" data-boo-live-parent-next-lesson>
-      <div class="flex items-center justify-between gap-2">
-        <span class="text-[11px] font-black text-slate-400 uppercase tracking-wider">Ближайший урок</span>
+    <!-- KPI 2: Honest Next Lesson -->
+    <a href="{{ url_for('main.parents_schedule', student_id=selected_child.user_id) if selected_child.can_schedule else '#' }}"
+       class="pc-kpi-card" data-boo-live-parent-next-lesson>
+      <div class="pc-kpi-top">
+        <span class="pc-kpi-label">Ближайший урок</span>
         {% if selected_data.next_lesson_is_live %}
-        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black uppercase">
-          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>Идёт сейчас
-        </span>
+        <span class="pc-badge pc-badge-live"><span class="pc-live-dot"></span>Идёт сейчас</span>
         {% else %}
-        <span class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-          <i class="ph-bold ph-calendar-blank text-lg" aria-hidden="true"></i>
-        </span>
+        <span class="pc-kpi-icon"><i class="ph-bold ph-calendar-blank" aria-hidden="true"></i></span>
         {% endif %}
       </div>
       {% if selected_child.can_schedule %}
         {% if selected_data.next_lesson %}
-        <div class="space-y-1">
-          <div class="text-sm font-black text-slate-900 truncate">{{ selected_data.next_lesson.topic or ('Урок #' ~ selected_data.next_lesson.lesson_id) }}</div>
-          <div class="text-xs font-bold text-indigo-600">
-            {{ selected_data.next_lesson.lesson_date|user_dt_label('%d.%m %H:%M') if selected_data.next_lesson.lesson_date else 'Дата уточняется' }}
+        <div>
+          <div style="font-size:15px;font-weight:800;color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+            {{ selected_data.next_lesson.topic or ('Урок #' ~ selected_data.next_lesson.lesson_id) }}
+          </div>
+          <div class="pc-kpi-sub" style="color:#4F46E5;font-weight:700;margin-top:4px;">
+            {{ selected_data.next_lesson.lesson_date|user_dt_label('%d.%m.%Y %H:%M') if selected_data.next_lesson.lesson_date else 'Дата уточняется' }}
             · {{ selected_data.next_lesson.duration or 60 }} мин
           </div>
         </div>
         {% else %}
-        <div class="text-xs font-semibold text-slate-400">Предстоящих уроков пока нет</div>
+        <div>
+          <div style="font-size:15px;font-weight:800;color:#475569;">Уроков не назначено</div>
+          <div class="pc-kpi-sub" style="margin-top:4px;">Нажмите, чтобы открыть историю и расписание</div>
+        </div>
         {% endif %}
       {% else %}
-      <div class="text-xs font-semibold text-slate-400">Ограничено уровнем доступа</div>
-      {% endif %}
-    </div>
-
-    <!-- KPI 3: Homework Discipline -->
-    <a href="{{ url_for('assignments.submissions_list', student_id=selected_child.user_id) if selected_child.can_learning else '#' }}"
-       class="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs hover:border-indigo-300 transition-colors flex flex-col justify-between gap-3 no-underline">
-      <div class="flex items-center justify-between gap-2">
-        <span class="text-[11px] font-black text-slate-400 uppercase tracking-wider">Дисциплина ДЗ</span>
-        <span class="w-9 h-9 rounded-xl {% if selected_data.hw_overdue > 0 and selected_child.can_learning %}bg-rose-50 text-rose-600{% else %}bg-sky-50 text-sky-600{% endif %} flex items-center justify-center shrink-0">
-          <i class="ph-bold ph-check-square text-lg" aria-hidden="true"></i>
-        </span>
-      </div>
-      {% if selected_child.can_learning %}
-      <div>
-        <div class="flex items-baseline gap-2">
-          <span class="text-3xl font-black text-slate-900">{{ selected_data.hw_graded }}</span>
-          <span class="text-xs font-bold text-slate-500">проверено</span>
-        </div>
-        <div class="flex flex-wrap items-center gap-2 mt-1 text-[11px] font-bold">
-          <span class="text-slate-600">Активных: {{ selected_data.hw_active }}</span>
-          {% if selected_data.hw_overdue > 0 %}
-          <span class="text-rose-600">Просрочено: {{ selected_data.hw_overdue }}</span>
-          {% endif %}
-          {% if selected_data.hw_on_time_pct is not none %}
-          <span class="text-emerald-600">В срок: {{ selected_data.hw_on_time_pct }}%</span>
-          {% endif %}
-        </div>
-      </div>
-      {% else %}
-      <p class="text-xs font-semibold text-slate-400 m-0">Ограничено уровнем доступа</p>
+      <div class="pc-kpi-sub">Ограничено уровнем доступа</div>
       {% endif %}
     </a>
 
-    <!-- KPI 4: Progress to Goal -->
+    <!-- KPI 3: Homework Execution -->
+    <a href="{{ url_for('parents.parents_assignments', student_id=selected_child.user_id) if selected_child.can_learning else '#' }}"
+       class="pc-kpi-card">
+      <div class="pc-kpi-top">
+        <span class="pc-kpi-label">Выполнение ДЗ</span>
+        <span class="pc-kpi-icon {% if selected_data.hw_overdue > 0 %}is-rose{% endif %}">
+          <i class="ph-bold ph-check-square" aria-hidden="true"></i>
+        </span>
+      </div>
+      {% if selected_child.can_learning %}
+      {% set hw_pct = ((selected_data.hw_graded * 100) // selected_data.hw_total) if selected_data.hw_total > 0 else 0 %}
+      <div>
+        <div class="pc-kpi-value">{{ selected_data.hw_graded }}<span class="pc-kpi-unit">из {{ selected_data.hw_total }} проверено</span></div>
+        <div class="pc-bar" style="margin:8px 0 6px;">
+          <div class="pc-bar-fill {% if selected_data.hw_overdue > 0 %}is-amber{% else %}is-emerald{% endif %}" style="width:{{ hw_pct }}%;"></div>
+        </div>
+        <div class="pc-kpi-sub">
+          Активных: {{ selected_data.hw_active }}
+          {% if selected_data.hw_overdue > 0 %} · <span style="color:#BE123C;font-weight:700;">Просрочено: {{ selected_data.hw_overdue }}</span>{% endif %}
+          {% if selected_data.hw_on_time_pct is not none %} · В срок: {{ selected_data.hw_on_time_pct }}%{% endif %}
+        </div>
+      </div>
+      {% else %}
+      <div class="pc-kpi-sub">Ограничено уровнем доступа</div>
+      {% endif %}
+    </a>
+
+    <!-- KPI 4: Exam Readiness -->
     <a href="{{ url_for('parents.parents_progress', student_id=selected_child.user_id) if selected_child.can_learning else '#' }}"
-       class="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs hover:border-indigo-300 transition-colors flex flex-col justify-between gap-3 no-underline">
-      <div class="flex items-center justify-between gap-2">
-        <span class="text-[11px] font-black text-slate-400 uppercase tracking-wider">Прогресс к цели</span>
-        <span class="w-9 h-9 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center shrink-0">
-          <i class="ph-bold ph-chart-line-up text-lg" aria-hidden="true"></i>
-        </span>
+       class="pc-kpi-card">
+      <div class="pc-kpi-top">
+        <span class="pc-kpi-label">Готовность к экзамену</span>
+        <span class="pc-kpi-icon"><i class="ph-bold ph-chart-line-up" aria-hidden="true"></i></span>
       </div>
       {% if selected_child.can_learning %}
       <div>
-        <div class="flex items-baseline gap-2">
-          <span class="text-3xl font-black text-slate-900">
-            {% if selected_data.forecast_score is not none %}{{ selected_data.forecast_score }}{% else %}{{ selected_data.completion_pct }}%{% endif %}
-          </span>
-          <span class="text-xs font-bold text-slate-500">
-            {% if selected_data.forecast_score is not none %}
-              {% if selected_data.target_score %}/ {{ selected_data.target_score }} цель{% else %}прогноз ЕГЭ{% endif %}
-            {% else %}
-              уроков пройдено
-            {% endif %}
-          </span>
+        <div class="pc-kpi-value">
+          {% if selected_data.forecast_score is not none %}{{ selected_data.forecast_score }}<span class="pc-kpi-unit">{% if selected_data.target_score %}/ {{ selected_data.target_score }} цель{% else %}баллов (прогноз){% endif %}</span>
+          {% else %}{{ selected_data.completion_pct }}%<span class="pc-kpi-unit">уроков пройдено</span>{% endif %}
         </div>
-        <p class="text-[11px] font-bold text-slate-500 mt-1 mb-0">
-          Посещено {{ selected_data.completed_lessons }} из {{ selected_data.total_lessons }} · Освоение курса {{ selected_data.course_mastery }}%
-        </p>
+        <div class="pc-kpi-sub" style="margin-top:4px;">
+          Посещено {{ selected_data.completed_lessons }} из {{ selected_data.total_lessons }} занятий
+        </div>
       </div>
       {% else %}
-      <p class="text-xs font-semibold text-slate-400 m-0">Ограничено уровнем доступа</p>
+      <div class="pc-kpi-sub">Ограничено уровнем доступа</div>
       {% endif %}
     </a>
   </section>
 
-  <!-- QUICK ACTIONS BAR -->
-  <section class="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs flex flex-wrap items-center gap-2.5">
-    {% if selected_child.can_schedule and selected_data.next_lesson %}
-    <button type="button"
-            onclick="openRescheduleModal({{ selected_data.next_lesson.lesson_id }}, '{{ (selected_data.next_lesson.topic or ('Урок #' ~ selected_data.next_lesson.lesson_id))|e }}')"
-            class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-extrabold cursor-pointer transition-colors">
-      <i class="ph-bold ph-calendar-x text-sm" aria-hidden="true"></i>
-      <span>Запросить перенос урока</span>
-    </button>
-    {% endif %}
-    {% if selected_child.student %}
-    <a href="{{ url_for('students.student_call_request', student_id=selected_child.student.student_id) }}"
-       class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-extrabold no-underline transition-colors">
-      <i class="ph-bold ph-phone-call text-sm text-indigo-600" aria-hidden="true"></i>
-      <span>Запросить созвон</span>
-    </a>
-    {% endif %}
-    {% if selected_child.can_schedule %}
-    <a href="{{ url_for('schedule.schedule', student_id=selected_child.user_id) }}"
-       class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-extrabold no-underline transition-colors">
-      <i class="ph-bold ph-calendar-blank text-sm text-indigo-600" aria-hidden="true"></i>
-      <span>Календарь TimeSpace</span>
-    </a>
-    {% endif %}
-    {% if selected_child.can_learning %}
-    <a href="{{ url_for('assignments.submissions_list', student_id=selected_child.user_id) }}"
-       class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-extrabold no-underline transition-colors">
-      <i class="ph-bold ph-check-square text-sm text-indigo-600" aria-hidden="true"></i>
-      <span>Домашние задания</span>
-    </a>
-    <a href="{{ url_for('parents.parents_progress', student_id=selected_child.user_id) }}"
-       class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-extrabold no-underline transition-colors">
-      <i class="ph-bold ph-chart-bar text-sm text-indigo-600" aria-hidden="true"></i>
-      <span>Оценки и аналитика</span>
-    </a>
-    {% endif %}
-    {% if selected_child.can_finance %}
-    <a href="{{ url_for('parents.parents_finances', student_id=selected_child.user_id) }}"
-       class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-extrabold no-underline transition-colors">
-      <i class="ph-bold ph-receipt text-sm text-emerald-600" aria-hidden="true"></i>
-      <span>История списаний</span>
-    </a>
-    {% endif %}
-  </section>
+  <!-- 2-COLUMN WORKING GRID (8 + 4) -->
+  <div class="pc-grid-8-4">
 
-  <!-- MAIN 2-COLUMN BENTO GRID -->
-  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-
-    <!-- LEFT 8 COLS: RECENT LESSONS + HOMEWORK -->
-    <div class="lg:col-span-8 space-y-6">
-
+    <!-- LEFT 8 COLS: HOMEWORK CONTROL + RECENT GRADES -->
+    <div class="pc-col">
       {% if selected_child.can_learning %}
-      <!-- HOMEWORK & RECENT SUBMISSIONS -->
-      <section class="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-6 shadow-xs space-y-4">
-        <div class="flex items-center justify-between gap-3">
-          <h2 class="text-sm font-black text-slate-800 uppercase tracking-wider flex items-center gap-2 m-0">
-            <i class="ph-bold ph-check-square text-indigo-600 text-lg" aria-hidden="true"></i>
-            <span>Домашние задания</span>
+      <section class="pc-card">
+        <div class="pc-card-head">
+          <h2 class="pc-card-title">
+            <i class="ph-bold ph-check-square" aria-hidden="true"></i>
+            <span>Контроль домашних заданий</span>
           </h2>
-          <a href="{{ url_for('assignments.submissions_list', student_id=selected_child.user_id) }}"
-             class="text-xs font-extrabold text-indigo-600 hover:text-indigo-800 no-underline">Все задания &rarr;</a>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div class="pc-tabs" role="tablist">
+              <button type="button" class="pc-tab is-active" data-hw-tab="attention" onclick="switchDashHwTab('attention')">Требуют внимания ({{ selected_data.hw_attention_list|length }})</button>
+              <button type="button" class="pc-tab" data-hw-tab="graded" onclick="switchDashHwTab('graded')">Проверенные ({{ selected_data.hw_graded_list|length }})</button>
+            </div>
+            <a href="{{ url_for('parents.parents_assignments', student_id=selected_child.user_id) }}" class="pc-btn pc-btn-sm">Все ДЗ &rarr;</a>
+          </div>
         </div>
 
-        <div class="space-y-2.5" data-boo-live-parent-works>
-          {% if selected_data.recent_submissions %}
-          {% for sub in selected_data.recent_submissions %}
+        <div id="dash-hw-attention" style="display:flex;flex-direction:column;gap:8px;" data-boo-live-parent-works>
+          {% if selected_data.hw_attention_list %}
+          {% for row in selected_data.hw_attention_list %}
+          {% set sub = row.sub %}
           {% set st_up = (sub.status or '')|upper %}
-          <a href="{{ url_for('assignments.submission_view', submission_id=sub.submission_id) }}"
-             class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3.5 rounded-2xl bg-slate-50/80 hover:bg-indigo-50/50 border border-slate-200/70 transition-colors no-underline">
-            <div class="min-w-0">
-              <div class="text-xs font-black text-slate-900 truncate">{{ sub.assignment.title if sub.assignment else ('Работа #' ~ sub.submission_id) }}</div>
-              <div class="text-[11px] font-semibold text-slate-500 mt-0.5">
-                {% if sub.assignment and sub.assignment.deadline %}
-                Дедлайн: {{ sub.assignment.deadline|user_dt_label('%d.%m.%Y %H:%M') }}
-                {% else %}
-                Без жёсткого дедлайна
-                {% endif %}
-                {% if sub.total_score is not none %} · Оценка: {{ sub.total_score }}{% if sub.max_score %}/{{ sub.max_score }}{% endif %}{% endif %}
+          <a href="{{ url_for('assignments.submission_view', submission_id=sub.submission_id) }}" class="pc-row">
+            <div class="pc-row-main">
+              <div class="pc-row-title">{{ sub.assignment.title if sub.assignment else ('Работа #' ~ sub.submission_id) }}</div>
+              <div class="pc-row-sub">
+                {% if sub.assignment and sub.assignment.deadline %}Дедлайн: {{ sub.assignment.deadline|user_dt_label('%d.%m.%Y %H:%M') }}{% else %}Без жёсткого дедлайна{% endif %}
               </div>
             </div>
-            <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-extrabold shrink-0 border
-              {% if st_up == 'GRADED' %}bg-emerald-50 text-emerald-700 border-emerald-200
-              {% elif st_up in ('RETURNED', 'NEEDS_REVISION') %}bg-amber-50 text-amber-700 border-amber-200
-              {% elif st_up in ('SUBMITTED', 'NEEDS_MANUAL_REVIEW') %}bg-indigo-50 text-indigo-700 border-indigo-200
-              {% else %}bg-white text-slate-600 border-slate-200{% endif %}">
-              {% if st_up == 'GRADED' %}Проверено
-              {% elif st_up in ('RETURNED', 'NEEDS_REVISION') %}На доработке
-              {% elif st_up in ('SUBMITTED', 'NEEDS_MANUAL_REVIEW') %}На проверке
-              {% elif st_up == 'IN_PROGRESS' %}В работе
-              {% else %}Назначено{% endif %}
+            <span class="pc-badge {% if row.is_overdue %}pc-badge-danger{% elif st_up in ('RETURNED', 'NEEDS_REVISION') %}pc-badge-warning{% elif st_up in ('SUBMITTED', 'NEEDS_MANUAL_REVIEW') %}pc-badge-info{% else %}pc-badge-muted{% endif %}">
+              {% if row.is_overdue %}Просрочено{% elif st_up in ('RETURNED', 'NEEDS_REVISION') %}На доработке{% elif st_up in ('SUBMITTED', 'NEEDS_MANUAL_REVIEW') %}На проверке{% elif st_up == 'IN_PROGRESS' %}В работе{% else %}Назначено{% endif %}
             </span>
           </a>
           {% endfor %}
           {% else %}
-          <p class="text-xs font-semibold text-slate-400 text-center py-4 m-0">Активных или проверенных работ пока нет.</p>
+          <div class="pc-empty">Все назначенные работы выполнены или проверены.</div>
+          {% endif %}
+        </div>
+
+        <div id="dash-hw-graded" style="display:none;flex-direction:column;gap:8px;">
+          {% if selected_data.hw_graded_list %}
+          {% for row in selected_data.hw_graded_list %}
+          {% set sub = row.sub %}
+          <a href="{{ url_for('assignments.submission_view', submission_id=sub.submission_id) }}" class="pc-row">
+            <div class="pc-row-main">
+              <div class="pc-row-title">{{ sub.assignment.title if sub.assignment else ('Работа #' ~ sub.submission_id) }}</div>
+              <div class="pc-row-sub">
+                {% if sub.graded_at %}Проверено {{ sub.graded_at|user_dt_label('%d.%m.%Y') }}{% else %}Проверено преподавателем{% endif %}
+              </div>
+            </div>
+            <span class="pc-badge pc-badge-success">
+              {% if sub.total_score is not none %}{{ sub.total_score }}{% if sub.max_score %}/{{ sub.max_score }}{% endif %}{% else %}Проверено{% endif %}
+            </span>
+          </a>
+          {% endfor %}
+          {% else %}
+          <div class="pc-empty">Проверенных работ пока нет.</div>
           {% endif %}
         </div>
       </section>
-      {% endif %}
 
-      {% if selected_child.can_schedule %}
-      <!-- RECENT LESSONS & SAFE OUTCOMES -->
-      <section class="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-6 shadow-xs space-y-4">
-        <div class="flex items-center justify-between gap-3">
-          <h2 class="text-sm font-black text-slate-800 uppercase tracking-wider flex items-center gap-2 m-0">
-            <i class="ph-bold ph-clock-counter-clockwise text-indigo-600 text-lg" aria-hidden="true"></i>
-            <span>Последние уроки</span>
+      <!-- RECENT GRADES & PROGRESS MINI-CARD -->
+      <section class="pc-card">
+        <div class="pc-card-head">
+          <h2 class="pc-card-title">
+            <i class="ph-bold ph-chart-line-up" aria-hidden="true"></i>
+            <span>Последние оценки и прогресс</span>
           </h2>
-          <a href="{{ url_for('main.parents_schedule', student_id=selected_child.user_id) }}"
-             class="text-xs font-extrabold text-indigo-600 hover:text-indigo-800 no-underline">Вся история &rarr;</a>
+          <a href="{{ url_for('parents.parents_progress', student_id=selected_child.user_id) }}" class="pc-btn pc-btn-sm">Подробная аналитика &rarr;</a>
         </div>
-
-        <div class="space-y-3">
-          {% if selected_data.recent_lessons %}
-          {% for item in selected_data.recent_lessons %}
-          {% set l = item.lesson %}
-          {% set oc = item.outcome %}
-          <div class="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/70 space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="text-xs font-black text-slate-900">{{ l.topic or ('Урок #' ~ l.lesson_id) }}</div>
-              <div class="flex items-center gap-2 text-[11px] font-bold">
-                <span class="text-slate-500">{{ l.lesson_date|user_dt_label('%d.%m.%Y %H:%M') if l.lesson_date else '' }} · {{ l.duration or 60 }} мин</span>
-                <span class="px-2 py-0.5 rounded-full border
-                  {% if l.status == 'completed' %}bg-emerald-50 text-emerald-700 border-emerald-200
-                  {% elif l.status == 'cancelled' %}bg-slate-100 text-slate-600 border-slate-200
-                  {% else %}bg-rose-50 text-rose-700 border-rose-200{% endif %}">
-                  {% if l.status == 'completed' %}Проведён{% elif l.status == 'cancelled' %}Отменён{% else %}Пропуск{% endif %}
-                </span>
-                {% if l.student_late %}
-                <span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">Опоздание</span>
-                {% endif %}
-              </div>
+        {% if selected_data.recent_grades %}
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          {% for g in selected_data.recent_grades %}
+          <div class="pc-row">
+            <div class="pc-row-main">
+              <div class="pc-row-title">{{ g.title or g.kind or 'Оценка' }}</div>
+              <div class="pc-row-sub">{{ g.created_at|user_dt_label('%d.%m.%Y') if g.created_at else '' }}{% if g.comment %} · {{ g.comment }}{% endif %}</div>
             </div>
-            {% if oc %}
-            <div class="flex flex-wrap gap-2 text-[11px] font-semibold text-slate-600">
-              {% if oc.covered %}<span class="px-2 py-0.5 rounded-lg bg-white border border-slate-200">Пройдено: {{ oc.covered }}</span>{% endif %}
-              {% if oc.mastery %}<span class="px-2 py-0.5 rounded-lg bg-white border border-slate-200">Усвоение: {{ oc.mastery }}</span>{% endif %}
-              {% if oc.next_action %}<span class="px-2 py-0.5 rounded-lg bg-white border border-slate-200">Следующий шаг: {{ oc.next_action }}</span>{% endif %}
-            </div>
-            {% endif %}
+            <span class="pc-badge pc-badge-info">
+              {% if g.grade_text %}{{ g.grade_text }}{% elif g.score is not none %}{{ g.score }}{% if g.max_score %}/{{ g.max_score }}{% endif %}{% else %}—{% endif %}
+            </span>
           </div>
           {% endfor %}
-          {% else %}
-          <p class="text-xs font-semibold text-slate-400 text-center py-4 m-0">Проведённых занятий пока нет.</p>
-          {% endif %}
         </div>
+        {% else %}
+        <div class="pc-empty">Записи появятся после проверки домашних работ и пробников.</div>
+        {% endif %}
       </section>
       {% endif %}
     </div>
 
-    <!-- RIGHT 4 COLS: TEACHER COMMENTS, UPCOMING, BALANCE LEDGER PREVIEW -->
-    <div class="lg:col-span-4 space-y-6">
-
-      {% if selected_child.can_learning %}
-      <!-- TEACHER FEEDBACK (FamilyLearningComment) -->
-      <section class="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-xs space-y-3.5">
-        <div class="flex items-center justify-between gap-2">
-          <h2 class="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-2 m-0">
-            <i class="ph-bold ph-chat-centered-text text-indigo-600 text-base" aria-hidden="true"></i>
-            <span>Обратная связь</span>
-          </h2>
-          <a href="{{ url_for('family_comments.learning_comments', role='parent', student_id=selected_child.student_id if selected_child.student_id else None) }}"
-             class="text-[11px] font-extrabold text-indigo-600 hover:text-indigo-800 no-underline">Все комментарии &rarr;</a>
-        </div>
-        <div class="space-y-2.5" data-boo-live-parent-comments>
-          {% if selected_data.family_comments %}
-          {% for c in selected_data.family_comments %}
-          <div class="p-3.5 rounded-2xl bg-indigo-50/50 border border-indigo-100 space-y-1">
-            <div class="flex items-center justify-between gap-2 text-[10px] font-extrabold text-indigo-700">
-              <span>{{ c.author_name or 'Преподаватель' }}</span>
-              <span class="text-slate-400">{{ c.created_at[:10] if c.created_at else '' }}</span>
-            </div>
-            <p class="text-xs font-semibold text-slate-700 leading-relaxed m-0 whitespace-pre-line">{{ c.body }}</p>
-          </div>
-          {% endfor %}
-          {% else %}
-          <p class="text-xs font-semibold text-slate-400 text-center py-3 m-0">Опубликованных комментариев преподавателя пока нет.</p>
-          {% endif %}
-        </div>
-      </section>
-      {% endif %}
-
+    <!-- RIGHT 4 COLS: UPCOMING + TEACHER COMMENTS + BALANCE LEDGER -->
+    <div class="pc-col">
       {% if selected_child.can_schedule %}
-      <!-- UPCOMING LESSONS + RESCHEDULE REQUESTS -->
-      <section class="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-xs space-y-3.5">
-        <div class="flex items-center justify-between gap-2">
-          <h2 class="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-2 m-0">
-            <i class="ph-bold ph-calendar-blank text-indigo-600 text-base" aria-hidden="true"></i>
-            <span>Ближайшие уроки</span>
+      <section class="pc-card">
+        <div class="pc-card-head">
+          <h2 class="pc-card-title">
+            <i class="ph-bold ph-calendar-blank" aria-hidden="true"></i>
+            <span>Ближайшие занятия</span>
           </h2>
-          <a href="{{ url_for('schedule.schedule', student_id=selected_child.user_id) }}"
-             class="text-[11px] font-extrabold text-indigo-600 hover:text-indigo-800 no-underline">Календарь &rarr;</a>
+          <a href="{{ url_for('main.parents_schedule', student_id=selected_child.user_id) }}" class="pc-btn pc-btn-sm">Все уроки &rarr;</a>
         </div>
-        <div class="space-y-2.5" data-boo-live-parent-upcoming>
-          {% if selected_data.upcoming_lessons %}
-          {% for l in selected_data.upcoming_lessons %}
-          <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-1.5">
-            <div class="flex items-center justify-between gap-2 text-[11px] font-bold">
-              <span class="text-indigo-600">{{ l.lesson_date|user_dt_label('%d.%m %H:%M') if l.lesson_date else 'Запланировано' }}</span>
-              <span class="text-slate-400">{{ l.duration or 60 }} мин</span>
+        {% if selected_data.has_upcoming_lessons %}
+        <div style="display:flex;flex-direction:column;gap:8px;" data-boo-live-parent-upcoming>
+          {% for l in selected_data.upcoming_lessons[:4] %}
+          <div class="pc-row" style="align-items:flex-start;">
+            <div class="pc-row-main">
+              <div class="pc-row-title">{{ l.topic or ('Урок #' ~ l.lesson_id) }}</div>
+              <div class="pc-row-sub">{{ l.lesson_date|user_dt_label('%d.%m.%Y %H:%M') if l.lesson_date else 'Дата уточняется' }} · {{ l.duration or 60 }} мин</div>
             </div>
-            <div class="text-xs font-black text-slate-900 leading-snug">{{ l.topic or ('Урок #' ~ l.lesson_id) }}</div>
-            <button type="button"
-                    onclick="openRescheduleModal({{ l.lesson_id }}, '{{ (l.topic or ('Урок #' ~ l.lesson_id))|e }}')"
-                    class="text-[11px] font-extrabold text-amber-700 hover:text-amber-900 bg-transparent border-0 p-0 cursor-pointer">
-              Запросить перенос &rarr;
-            </button>
+            <button type="button" class="pc-btn pc-btn-sm" onclick="openDashReschedule({{ l.lesson_id }})">Перенос</button>
           </div>
           {% endfor %}
-          {% else %}
-          <p class="text-xs font-semibold text-slate-400 text-center py-3 m-0">Предстоящих уроков не запланировано.</p>
-          {% endif %}
         </div>
-
-        {% if selected_data.reschedule_requests %}
-        <div class="pt-3 border-t border-slate-100 space-y-2">
-          <div class="text-[10px] font-black text-slate-400 uppercase tracking-wider">Запросы на перенос</div>
-          {% for req in selected_data.reschedule_requests[:3] %}
-          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70 text-[11px] flex items-center justify-between gap-2">
-            <span class="font-bold text-slate-700 truncate">{{ req.lesson.topic if req.lesson and req.lesson.topic else ('Урок #' ~ req.lesson_id) }}</span>
-            <span class="px-2 py-0.5 rounded-full font-extrabold shrink-0
-              {% if req.status == 'approved' %}bg-emerald-50 text-emerald-700
-              {% elif req.status == 'declined' %}bg-rose-50 text-rose-700
-              {% elif req.status == 'cancelled' %}bg-slate-100 text-slate-500
-              {% else %}bg-amber-50 text-amber-700{% endif %}">
-              {% if req.status == 'approved' %}Одобрен{% elif req.status == 'declined' %}Отклонён{% elif req.status == 'cancelled' %}Отменён{% else %}Ожидает{% endif %}
-            </span>
-          </div>
-          {% endfor %}
+        {% else %}
+        <div class="pc-empty" style="display:flex;flex-direction:column;align-items:center;gap:10px;">
+          <span>Предстоящих занятий пока нет.</span>
+          <button type="button" class="pc-btn pc-btn-sm pc-btn-soft" onclick="window.ParentModals.openContact('Перенос и расписание', {{ selected_child.user_id }})">
+            Запросить занятие / созвон
+          </button>
         </div>
         {% endif %}
       </section>
       {% endif %}
 
-      {% if selected_child.can_finance %}
-      <!-- RECENT BALANCE TRANSACTIONS -->
-      <section class="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-xs space-y-3.5">
-        <div class="flex items-center justify-between gap-2">
-          <h2 class="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-2 m-0">
-            <i class="ph-bold ph-receipt text-emerald-600 text-base" aria-hidden="true"></i>
-            <span>Движение баланса</span>
+      {% if selected_child.can_learning %}
+      <section class="pc-card">
+        <div class="pc-card-head">
+          <h2 class="pc-card-title">
+            <i class="ph-bold ph-chat-centered-text" aria-hidden="true"></i>
+            <span>Комментарии преподавателя</span>
           </h2>
-          <a href="{{ url_for('parents.parents_finances', student_id=selected_child.user_id) }}"
-             class="text-[11px] font-extrabold text-indigo-600 hover:text-indigo-800 no-underline">Все операции &rarr;</a>
+          <a href="{{ url_for('parents.parents_progress', student_id=selected_child.user_id, tab='comments') }}" class="pc-btn pc-btn-sm">Все &rarr;</a>
         </div>
-        <div class="space-y-2">
-          {% if selected_data.recent_transactions %}
-          {% for tx in selected_data.recent_transactions[:4] %}
-          <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200/60 text-xs">
-            <div class="min-w-0">
-              <div class="font-bold text-slate-800 truncate">{{ tx.reason or tx.kind }}</div>
-              <div class="text-[10px] font-semibold text-slate-400">{{ tx.created_at|user_dt_label('%d.%m.%Y %H:%M') if tx.created_at else '' }}</div>
+        <div style="display:flex;flex-direction:column;gap:8px;" data-boo-live-parent-comments>
+          {% if selected_data.family_comments %}
+          {% for c in selected_data.family_comments[:4] %}
+          <div style="padding:12px 14px;border-radius:12px;background:#F8FAFC;border:1px solid #E2E8F0;">
+            <div style="display:flex;justify-content:space-between;gap:8px;font-size:11px;font-weight:700;color:#4F46E5;margin-bottom:4px;">
+              <span>{{ c.author_name or 'Преподаватель' }}</span>
+              <span style="color:#94A3B8;">{{ c.created_at[:10] if c.created_at else '' }}</span>
             </div>
-            <span class="font-black shrink-0 {% if tx.delta > 0 %}text-emerald-600{% else %}text-rose-600{% endif %}">
-              {{ '+' if tx.delta > 0 else '' }}{{ tx.delta }}
-            </span>
+            <p style="margin:0;font-size:13px;font-weight:500;color:#334155;line-height:1.45;white-space:pre-line;">{{ c.body }}</p>
           </div>
           {% endfor %}
           {% else %}
-          <p class="text-xs font-semibold text-slate-400 text-center py-2 m-0">Новые списания и пополнения появятся здесь автоматически.</p>
+          <div class="pc-empty">Публичных комментариев преподавателя пока нет.</div>
           {% endif %}
         </div>
       </section>
       {% endif %}
 
+      {% if selected_child.can_finance %}
+      <section class="pc-card">
+        <div class="pc-card-head">
+          <h2 class="pc-card-title">
+            <i class="ph-bold ph-receipt" aria-hidden="true"></i>
+            <span>Операции баланса</span>
+          </h2>
+          <a href="{{ url_for('parents.parents_finances', student_id=selected_child.user_id) }}" class="pc-btn pc-btn-sm">Журнал &rarr;</a>
+        </div>
+        {% if selected_data.recent_transactions %}
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          {% for tx in selected_data.recent_transactions[:4] %}
+          <div class="pc-row">
+            <div class="pc-row-main">
+              <div class="pc-row-title">{{ tx.reason or 'Изменение баланса' }}</div>
+              <div class="pc-row-sub">{{ tx.created_at|user_dt_label('%d.%m.%Y %H:%M') if tx.created_at else '' }}</div>
+            </div>
+            <span class="pc-badge {% if tx.delta > 0 %}pc-badge-success{% else %}pc-badge-danger{% endif %}">
+              {{ '+' if tx.delta > 0 else '' }}{{ tx.delta }}
+            </span>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="pc-empty">Новые пополнения и списания появятся здесь автоматически.</div>
+        {% endif %}
+      </section>
+      {% endif %}
     </div>
   </div>
   {% endif %}
 </div>
 
-<!-- MODAL: LINK CHILD BY CODE ONLY -->
-<div id="parent-link-child-modal" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 hidden" role="dialog" aria-modal="true" aria-labelledby="parent-link-title">
-  <div class="bg-white border border-slate-200 rounded-3xl shadow-2xl max-w-md w-full p-6 space-y-5 relative">
-    <button type="button" onclick="closeParentLinkModal()" class="absolute top-5 right-5 text-slate-400 hover:text-slate-700 bg-transparent border-0 cursor-pointer" aria-label="Закрыть">
-      <i class="ph-bold ph-x text-xl"></i>
-    </button>
-    <div class="flex items-center gap-3">
-      <div class="w-11 h-11 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
-        <i class="ph-bold ph-key text-xl"></i>
-      </div>
-      <div>
-        <h3 id="parent-link-title" class="text-lg font-black text-slate-900 m-0">Привязать профиль ребёнка</h3>
-        <p class="text-xs font-semibold text-slate-500 m-0">Только по уникальному коду из профиля ученика</p>
-      </div>
-    </div>
-    <form id="parent-link-child-form" onsubmit="submitParentLinkChild(event)" class="space-y-4">
-      <div class="space-y-1.5">
-        <label for="parent-link-code-input" class="text-[11px] font-black text-slate-500 uppercase tracking-wider block">Код привязки ученика</label>
-        <input id="parent-link-code-input" type="text" required autocomplete="off" placeholder="Например: BS-893A"
-               class="w-full h-11 px-3.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none">
-      </div>
-      <div id="parent-link-error" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold"></div>
-      <div class="flex justify-end gap-2">
-        <button type="button" onclick="closeParentLinkModal()" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold border-0 cursor-pointer">Отмена</button>
-        <button type="submit" id="parent-link-submit-btn" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black border border-indigo-700 border-b-[3px] cursor-pointer">Привязать</button>
-      </div>
-    </form>
-  </div>
-</div>
-
-<!-- MODAL: REQUEST RESCHEDULE -->
-<div id="parent-reschedule-modal" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 hidden" role="dialog" aria-modal="true" aria-labelledby="parent-reschedule-title">
-  <div class="bg-white border border-slate-200 rounded-3xl shadow-2xl max-w-md w-full p-6 space-y-5 relative">
-    <button type="button" onclick="closeRescheduleModal()" class="absolute top-5 right-5 text-slate-400 hover:text-slate-700 bg-transparent border-0 cursor-pointer" aria-label="Закрыть">
-      <i class="ph-bold ph-x text-xl"></i>
-    </button>
-    <div class="flex items-center gap-3">
-      <div class="w-11 h-11 rounded-2xl bg-amber-50 border border-amber-100 text-amber-600 flex items-center justify-center shrink-0">
-        <i class="ph-bold ph-calendar-x text-xl"></i>
-      </div>
-      <div>
-        <h3 id="parent-reschedule-title" class="text-lg font-black text-slate-900 m-0">Запрос переноса урока</h3>
-        <p id="reschedule-lesson-label" class="text-xs font-semibold text-slate-500 m-0 truncate"></p>
-      </div>
-    </div>
-    <form id="parent-reschedule-form" onsubmit="submitParentReschedule(event)" class="space-y-4">
-      <input type="hidden" id="reschedule-lesson-id">
-      <div class="space-y-1.5">
-        <label for="reschedule-date-input" class="text-[11px] font-black text-slate-500 uppercase tracking-wider block">Желаемая дата и время (необязательно)</label>
-        <input id="reschedule-date-input" type="datetime-local"
-               class="w-full h-11 px-3.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-semibold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none">
-      </div>
-      <div class="space-y-1.5">
-        <label for="reschedule-comment-input" class="text-[11px] font-black text-slate-500 uppercase tracking-wider block">Комментарий для преподавателя</label>
-        <textarea id="reschedule-comment-input" rows="3" required maxlength="1000" placeholder="Укажите причину и удобные варианты времени"
-                  class="w-full p-3 rounded-xl bg-slate-50 border border-slate-300 text-sm font-semibold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"></textarea>
-      </div>
-      <div id="reschedule-error" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold"></div>
-      <div class="flex justify-end gap-2">
-        <button type="button" onclick="closeRescheduleModal()" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold border-0 cursor-pointer">Отмена</button>
-        <button type="submit" id="reschedule-submit-btn" class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black border border-amber-700 border-b-[3px] cursor-pointer">Отправить запрос</button>
-      </div>
-    </form>
-  </div>
-</div>
-
 <script>
 (function() {
-  function csrf() {
-    const m = document.querySelector('meta[name="csrf-token"]');
-    return m ? m.getAttribute('content') : '';
-  }
-  function notify(msg, type) {
-    if (window.BooLive && typeof window.BooLive.toast === 'function') {
-      window.BooLive.toast(msg, type || 'success');
-    }
-  }
-  window.openParentLinkModal = function() {
-    const el = document.getElementById('parent-link-child-modal');
-    const err = document.getElementById('parent-link-error');
-    if (err) err.classList.add('hidden');
-    if (el) el.classList.remove('hidden');
+  const upcomingLessons = [
+    {% if selected_data is defined and selected_data.upcoming_lessons %}
+    {% for l in selected_data.upcoming_lessons %}
+    { lesson_id: {{ l.lesson_id }}, topic: {{ (l.topic or ('Урок #' ~ l.lesson_id))|tojson }}, date_label: {{ (l.lesson_date|user_dt_label('%d.%m %H:%M') if l.lesson_date else '')|tojson }} }{% if not loop.last %},{% endif %}
+    {% endfor %}
+    {% endif %}
+  ];
+  window.openDashReschedule = function(lessonId) {
+    if (window.ParentModals) window.ParentModals.openReschedule(upcomingLessons, lessonId);
   };
-  window.closeParentLinkModal = function() {
-    const el = document.getElementById('parent-link-child-modal');
-    if (el) el.classList.add('hidden');
+  window.switchDashHwTab = function(tab) {
+    document.querySelectorAll('[data-hw-tab]').forEach((b) => b.classList.toggle('is-active', b.dataset.hwTab === tab));
+    const att = document.getElementById('dash-hw-attention');
+    const grd = document.getElementById('dash-hw-graded');
+    if (att) att.style.display = (tab === 'attention') ? 'flex' : 'none';
+    if (grd) grd.style.display = (tab === 'graded') ? 'flex' : 'none';
   };
-  window.submitParentLinkChild = async function(ev) {
-    ev.preventDefault();
-    const inp = document.getElementById('parent-link-code-input');
-    const err = document.getElementById('parent-link-error');
-    const btn = document.getElementById('parent-link-submit-btn');
-    if (!inp || !inp.value.trim()) return;
-    err.classList.add('hidden');
-    btn.disabled = true;
-    try {
-      const resp = await fetch('/api/parent/link_child', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
-        body: JSON.stringify({ parent_link_code: inp.value.trim() }),
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (resp.ok && data.success) {
-        closeParentLinkModal();
-        notify(data.message || 'Профиль ребёнка привязан', 'success');
-        softRefreshDashboard();
-      } else {
-        err.textContent = data.message || 'Не удалось привязать профиль.';
-        err.classList.remove('hidden');
-      }
-    } catch (_) {
-      err.textContent = 'Ошибка соединения. Попробуйте позже.';
-      err.classList.remove('hidden');
-    } finally {
-      btn.disabled = false;
-    }
-  };
-  window.openRescheduleModal = function(lessonId, topic) {
-    document.getElementById('reschedule-lesson-id').value = String(lessonId);
-    document.getElementById('reschedule-lesson-label').textContent = topic || ('Урок #' + lessonId);
-    document.getElementById('reschedule-comment-input').value = '';
-    document.getElementById('reschedule-date-input').value = '';
-    document.getElementById('reschedule-error').classList.add('hidden');
-    document.getElementById('parent-reschedule-modal').classList.remove('hidden');
-  };
-  window.closeRescheduleModal = function() {
-    document.getElementById('parent-reschedule-modal').classList.add('hidden');
-  };
-  window.submitParentReschedule = async function(ev) {
-    ev.preventDefault();
-    const lid = document.getElementById('reschedule-lesson-id').value;
-    const comment = document.getElementById('reschedule-comment-input').value.trim();
-    const rawDate = document.getElementById('reschedule-date-input').value;
-    const err = document.getElementById('reschedule-error');
-    const btn = document.getElementById('reschedule-submit-btn');
-    err.classList.add('hidden');
-    btn.disabled = true;
-    try {
-      const resp = await fetch('/parents/api/reschedule-requests', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
-        body: JSON.stringify({ lesson_id: Number(lid), comment, requested_date: rawDate || null }),
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (resp.ok && data.success) {
-        closeRescheduleModal();
-        notify('Запрос на перенос отправлен преподавателю', 'success');
-        softRefreshDashboard();
-      } else {
-        err.textContent = data.error || 'Не удалось отправить запрос.';
-        err.classList.remove('hidden');
-      }
-    } catch (_) {
-      err.textContent = 'Ошибка соединения.';
-      err.classList.remove('hidden');
-    } finally {
-      btn.disabled = false;
-    }
-  };
-
-  let refreshTimer = null;
-  function softRefreshDashboard() {
-    if (refreshTimer) clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(async () => {
+  let t = null;
+  window.__pcSoftRefresh = function() {
+    if (t) clearTimeout(t);
+    t = setTimeout(async () => {
       try {
-        const resp = await fetch(window.location.href, {
-          credentials: 'same-origin',
-          cache: 'no-store',
-          headers: { 'X-Requested-With': 'XMLHttpRequest' },
-        });
-        if (!resp.ok) return;
-        const doc = new DOMParser().parseFromString(await resp.text(), 'text/html');
+        const r = await fetch(window.location.href, { credentials: 'same-origin', cache: 'no-store' });
+        if (!r.ok) return;
+        const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
         const cur = document.querySelector('[data-parent-dashboard-root]');
-        const next = doc.querySelector('[data-parent-dashboard-root]');
-        if (cur && next) {
-          cur.innerHTML = next.innerHTML;
-          if (window.BooLive && window.BooLive.pulse) window.BooLive.pulse(cur, 'accent');
-        }
+        const nxt = doc.querySelector('[data-parent-dashboard-root]');
+        if (cur && nxt) cur.innerHTML = nxt.innerHTML;
       } catch (_) {}
     }, 180);
-  }
-
-  function attachBooLive() {
+  };
+  function attach() {
     if (!window.BooLive) return false;
-    window.BooLive.on('schedule.*', softRefreshDashboard);
-    window.BooLive.on('assignment.*', softRefreshDashboard);
-    window.BooLive.on('submission.*', softRefreshDashboard);
-    window.BooLive.on('family.*', softRefreshDashboard);
-    window.BooLive.on('balance.updated', softRefreshDashboard);
-    window.BooLive.on('reschedule.*', softRefreshDashboard);
-    window.BooLive.on('reconnect', softRefreshDashboard);
+    ['schedule.*', 'assignment.*', 'submission.*', 'family.*', 'balance.updated', 'reschedule.*', 'reconnect']
+      .forEach((ev) => window.BooLive.on(ev, window.__pcSoftRefresh));
     return true;
   }
-  if (!attachBooLive()) {
-    document.addEventListener('DOMContentLoaded', attachBooLive, { once: true });
-  }
+  if (!attach()) document.addEventListener('DOMContentLoaded', attach, { once: true });
 })();
 </script>
 {% endblock %}

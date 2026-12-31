@@ -1,0 +1,162 @@
+{% extends "sandbox/layout_dashboard.html" %}
+{% block title %}Домашние задания · Кабинет родителя · BooStudy{% endblock %}
+
+{% block sandbox_content %}
+<div class="pc-page">
+
+  <!-- HEADER + FILTERS -->
+  <header class="pc-card">
+    <div class="pc-header-bar">
+      <div class="pc-header-left">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;">
+          <h1 class="pc-page-title">Домашние задания</h1>
+          {% include "sandbox/components/_parent_child_switcher.html" %}
+        </div>
+        <div class="pc-meta-row">
+          <span>Контроль выполнения, дедлайнов и результатов проверки (режим просмотра)</span>
+        </div>
+      </div>
+      <div class="pc-header-actions">
+        <div class="pc-tabs" role="tablist" aria-label="Фильтр заданий">
+          <button type="button" class="pc-tab is-active" data-hw-filter="all">Все ({{ counts.all }})</button>
+          <button type="button" class="pc-tab" data-hw-filter="in_progress">В работе ({{ counts.in_progress }})</button>
+          <button type="button" class="pc-tab" data-hw-filter="overdue">Просрочено ({{ counts.overdue }})</button>
+          <button type="button" class="pc-tab" data-hw-filter="under_review">На проверке ({{ counts.under_review }})</button>
+          <button type="button" class="pc-tab" data-hw-filter="graded">Проверено ({{ counts.graded }})</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  {% if not items %}
+  <section class="pc-card">
+    <div class="pc-empty">Назначенных домашних заданий по выбранному ученику пока нет.</div>
+  </section>
+  {% else %}
+  <!-- 2-COLUMN MASTER-DETAIL (100% PARENT-NATIVE) -->
+  <div class="pc-master-detail">
+    <!-- LEFT: LIST OF ASSIGNMENTS -->
+    <section class="pc-card" style="padding:14px;">
+      <div id="pc-hw-list" style="display:flex;flex-direction:column;gap:8px;">
+        {% for item in items %}
+        <button type="button"
+                class="pc-row {% if loop.first %}is-selected{% endif %}"
+                style="width:100%;text-align:left;cursor:pointer;"
+                data-hw-item="{{ item.submission_id }}"
+                data-hw-status="{{ item.status_key }}"
+                onclick="selectParentAssignment({{ item.submission_id }})">
+          <div class="pc-row-main">
+            <div class="pc-row-title">{{ item.title }}</div>
+            <div class="pc-row-sub">
+              {{ item.deadline_str }} · выполнено {{ item.done_tasks }}/{{ item.total_tasks }}
+              {% if item.score_str %} · <strong style="color:#047857;">{{ item.score_str }}</strong>{% endif %}
+            </div>
+            <div class="pc-bar" style="margin-top:6px;">
+              <div class="pc-bar-fill {% if item.tone == 'success' %}is-emerald{% elif item.tone == 'danger' %}is-rose{% elif item.tone == 'warning' %}is-amber{% endif %}" style="width:{{ item.progress_pct }}%;"></div>
+            </div>
+          </div>
+          <span class="pc-badge pc-badge-{{ item.tone }}">{{ item.status_label }}</span>
+        </button>
+        {% endfor %}
+      </div>
+    </section>
+
+    <!-- RIGHT: ASSIGNMENT DETAIL CARD -->
+    <section class="pc-card" id="pc-hw-detail">
+      <div id="pc-hw-detail-body"></div>
+    </section>
+  </div>
+  {% endif %}
+</div>
+
+<script>
+(function() {
+  const items = {{ items_json|safe }};
+  const byId = {};
+  items.forEach((it) => { byId[String(it.submission_id)] = it; });
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  window.selectParentAssignment = function(subId) {
+    const it = byId[String(subId)];
+    const host = document.getElementById('pc-hw-detail-body');
+    if (!it || !host) return;
+    document.querySelectorAll('[data-hw-item]').forEach((el) => {
+      el.classList.toggle('is-selected', Number(el.dataset.hwItem) === Number(subId));
+    });
+
+    let html = `<div style="display:flex;flex-direction:column;gap:16px;">`;
+    html += `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:10px;padding-bottom:14px;border-bottom:1px solid #E2E8F0;">
+      <div>
+        <h2 style="margin:0 0 4px;font-size:18px;font-weight:900;color:#0F172A;">${esc(it.title)}</h2>
+        <div style="font-size:13px;font-weight:600;color:#64748B;">Дедлайн: ${esc(it.deadline_str)}${it.submitted_str ? ' · Сдано: ' + esc(it.submitted_str) : ''}${it.graded_str ? ' · Проверено: ' + esc(it.graded_str) : ''}</div>
+      </div>
+      <span class="pc-badge pc-badge-${esc(it.tone)}">${esc(it.status_label)}</span>
+    </div>`;
+
+    html += `<div class="pc-grid-3">
+      <div style="padding:12px 14px;border-radius:12px;background:#F8FAFC;border:1px solid #E2E8F0;">
+        <div style="font-size:11px;font-weight:800;color:#64748B;text-transform:uppercase;">Выполнение</div>
+        <div style="font-size:20px;font-weight:900;color:#0F172A;margin-top:2px;">${it.done_tasks} из ${it.total_tasks}</div>
+      </div>
+      <div style="padding:12px 14px;border-radius:12px;background:#F8FAFC;border:1px solid #E2E8F0;">
+        <div style="font-size:11px;font-weight:800;color:#64748B;text-transform:uppercase;">Результат</div>
+        <div style="font-size:20px;font-weight:900;color:#047857;margin-top:2px;">${esc(it.score_str || 'Ожидает проверки')}</div>
+      </div>
+      <div style="padding:12px 14px;border-radius:12px;background:#F8FAFC;border:1px solid #E2E8F0;">
+        <div style="font-size:11px;font-weight:800;color:#64748B;text-transform:uppercase;">Прогресс</div>
+        <div style="font-size:20px;font-weight:900;color:#4F46E5;margin-top:2px;">${it.percentage !== null ? it.percentage + '%' : it.progress_pct + '%'}</div>
+      </div>
+    </div>`;
+
+    if (it.teacher_feedback) {
+      html += `<div style="padding:14px 16px;border-radius:12px;background:#EEF2FF;border:1px solid #C7D2FE;">
+        <div style="font-size:11px;font-weight:800;color:#4338CA;text-transform:uppercase;margin-bottom:4px;">Комментарий преподавателя к работе</div>
+        <div style="font-size:13px;font-weight:600;color:#1E1B4B;white-space:pre-line;">${esc(it.teacher_feedback)}</div>
+      </div>`;
+    }
+
+    if (it.tasks && it.tasks.length) {
+      html += `<div>
+        <div style="font-size:12px;font-weight:800;color:#475569;text-transform:uppercase;margin-bottom:8px;">Задания в работе (${it.tasks.length})</div>
+        <div style="display:flex;flex-direction:column;gap:6px;">`;
+      it.tasks.forEach((t) => {
+        const sc = (t.score !== null && t.score !== undefined) ? ` · ${t.score}${t.max_score ? '/' + t.max_score : ''}` : '';
+        html += `<div class="pc-row" style="padding:9px 12px;">
+          <span style="font-size:13px;font-weight:700;color:#0F172A;">${esc(t.label)}${esc(sc)}</span>
+          <span class="pc-badge pc-badge-${esc(t.tone)}">${esc(t.status_label)}</span>
+        </div>`;
+      });
+      html += `</div></div>`;
+    }
+
+    html += `<div style="padding-top:8px;border-top:1px solid #E2E8F0;display:flex;justify-content:flex-end;">
+      <a href="${esc(it.view_url)}" class="pc-btn pc-btn-primary">
+        <i class="ph-bold ph-eye" aria-hidden="true"></i>
+        <span>Открыть просмотр работы &rarr;</span>
+      </a>
+    </div>`;
+    html += `</div>`;
+    host.innerHTML = html;
+  };
+
+  document.querySelectorAll('[data-hw-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const f = btn.dataset.hwFilter;
+      document.querySelectorAll('[data-hw-filter]').forEach((b) => b.classList.toggle('is-active', b === btn));
+      let firstVisible = null;
+      document.querySelectorAll('[data-hw-item]').forEach((row) => {
+        const show = (f === 'all' || row.dataset.hwStatus === f);
+        row.style.display = show ? 'flex' : 'none';
+        if (show && !firstVisible) firstVisible = row.dataset.hwItem;
+      });
+      if (firstVisible) selectParentAssignment(firstVisible);
+    });
+  });
+
+  if (items.length) selectParentAssignment(items[0].submission_id);
+})();
+</script>
+{% endblock %}

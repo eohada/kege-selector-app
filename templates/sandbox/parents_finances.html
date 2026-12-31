@@ -1,136 +1,155 @@
 {% extends "sandbox/layout_dashboard.html" %}
-{% block title %}Финансы и баланс · BooStudy{% endblock %}
+{% block title %}Финансы · Кабинет родителя · BooStudy{% endblock %}
 
 {% block sandbox_content %}
-<div class="w-full max-w-[1400px] mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-6">
+<div class="pc-page">
 
-  <header class="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-6 shadow-xs flex flex-col gap-4">
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-      <div>
-        <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200/70 text-emerald-700 text-[11px] font-black uppercase tracking-wider mb-1.5">
-          <i class="ph-bold ph-wallet text-sm" aria-hidden="true"></i>
-          <span>Финансы и прозрачность баланса</span>
+  <!-- HEADER -->
+  <header class="pc-card">
+    <div class="pc-header-bar">
+      <div class="pc-header-left">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;">
+          <h1 class="pc-page-title">Финансы и баланс</h1>
+          {% include "sandbox/components/_parent_child_switcher.html" %}
         </div>
-        <h1 class="text-2xl sm:text-3xl font-display font-black text-slate-900 tracking-tight m-0">Баланс и история операций</h1>
-        <p class="text-xs font-semibold text-slate-500 mt-1 mb-0">
-          Текущий остаток занятий, активные пакеты и журнал списаний по проведённым урокам
-        </p>
+        <div class="pc-meta-row">
+          <span>Остаток занятий, активный тарифный пакет и история списаний</span>
+        </div>
       </div>
       {% if selected_child and selected_child.student %}
-      <a href="{{ url_for('students.student_call_request', student_id=selected_child.student.student_id) }}"
-         class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black border border-indigo-700 border-b-[3px] no-underline shrink-0">
-        <i class="ph-bold ph-chat-circle-dots text-sm" aria-hidden="true"></i>
-        <span>Запросить продление пакета</span>
-      </a>
+      <div class="pc-header-actions">
+        <button type="button" class="pc-btn pc-btn-primary" onclick="window.ParentModals.openContact('Оплата и пакет занятий', {{ selected_child.user_id }})">
+          <i class="ph-bold ph-chat-circle-dots" aria-hidden="true"></i>
+          <span>Запросить продление пакета</span>
+        </button>
+      </div>
       {% endif %}
     </div>
-    {% if parent_children %}
-    <div class="pt-3 border-t border-slate-100">
-      {% include "sandbox/components/_parent_child_switcher.html" %}
-    </div>
-    {% endif %}
   </header>
 
   {% if selected_child %}
-  <!-- SUMMARY CARDS -->
-  <section class="grid grid-cols-1 md:grid-cols-3 gap-4">
-    <div class="bg-white border {% if selected_child.lessons_balance <= 2 %}border-amber-300{% else %}border-slate-200/80{% endif %} rounded-2xl p-5 shadow-xs space-y-2">
-      <div class="text-[11px] font-black text-slate-400 uppercase tracking-wider">Остаток занятий ({{ selected_child.name }})</div>
-      <div class="text-3xl font-black {% if selected_child.lessons_balance <= 2 %}text-amber-600{% else %}text-emerald-600{% endif %}">
-        {{ selected_child.lessons_balance }} <span class="text-sm font-bold text-slate-500">уроков</span>
+  <!-- BALANCED 2-COLUMN TOP SUMMARY -->
+  <section class="pc-grid-2">
+    <div class="pc-card {% if balance_info.low_balance %}is-warn{% endif %}" style="display:flex;flex-direction:column;justify-content:space-between;gap:14px;">
+      <div class="pc-kpi-top">
+        <span class="pc-kpi-label">Активный баланс · {{ selected_child.name }}</span>
+        <span class="pc-kpi-icon {% if balance_info.low_balance %}is-amber{% else %}is-emerald{% endif %}">
+          <i class="ph-bold ph-wallet" aria-hidden="true"></i>
+        </span>
       </div>
-      <p class="text-xs font-semibold text-slate-500 m-0">
-        {% if selected_child.lessons_balance <= 2 %}Рекомендуем продлить пакет заранее.{% else %}Списание происходит автоматически после проведения урока.{% endif %}
-      </p>
+      <div>
+        <div class="pc-kpi-value" style="font-size:34px;">
+          {% if balance_info.is_unlimited %}Безлимит{% else %}{{ balance_info.effective_balance }}<span class="pc-kpi-unit">занятий</span>{% endif %}
+        </div>
+        <div class="pc-kpi-sub" style="margin-top:6px;">
+          <strong>{{ balance_info.source_label }}</strong>
+          {% if balance_info.ends_at %} · действует до {{ balance_info.ends_at|user_dt_label('%d.%m.%Y') }}{% endif %}
+        </div>
+      </div>
+      <div style="font-size:12px;font-weight:600;color:{% if balance_info.low_balance %}#B45309{% else %}#64748B{% endif %};">
+        {% if balance_info.low_balance %}
+          Осталось немного занятий — вы можете заранее запросить продление пакета у преподавателя.
+        {% else %}
+          Списание происходит автоматически после проведения каждого подтверждённого урока.
+        {% endif %}
+      </div>
     </div>
 
-    <div class="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs space-y-2">
-      <div class="text-[11px] font-black text-slate-400 uppercase tracking-wider">Активный пакет</div>
-      {% if active_sub %}
-      <div class="text-base font-black text-slate-900">{{ active_sub.plan.title if active_sub.plan else 'Персональный пакет' }}</div>
-      <p class="text-xs font-semibold text-slate-500 m-0">
-        {% if active_sub.lessons_remaining is not none %}Остаток по пакету: {{ active_sub.lessons_remaining }} · {% endif %}
-        {% if active_sub.ends_at %}Действует до {{ active_sub.ends_at|user_dt_label('%d.%m.%Y') }}{% else %}Без ограничения срока{% endif %}
-      </p>
+    <div class="pc-card" style="display:flex;flex-direction:column;justify-content:space-between;gap:14px;">
+      <div class="pc-kpi-top">
+        <span class="pc-kpi-label">Сводка по семье и подписки</span>
+        <span class="pc-kpi-icon"><i class="ph-bold ph-credit-card" aria-hidden="true"></i></span>
+      </div>
+      <div>
+        <div class="pc-kpi-value" style="font-size:28px;">{{ total_balance }}<span class="pc-kpi-unit">занятий суммарно</span></div>
+        <div class="pc-kpi-sub" style="margin-top:6px;">
+          {% if mentor %}Преподаватель: <strong style="color:#0F172A;">{{ mentor.full_name or mentor.username }}</strong>{% else %}По всем привязанным детям{% endif %}
+        </div>
+      </div>
+      {% if subscriptions %}
+      <div style="display:flex;flex-wrap:wrap;gap:6px;">
+        {% for sub in subscriptions[:3] %}
+        <span class="pc-badge {% if (sub.status or '')|lower == 'active' %}pc-badge-success{% else %}pc-badge-muted{% endif %}">
+          {{ sub.plan.title if sub.plan else 'Пакет' }}{% if sub.lessons_remaining is not none %}: {{ sub.lessons_remaining }} ур.{% endif %}
+        </span>
+        {% endfor %}
+      </div>
       {% else %}
-      <div class="text-base font-black text-slate-700">Поурочный баланс</div>
-      <p class="text-xs font-semibold text-slate-400 m-0">Отдельной подписки не назначено</p>
-      {% endif %}
-    </div>
-
-    <div class="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs space-y-2">
-      <div class="text-[11px] font-black text-slate-400 uppercase tracking-wider">Суммарно по семье</div>
-      <div class="text-3xl font-black text-slate-900">{{ total_balance }} <span class="text-sm font-bold text-slate-500">уроков</span></div>
-      {% if mentor %}
-      <p class="text-xs font-semibold text-slate-500 m-0">Наставник: {{ mentor.full_name or mentor.username }}</p>
-      {% else %}
-      <p class="text-xs font-semibold text-slate-400 m-0">По всем привязанным детям</p>
+      <div class="pc-kpi-sub">Используется стандартный поурочный баланс.</div>
       {% endif %}
     </div>
   </section>
 
-  <!-- TRANSACTIONS TABLE -->
-  <section class="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-6 shadow-xs space-y-4">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="text-sm font-black text-slate-800 uppercase tracking-wider flex items-center gap-2 m-0">
-        <i class="ph-bold ph-receipt text-indigo-600 text-lg" aria-hidden="true"></i>
+  <!-- OPERATIONS LEDGER WITH FILTERS -->
+  <section class="pc-card">
+    <div class="pc-card-head">
+      <h2 class="pc-card-title">
+        <i class="ph-bold ph-receipt" aria-hidden="true"></i>
         <span>Журнал операций ({{ transactions|length }})</span>
       </h2>
-      <span class="text-[11px] font-semibold text-slate-400">Учитываются операции с момента включения журнала v3.44</span>
+      <div class="pc-tabs" role="tablist" aria-label="Фильтр операций">
+        <button type="button" class="pc-tab is-active" data-tx-filter="all">Все</button>
+        <button type="button" class="pc-tab" data-tx-filter="out">Списания</button>
+        <button type="button" class="pc-tab" data-tx-filter="in">Пополнения</button>
+      </div>
     </div>
 
     {% if transactions %}
-    <div class="overflow-x-auto">
-      <table class="w-full text-left border-collapse">
+    <div class="pc-table-wrap">
+      <table class="pc-table">
         <thead>
-          <tr class="border-b border-slate-200 text-[11px] font-black text-slate-400 uppercase tracking-wider">
-            <th class="py-2.5 pr-4">Дата</th>
-            <th class="py-2.5 pr-4">Тип</th>
-            <th class="py-2.5 pr-4">Основание</th>
-            <th class="py-2.5 pr-4 text-right">Изменение</th>
-            <th class="py-2.5 text-right">Баланс после</th>
+          <tr>
+            <th>Дата</th>
+            <th>Тип</th>
+            <th>Основание</th>
+            <th style="text-align:right;">Изменение</th>
+            <th style="text-align:right;">Остаток после</th>
           </tr>
         </thead>
-        <tbody class="divide-y divide-slate-100 text-xs font-semibold text-slate-700">
+        <tbody>
           {% for tx in transactions %}
-          <tr>
-            <td class="py-3 pr-4 whitespace-nowrap text-slate-500">{{ tx.created_at|user_dt_label('%d.%m.%Y %H:%M') if tx.created_at else '—' }}</td>
-            <td class="py-3 pr-4 whitespace-nowrap">
-              <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold border
-                {% if tx.kind == 'topup' %}bg-emerald-50 text-emerald-700 border-emerald-200
-                {% elif tx.kind == 'lesson_deduction' %}bg-indigo-50 text-indigo-700 border-indigo-200
-                {% elif tx.kind == 'refund' %}bg-sky-50 text-sky-700 border-sky-200
-                {% else %}bg-slate-100 text-slate-600 border-slate-200{% endif %}">
-                {% if tx.kind == 'topup' %}Пополнение
-                {% elif tx.kind == 'lesson_deduction' %}Урок
-                {% elif tx.kind == 'refund' %}Возврат
-                {% else %}Корректировка{% endif %}
+          <tr data-tx-dir="{{ 'in' if tx.delta > 0 else 'out' }}">
+            <td style="white-space:nowrap;color:#64748B;">{{ tx.created_at|user_dt_label('%d.%m.%Y %H:%M') if tx.created_at else '—' }}</td>
+            <td style="white-space:nowrap;">
+              <span class="pc-badge {% if tx.kind == 'topup' %}pc-badge-success{% elif tx.kind == 'lesson_deduction' %}pc-badge-info{% elif tx.kind == 'refund' %}pc-badge-success{% else %}pc-badge-muted{% endif %}">
+                {% if tx.kind == 'topup' %}Пополнение{% elif tx.kind == 'lesson_deduction' %}Урок{% elif tx.kind == 'refund' %}Возврат{% else %}Корректировка{% endif %}
               </span>
             </td>
-            <td class="py-3 pr-4">
+            <td>
               {{ tx.reason or 'Изменение баланса' }}
               {% if tx.lesson and tx.lesson.lesson_date %}
-              <span class="text-slate-400">({{ tx.lesson.lesson_date|user_dt_label('%d.%m.%Y') }})</span>
+              <span style="color:#94A3B8;">({{ tx.lesson.lesson_date|user_dt_label('%d.%m.%Y') }})</span>
               {% endif %}
             </td>
-            <td class="py-3 pr-4 text-right font-black whitespace-nowrap {% if tx.delta > 0 %}text-emerald-600{% else %}text-rose-600{% endif %}">
+            <td style="text-align:right;font-weight:800;white-space:nowrap;color:{% if tx.delta > 0 %}#047857{% else %}#BE123C{% endif %};">
               {{ '+' if tx.delta > 0 else '' }}{{ tx.delta }}
             </td>
-            <td class="py-3 text-right font-extrabold text-slate-900 whitespace-nowrap">{{ tx.balance_after }}</td>
+            <td style="text-align:right;font-weight:800;color:#0F172A;white-space:nowrap;">{{ tx.balance_after }}</td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
     {% else %}
-    <div class="p-6 rounded-2xl bg-slate-50 border border-slate-200/70 text-center space-y-1">
-      <p class="text-sm font-bold text-slate-700 m-0">Операций в журнале пока нет</p>
-      <p class="text-xs font-semibold text-slate-500 m-0">
-        Исторические списания до включения журнала отображаются в виде текущего остатка; все новые пополнения и списания за уроки будут фиксироваться здесь автоматически.
-      </p>
+    <div class="pc-empty">
+      Новые пополнения, возвраты и списания за проведённые уроки будут отображаться в этом журнале автоматически.
     </div>
     {% endif %}
   </section>
   {% endif %}
 </div>
+
+<script>
+(function() {
+  document.querySelectorAll('[data-tx-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const f = btn.dataset.txFilter;
+      document.querySelectorAll('[data-tx-filter]').forEach((b) => b.classList.toggle('is-active', b === btn));
+      document.querySelectorAll('[data-tx-dir]').forEach((tr) => {
+        tr.style.display = (f === 'all' || tr.dataset.txDir === f) ? '' : 'none';
+      });
+    });
+  });
+})();
+</script>
 {% endblock %}

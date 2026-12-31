@@ -4766,33 +4766,8 @@ def submissions_list():
     is_parent_view = bool(getattr(current_user, 'is_parent', lambda: False)())
 
     if is_parent_view:
-        from app.parents.routes import build_parent_children_context
-        req_sid = request.args.get('student_id', type=int)
-        p_ctx = build_parent_children_context(current_user, req_sid)
-        parent_children = p_ctx['children']
-        selected_child = p_ctx['selected']
-        if selected_child and not selected_child['can_learning']:
-            abort(403)
-        student = selected_child['student'] if selected_child else None
-        if not student:
-            return render_template(
-                'submissions_list.html',
-                submissions=[],
-                submissions_data=[],
-                upcoming_deadlines=[],
-                submissions_json='[]',
-                total_count=0,
-                in_work_count=0,
-                on_review_count=0,
-                completed_count=0,
-                exam_count=0,
-                mistakes=[],
-                mistakes_count=0,
-                mistakes_topics_count=0,
-                is_parent_view=True,
-                parent_children=parent_children,
-                selected_child=selected_child,
-            )
+        from app.parents.routes import parents_assignments
+        return parents_assignments()
     else:
         student = get_student_by_user_id(viewer_user_id)
         if not student:

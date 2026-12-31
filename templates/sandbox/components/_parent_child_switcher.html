@@ -1,19 +1,17 @@
-{# Reusable Pill-Tabs child switcher for all Parent Cabinet pages #}
+{# Flat, crisp pill-tabs child switcher (zero glossy gradient, zero glow) #}
 {% if parent_children is defined and parent_children %}
-<div class="flex flex-wrap items-center gap-2" role="tablist" aria-label="Переключение ребёнка" data-parent-child-switcher>
+<div class="pc-pill-group" role="tablist" aria-label="Выбор ребёнка" data-parent-child-switcher>
   {% for child in parent_children %}
   <a href="{{ request.path }}?student_id={{ child.user_id }}"
      role="tab"
      aria-selected="{{ 'true' if child.is_selected else 'false' }}"
      data-child-user-id="{{ child.user_id }}"
-     class="inline-flex items-center gap-2.5 px-4 py-2 rounded-full text-xs font-extrabold border transition-all no-underline {% if child.is_selected %}bg-indigo-600 text-white border-indigo-700 shadow-sm{% else %}bg-white text-slate-700 border-slate-200 hover:border-indigo-300 hover:text-indigo-700{% endif %}">
+     class="pc-pill {% if child.is_selected %}is-active{% endif %}">
     <img src="{{ child.avatar_url if child.avatar_url else url_for('static', filename='images/default-avatar.svg') }}"
-         alt="" class="w-5 h-5 rounded-full object-cover border {% if child.is_selected %}border-white/50{% else %}border-slate-200{% endif %}">
+         alt="" class="pc-pill-avatar">
     <span>{{ child.name }}</span>
     {% if child.access_level != 'full' %}
-    <span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold {% if child.is_selected %}bg-white/20 text-white{% else %}bg-slate-100 text-slate-500{% endif %}">
-      {{ 'Финансы' if child.access_level == 'financial_only' else 'Расписание' }}
-    </span>
+    <span style="font-size:10px;opacity:0.85;">({{ 'Финансы' if child.access_level == 'financial_only' else 'Расписание' }})</span>
     {% endif %}
   </a>
   {% endfor %}
