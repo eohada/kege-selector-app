@@ -4,54 +4,50 @@
 {% block sandbox_content %}
 <div class="pc-page">
 
-  <!-- HEADER + FILTERS -->
-  <header class="pc-card">
-    <div class="pc-header-bar">
-      <div class="pc-header-left">
-        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;">
-          <h1 class="pc-page-title">Домашние задания</h1>
-          {% include "sandbox/components/_parent_child_switcher.html" %}
-        </div>
-        <div class="pc-meta-row">
-          <span>Контроль выполнения, дедлайнов и результатов проверки (режим просмотра)</span>
-        </div>
-      </div>
-      <div class="pc-header-actions">
-        <div class="pc-tabs" role="tablist" aria-label="Фильтр заданий">
-          <button type="button" class="pc-tab is-active" data-hw-filter="all">Все ({{ counts.all }})</button>
-          <button type="button" class="pc-tab" data-hw-filter="in_progress">В работе ({{ counts.in_progress }})</button>
-          <button type="button" class="pc-tab" data-hw-filter="overdue">Просрочено ({{ counts.overdue }})</button>
-          <button type="button" class="pc-tab" data-hw-filter="under_review">На проверке ({{ counts.under_review }})</button>
-          <button type="button" class="pc-tab" data-hw-filter="graded">Проверено ({{ counts.graded }})</button>
-        </div>
+  <!-- COMPACT SINGLE-ROW TOOLBAR (NO duplicate white header box!) -->
+  <div class="pc-toolbar">
+    <div class="pc-toolbar-left">
+      {% include "sandbox/components/_parent_child_switcher.html" %}
+      <span class="pc-card-sub" style="margin:0;">Режим просмотра · контроль сроков и проверок</span>
+    </div>
+    <div class="pc-toolbar-right">
+      <div class="pc-tabs" role="tablist" aria-label="Фильтр заданий">
+        <button type="button" class="pc-tab is-active" data-hw-filter="all">Все ({{ counts.all }})</button>
+        <button type="button" class="pc-tab" data-hw-filter="in_progress">В работе ({{ counts.in_progress }})</button>
+        <button type="button" class="pc-tab" data-hw-filter="overdue">Просрочено ({{ counts.overdue }})</button>
+        <button type="button" class="pc-tab" data-hw-filter="under_review">На проверке ({{ counts.under_review }})</button>
+        <button type="button" class="pc-tab" data-hw-filter="graded">Проверено ({{ counts.graded }})</button>
       </div>
     </div>
-  </header>
+  </div>
 
   {% if not items %}
   <section class="pc-card">
-    <div class="pc-empty">Назначенных домашних заданий по выбранному ученику пока нет.</div>
+    <div class="pc-empty">
+      <div class="pc-empty-icon"><i class="ph-bold ph-books" aria-hidden="true"></i></div>
+      <div>Назначенных домашних заданий по выбранному ученику пока нет.</div>
+    </div>
   </section>
   {% else %}
-  <!-- 2-COLUMN MASTER-DETAIL (100% PARENT-NATIVE) -->
+  <!-- FULL-WIDTH 42% / 58% MASTER-DETAIL -->
   <div class="pc-master-detail">
-    <!-- LEFT: LIST OF ASSIGNMENTS -->
-    <section class="pc-card" style="padding:14px;">
+    <!-- LEFT: SCROLLABLE LIST -->
+    <section class="pc-card pc-master-list-card">
       <div id="pc-hw-list" style="display:flex;flex-direction:column;gap:8px;">
         {% for item in items %}
         <button type="button"
-                class="pc-row {% if loop.first %}is-selected{% endif %}"
+                class="pc-row {% if (selected_sub_id and selected_sub_id == item.submission_id) or (not selected_sub_id and loop.first) %}is-selected{% endif %}"
                 style="width:100%;text-align:left;cursor:pointer;"
                 data-hw-item="{{ item.submission_id }}"
                 data-hw-status="{{ item.status_key }}"
                 onclick="selectParentAssignment({{ item.submission_id }})">
           <div class="pc-row-main">
             <div class="pc-row-title">{{ item.title }}</div>
-            <div class="pc-row-sub">
-              {{ item.deadline_str }} · выполнено {{ item.done_tasks }}/{{ item.total_tasks }}
-              {% if item.score_str %} · <strong style="color:#047857;">{{ item.score_str }}</strong>{% endif %}
+            <div class="pc-row-sub pc-tabular">
+              {{ item.deadline_str }} · {{ item.done_tasks }}/{{ item.total_tasks }} задач
+              {% if item.score_str %} · <strong style="color:#047857;font-weight:600;">{{ item.score_str }}</strong>{% endif %}
             </div>
-            <div class="pc-bar" style="margin-top:6px;">
+            <div class="pc-bar" style="margin-top:7px;">
               <div class="pc-bar-fill {% if item.tone == 'success' %}is-emerald{% elif item.tone == 'danger' %}is-rose{% elif item.tone == 'warning' %}is-amber{% endif %}" style="width:{{ item.progress_pct }}%;"></div>
             </div>
           </div>
@@ -61,7 +57,7 @@
       </div>
     </section>
 
-    <!-- RIGHT: ASSIGNMENT DETAIL CARD -->
+    <!-- RIGHT: RICH DETAIL PANEL -->
     <section class="pc-card" id="pc-hw-detail">
       <div id="pc-hw-detail-body"></div>
     </section>
@@ -72,11 +68,19 @@
 <script>
 (function() {
   const items = {{ items_json|safe }};
+  const initialSelected = {{ (selected_sub_id if selected_sub_id else None)|tojson }};
   const byId = {};
   items.forEach((it) => { byId[String(it.submission_id)] = it; });
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function toneColor(tone) {
+    if (tone === 'success') return '#047857';
+    if (tone === 'danger') return '#BE123C';
+    if (tone === 'warning') return '#B45309';
+    if (tone === 'info') return '#4F46E5';
+    return '#475569';
   }
 
   window.selectParentAssignment = function(subId) {
@@ -87,52 +91,74 @@
       el.classList.toggle('is-selected', Number(el.dataset.hwItem) === Number(subId));
     });
 
-    let html = `<div style="display:flex;flex-direction:column;gap:16px;">`;
-    html += `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:10px;padding-bottom:14px;border-bottom:1px solid #E2E8F0;">
-      <div>
-        <h2 style="margin:0 0 4px;font-size:18px;font-weight:900;color:#0F172A;">${esc(it.title)}</h2>
-        <div style="font-size:13px;font-weight:600;color:#64748B;">Дедлайн: ${esc(it.deadline_str)}${it.submitted_str ? ' · Сдано: ' + esc(it.submitted_str) : ''}${it.graded_str ? ' · Проверено: ' + esc(it.graded_str) : ''}</div>
+    const pctVal = it.percentage !== null ? it.percentage : it.progress_pct;
+    const circ = 138.23;
+    const offset = ((circ * (100 - Math.max(0, Math.min(100, pctVal || 0)))) / 100).toFixed(2);
+    const barClass = it.tone === 'success' ? 'is-emerald' : (it.tone === 'danger' ? 'is-rose' : (it.tone === 'warning' ? 'is-amber' : ''));
+
+    let html = `<div style="display:flex;flex-direction:column;gap:18px;">`;
+    html += `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:14px;padding-bottom:16px;border-bottom:1px solid var(--pc-border);">
+      <div style="min-width:0;flex:1;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:6px;">
+          <span class="pc-badge pc-badge-${esc(it.tone)}">${esc(it.status_label)}</span>
+          <span class="pc-tabular" style="font-size:12px;color:#64748B;">Дедлайн: ${esc(it.deadline_str)}</span>
+        </div>
+        <h2 style="margin:0;font-size:19px;font-weight:700;color:#0F172A;letter-spacing:-0.015em;line-height:1.25;">${esc(it.title)}</h2>
       </div>
-      <span class="pc-badge pc-badge-${esc(it.tone)}">${esc(it.status_label)}</span>
+      <div class="pc-ring-wrap">
+        <svg class="pc-ring-svg" viewBox="0 0 56 56" aria-hidden="true">
+          <circle class="pc-ring-track" cx="28" cy="28" r="22"/>
+          <circle class="pc-ring-fill ${barClass}" cx="28" cy="28" r="22" stroke-dasharray="${circ}" stroke-dashoffset="${offset}"/>
+        </svg>
+        <div>
+          <div class="pc-ring-value">${pctVal}%</div>
+          <div class="pc-ring-label">готовность</div>
+        </div>
+      </div>
     </div>`;
 
     html += `<div class="pc-grid-3">
-      <div style="padding:12px 14px;border-radius:12px;background:#F8FAFC;border:1px solid #E2E8F0;">
-        <div style="font-size:11px;font-weight:800;color:#64748B;text-transform:uppercase;">Выполнение</div>
-        <div style="font-size:20px;font-weight:900;color:#0F172A;margin-top:2px;">${it.done_tasks} из ${it.total_tasks}</div>
+      <div style="padding:14px 16px;border-radius:13px;background:var(--pc-surface-2);border:1px solid var(--pc-border);">
+        <div style="font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.03em;">Выполнено</div>
+        <div class="pc-tabular" style="font-size:20px;font-weight:700;color:#0F172A;margin-top:4px;">${it.done_tasks} из ${it.total_tasks}</div>
       </div>
-      <div style="padding:12px 14px;border-radius:12px;background:#F8FAFC;border:1px solid #E2E8F0;">
-        <div style="font-size:11px;font-weight:800;color:#64748B;text-transform:uppercase;">Результат</div>
-        <div style="font-size:20px;font-weight:900;color:#047857;margin-top:2px;">${esc(it.score_str || 'Ожидает проверки')}</div>
+      <div style="padding:14px 16px;border-radius:13px;background:var(--pc-surface-2);border:1px solid var(--pc-border);">
+        <div style="font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.03em;">Статус / Результат</div>
+        <div style="font-size:18px;font-weight:700;color:${toneColor(it.result_tone)};margin-top:4px;">${esc(it.result_label)}</div>
       </div>
-      <div style="padding:12px 14px;border-radius:12px;background:#F8FAFC;border:1px solid #E2E8F0;">
-        <div style="font-size:11px;font-weight:800;color:#64748B;text-transform:uppercase;">Прогресс</div>
-        <div style="font-size:20px;font-weight:900;color:#4F46E5;margin-top:2px;">${it.percentage !== null ? it.percentage + '%' : it.progress_pct + '%'}</div>
+      <div style="padding:14px 16px;border-radius:13px;background:var(--pc-surface-2);border:1px solid var(--pc-border);">
+        <div style="font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.03em;">Сдача</div>
+        <div class="pc-tabular" style="font-size:13.5px;font-weight:600;color:#334155;margin-top:6px;">
+          ${it.submitted_str ? 'Сдано: ' + esc(it.submitted_str) : (it.graded_str ? 'Проверено: ' + esc(it.graded_str) : 'Ещё не сдана')}
+        </div>
       </div>
     </div>`;
 
     if (it.teacher_feedback) {
-      html += `<div style="padding:14px 16px;border-radius:12px;background:#EEF2FF;border:1px solid #C7D2FE;">
-        <div style="font-size:11px;font-weight:800;color:#4338CA;text-transform:uppercase;margin-bottom:4px;">Комментарий преподавателя к работе</div>
-        <div style="font-size:13px;font-weight:600;color:#1E1B4B;white-space:pre-line;">${esc(it.teacher_feedback)}</div>
+      html += `<div style="padding:14px 16px;border-radius:14px;background:#EEF2FF;border:1px solid rgba(79,70,229,0.18);">
+        <div style="font-size:11px;font-weight:600;color:#4338CA;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:5px;">Комментарий преподавателя</div>
+        <div style="font-size:13.5px;font-weight:500;color:#1E1B4B;line-height:1.5;white-space:pre-line;">${esc(it.teacher_feedback)}</div>
       </div>`;
     }
 
     if (it.tasks && it.tasks.length) {
       html += `<div>
-        <div style="font-size:12px;font-weight:800;color:#475569;text-transform:uppercase;margin-bottom:8px;">Задания в работе (${it.tasks.length})</div>
-        <div style="display:flex;flex-direction:column;gap:6px;">`;
+        <div style="font-size:11.5px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:9px;">Состав работы (${it.tasks.length})</div>
+        <div style="display:flex;flex-direction:column;gap:7px;">`;
       it.tasks.forEach((t) => {
         const sc = (t.score !== null && t.score !== undefined) ? ` · ${t.score}${t.max_score ? '/' + t.max_score : ''}` : '';
-        html += `<div class="pc-row" style="padding:9px 12px;">
-          <span style="font-size:13px;font-weight:700;color:#0F172A;">${esc(t.label)}${esc(sc)}</span>
+        html += `<div class="pc-row" style="padding:10px 14px;">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+            <span class="pc-tabular" style="width:24px;height:24px;border-radius:7px;background:#FFFFFF;border:1px solid var(--pc-border);display:inline-flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:600;color:#64748B;flex-shrink:0;">${t.index}</span>
+            <span style="font-size:13.5px;font-weight:600;color:#0F172A;">${esc(t.label)}<span class="pc-tabular" style="color:#64748B;font-weight:500;">${esc(sc)}</span></span>
+          </div>
           <span class="pc-badge pc-badge-${esc(t.tone)}">${esc(t.status_label)}</span>
         </div>`;
       });
       html += `</div></div>`;
     }
 
-    html += `<div style="padding-top:8px;border-top:1px solid #E2E8F0;display:flex;justify-content:flex-end;">
+    html += `<div style="padding-top:12px;border-top:1px solid var(--pc-border);display:flex;justify-content:flex-end;">
       <a href="${esc(it.view_url)}" class="pc-btn pc-btn-primary">
         <i class="ph-bold ph-eye" aria-hidden="true"></i>
         <span>Открыть просмотр работы &rarr;</span>
@@ -156,7 +182,10 @@
     });
   });
 
-  if (items.length) selectParentAssignment(items[0].submission_id);
+  if (items.length) {
+    const pick = (initialSelected && byId[String(initialSelected)]) ? initialSelected : items[0].submission_id;
+    selectParentAssignment(pick);
+  }
 })();
 </script>
 {% endblock %}

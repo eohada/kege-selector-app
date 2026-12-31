@@ -4495,13 +4495,14 @@ def universal_profile_view(user_id=None):
             for s in subs:
                 parent_subscriptions.append({'child_name': c['name'], 'sub': s})
 
+        from app.parents.routes import format_quiet_hour_str
         prof = UserProfile.query.filter_by(user_id=target_user.id).first()
         stored_prefs = {
             r.event_kind: bool(r.is_enabled)
             for r in UserNotificationPreference.query.filter_by(user_id=target_user.id, role='parent').all()
         }
         parent_notification_prefs = []
-        for kind, label, desc in PARENT_NOTIFICATION_EVENTS:
+        for kind, label, desc, group in PARENT_NOTIFICATION_EVENTS:
             default_val = True
             if prof is not None and hasattr(prof, f'tg_notify_{kind}'):
                 val = getattr(prof, f'tg_notify_{kind}')
@@ -4511,15 +4512,26 @@ def universal_profile_view(user_id=None):
                 'kind': kind,
                 'label': label,
                 'description': desc,
+                'group': group,
                 'enabled': stored_prefs.get(kind, default_val),
             })
 
+        import os
+        tg_bot_username = (
+            os.environ.get('TELEGRAM_BOT_USERNAME')
+            or current_app.config.get('TELEGRAM_BOT_USERNAME')
+            or os.environ.get('TELEGRAM_DEV_BOT_USERNAME')
+            or ''
+        ).strip().lstrip('@')
         context['parent_children'] = parent_children_ctx
         context['parent_total_balance'] = parent_total_balance
         context['parent_subscriptions'] = parent_subscriptions
         context['parent_notification_prefs'] = parent_notification_prefs
-        context['quiet_hours_start'] = (prof.tg_quiet_hours_start if prof else '') or ''
-        context['quiet_hours_end'] = (prof.tg_quiet_hours_end if prof else '') or ''
+        context['quiet_hours_start'] = format_quiet_hour_str(prof.tg_quiet_hours_start if prof else None)
+        context['quiet_hours_end'] = format_quiet_hour_str(prof.tg_quiet_hours_end if prof else None)
+        context['tg_connected'] = bool(prof and prof.telegram_chat_id)
+        context['tg_handle'] = (prof.telegram_id if prof else '') or ''
+        context['tg_bot_username'] = tg_bot_username
         return render_template('sandbox/profile_parent.html', **context)
 
     return render_template('sandbox/profile.html', **context)
@@ -5169,7 +5181,10 @@ def parents_dashboard():
                 all_subs = (
                     Submission.query
                     .join(Assignment, Assignment.assignment_id == Submission.assignment_id)
-                    .options(joinedload(Submission.assignment))
+                    .options(
+                        joinedload(Submission.assignment).joinedload(Assignment.tasks),
+                        joinedload(Submission.answers),
+                    )
                     .filter(
                         Submission.student_id == st.student_id,
                         Assignment.is_active == True,  # noqa: E712
@@ -5190,12 +5205,19 @@ def parents_dashboard():
                     dl = sub.assignment.deadline if sub.assignment else None
                     dl_naive = dl.replace(tzinfo=None) if dl and getattr(dl, 'tzinfo', None) else dl
                     is_ov = bool(dl_naive and dl_naive < now_dt and st_up in {'ASSIGNED', 'IN_PROGRESS', 'RETURNED', 'NEEDS_REVISION'})
+                    total_t = len(sub.assignment.tasks or []) if sub.assignment else 0
+                    done_t = sum(
+                        1 for a in (sub.answers or [])
+                        if (a.value or '').strip() or (a.student_code or '').strip() or a.is_correct is not None
+                    )
+                    pct_t = int(round((done_t / total_t) * 100)) if total_t > 0 else (100 if st_up == 'GRADED' else 0)
+                    row_obj = {'sub': sub, 'is_overdue': is_ov, 'done_tasks': done_t, 'total_tasks': total_t, 'progress_pct': pct_t}
                     if st_up in {'ASSIGNED', 'IN_PROGRESS', 'RETURNED', 'NEEDS_REVISION'}:
                         active_cnt += 1
                         if is_ov:
                             overdue_cnt += 1
                         if len(attention_list) < 6:
-                            attention_list.append({'sub': sub, 'is_overdue': is_ov})
+                            attention_list.append(row_obj)
                     elif st_up in {'SUBMITTED', 'GRADED', 'NEEDS_MANUAL_REVIEW'}:
                         submitted_total += 1
                         if not getattr(sub, 'is_late', False):
@@ -5203,9 +5225,9 @@ def parents_dashboard():
                         if st_up == 'GRADED':
                             graded_cnt += 1
                             if len(graded_list) < 6:
-                                graded_list.append({'sub': sub, 'is_overdue': False})
+                                graded_list.append(row_obj)
                         elif len(attention_list) < 6:
-                            attention_list.append({'sub': sub, 'is_overdue': False})
+                            attention_list.append(row_obj)
                 selected_data['hw_active'] = active_cnt
                 selected_data['hw_overdue'] = overdue_cnt
                 selected_data['hw_graded'] = graded_cnt
@@ -5287,6 +5309,48 @@ def parents_dashboard():
                 selected_data['family_comments'] = [_flc_record(r) for r in flc_rows]
             except Exception:
                 db.session.rollback()
+
+    # Unified activity feed (comments + balance movements + recent lessons) so right column is lively, never 3 empty boxes
+    activity_feed = []
+    for c in selected_data.get('family_comments') or []:
+        activity_feed.append({
+            'kind': 'comment',
+            'title': c.get('author_name') or 'Преподаватель',
+            'body': c.get('body') or '',
+            'date_str': (c.get('created_at') or '')[:10],
+            'tone': 'info',
+            'icon': 'ph-chat-centered-text',
+        })
+    for tx in selected_data.get('recent_transactions') or []:
+        activity_feed.append({
+            'kind': 'balance',
+            'title': tx.reason or 'Изменение баланса',
+            'body': f"{'+' if tx.delta > 0 else ''}{tx.delta} занят. (остаток: {tx.balance_after})",
+            'date_str': tx.created_at.strftime('%Y-%m-%d') if tx.created_at else '',
+            'tone': 'success' if tx.delta > 0 else 'muted',
+            'icon': 'ph-arrow-down-left' if tx.delta > 0 else 'ph-arrow-up-right',
+        })
+    for lr in (selected_data.get('recent_lessons') or [])[:3]:
+        lobj = lr['lesson']
+        b = lr['badge']
+        activity_feed.append({
+            'kind': 'lesson',
+            'title': lobj.topic or f'Урок #{lobj.lesson_id}',
+            'body': f"{b['label']} · {int(lobj.duration or 60)} мин",
+            'date_str': lobj.lesson_date.strftime('%Y-%m-%d') if lobj.lesson_date else '',
+            'tone': b['tone'],
+            'icon': 'ph-chalkboard-teacher',
+        })
+    activity_feed.sort(key=lambda x: x.get('date_str') or '', reverse=True)
+    selected_data['activity_feed'] = activity_feed[:6]
+
+    if selected_data.get('forecast_score') is not None and selected_data.get('target_score'):
+        readiness_pct = max(0, min(100, int(round((float(selected_data['forecast_score']) / float(selected_data['target_score'])) * 100))))
+    elif selected_data.get('course_mastery'):
+        readiness_pct = max(0, min(100, int(selected_data['course_mastery'])))
+    else:
+        readiness_pct = max(0, min(100, int(selected_data.get('completion_pct') or 0)))
+    selected_data['readiness_pct'] = readiness_pct
 
     return render_template(
         'sandbox/parents_dashboard.html',

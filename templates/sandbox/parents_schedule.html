@@ -4,215 +4,170 @@
 {% block sandbox_content %}
 <div class="pc-page" data-parent-schedule-root>
 
-  <!-- HEADER WITH VIEW TOGGLE + ATTENDANCE STATS -->
-  <header class="pc-card">
-    <div class="pc-header-bar">
-      <div class="pc-header-left">
-        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;">
-          <h1 class="pc-page-title">Расписание и уроки</h1>
-          {% include "sandbox/components/_parent_child_switcher.html" %}
-        </div>
-        <div class="pc-meta-row">
-          <span class="pc-badge pc-badge-success">Проведено: {{ attendance_stats.completed }}</span>
-          <span class="pc-badge pc-badge-warning">Опоздания: {{ attendance_stats.late }}</span>
-          <span class="pc-badge pc-badge-danger">Пропуски: {{ attendance_stats.missed }}</span>
-        </div>
-      </div>
+  <!-- COMPACT SINGLE-ROW TOOLBAR (NO duplicate white header box!) -->
+  <div class="pc-toolbar">
+    <div class="pc-toolbar-left">
+      {% include "sandbox/components/_parent_child_switcher.html" %}
 
-      <div class="pc-header-actions">
-        <div class="pc-tabs" role="tablist" aria-label="Режим отображения">
-          <a href="{{ url_for('main.parents_schedule', student_id=selected_child.user_id if selected_child else None, view='week', week=week_offset) }}"
-             class="pc-tab {% if view_mode == 'week' %}is-active{% endif %}">Неделя</a>
-          <a href="{{ url_for('main.parents_schedule', student_id=selected_child.user_id if selected_child else None, view='history') }}"
-             class="pc-tab {% if view_mode == 'history' %}is-active{% endif %}">Список и история</a>
-        </div>
-        {% if upcoming_lessons %}
-        <button type="button" class="pc-btn pc-btn-primary" onclick="openScheduleRescheduleModal()">
-          <i class="ph-bold ph-arrows-clockwise" aria-hidden="true"></i>
-          <span>Запросить перенос</span>
-        </button>
-        {% elif selected_child %}
-        <button type="button" class="pc-btn pc-btn-soft" onclick="window.ParentModals.openContact('Перенос и расписание', {{ selected_child.user_id }})">
-          <i class="ph-bold ph-chat-circle-dots" aria-hidden="true"></i>
-          <span>Запросить занятие</span>
-        </button>
-        {% endif %}
+      {% if view_mode == 'week' %}
+      <div style="display:inline-flex;align-items:center;gap:4px;background:#FFFFFF;border:1px solid var(--pc-border-strong);border-radius:11px;padding:3px;">
+        <a href="{{ url_for('main.parents_schedule', student_id=selected_child.user_id if selected_child else None, view='week', week=week_offset - 1) }}" class="pc-btn pc-btn-sm" style="border:0;box-shadow:none;padding:5px 8px;" aria-label="Предыдущая неделя">
+          <i class="ph-bold ph-caret-left"></i>
+        </a>
+        <a href="{{ url_for('main.parents_schedule', student_id=selected_child.user_id if selected_child else None, view='week', week=0) }}" class="pc-btn pc-btn-sm" style="border:0;box-shadow:none;padding:5px 10px;">
+          Сегодня
+        </a>
+        <a href="{{ url_for('main.parents_schedule', student_id=selected_child.user_id if selected_child else None, view='week', week=week_offset + 1) }}" class="pc-btn pc-btn-sm" style="border:0;box-shadow:none;padding:5px 8px;" aria-label="Следующая неделя">
+          <i class="ph-bold ph-caret-right"></i>
+        </a>
+      </div>
+      <strong class="pc-tabular" style="font-size:14.5px;font-weight:700;color:#0F172A;letter-spacing:-0.015em;">{{ week_label }}</strong>
+      {% endif %}
+
+      <div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;">
+        <span class="pc-badge pc-badge-success pc-tabular">Проведено: {{ attendance_stats.completed }}</span>
+        <span class="pc-badge pc-badge-warning pc-tabular">Опоздания: {{ attendance_stats.late }}</span>
+        <span class="pc-badge pc-badge-danger pc-tabular">Пропуски: {{ attendance_stats.missed }}</span>
       </div>
     </div>
-  </header>
+
+    <div class="pc-toolbar-right">
+      {% if view_mode == 'week' %}
+      <label class="pc-toggle-pill" for="pc-toggle-deadlines">
+        <span>Дедлайны ДЗ</span>
+        <span class="pc-switch">
+          <input type="checkbox" id="pc-toggle-deadlines" checked onchange="toggleScheduleDeadlines(this.checked)">
+          <span class="pc-switch-track"><span class="pc-switch-thumb"></span></span>
+        </span>
+      </label>
+      {% endif %}
+
+      <div class="pc-tabs" role="tablist" aria-label="Режим отображения">
+        <a href="{{ url_for('main.parents_schedule', student_id=selected_child.user_id if selected_child else None, view='week', week=week_offset) }}"
+           class="pc-tab {% if view_mode == 'week' %}is-active{% endif %}">Неделя</a>
+        <a href="{{ url_for('main.parents_schedule', student_id=selected_child.user_id if selected_child else None, view='history') }}"
+           class="pc-tab {% if view_mode == 'history' %}is-active{% endif %}">Список и история</a>
+      </div>
+
+      {% if upcoming_lessons %}
+      <button type="button" class="pc-btn pc-btn-primary" onclick="openScheduleRescheduleModal()">
+        <i class="ph-bold ph-arrows-clockwise" aria-hidden="true"></i>
+        <span>Перенос</span>
+      </button>
+      {% elif selected_child %}
+      <button type="button" class="pc-btn pc-btn-primary" onclick="window.ParentModals.openContact('Перенос и расписание', {{ selected_child.user_id }})">
+        <i class="ph-bold ph-plus" aria-hidden="true"></i>
+        <span>Запросить занятие</span>
+      </button>
+      {% endif %}
+    </div>
+  </div>
 
   {% if view_mode == 'week' %}
-  <!-- WEEK CALENDAR + RIGHT LESSON DETAIL PANEL -->
-  <div class="pc-grid-8-4">
-    <section class="pc-card">
-      <div class="pc-card-head">
-        <div style="display:flex;align-items:center;gap:8px;">
-          <a href="{{ url_for('main.parents_schedule', student_id=selected_child.user_id if selected_child else None, view='week', week=week_offset - 1) }}" class="pc-btn pc-btn-sm" aria-label="Предыдущая неделя">
-            <i class="ph-bold ph-caret-left"></i>
-          </a>
-          <strong style="font-size:14px;font-weight:800;color:#0F172A;">{{ week_label }}</strong>
-          <a href="{{ url_for('main.parents_schedule', student_id=selected_child.user_id if selected_child else None, view='week', week=week_offset + 1) }}" class="pc-btn pc-btn-sm" aria-label="Следующая неделя">
-            <i class="ph-bold ph-caret-right"></i>
-          </a>
-        </div>
-        {% if week_offset != 0 %}
-        <a href="{{ url_for('main.parents_schedule', student_id=selected_child.user_id if selected_child else None, view='week', week=0) }}" class="pc-btn pc-btn-sm">Текущая неделя</a>
-        {% endif %}
+  <!-- MOBILE DAY STRIP (390px) -->
+  <div class="pc-mobile-days" id="pc-mobile-days" role="tablist" aria-label="Дни недели">
+    {% for day in week_days %}
+    <button type="button"
+            class="pc-mobile-day-pill {% if day.is_today or (loop.first and not (week_days|selectattr('is_today')|list)) %}is-active{% endif %} {% if day.lessons or day.deadlines %}has-events{% endif %}"
+            data-mobile-day="{{ day.iso }}"
+            onclick="selectMobileScheduleDay('{{ day.iso }}')">
+      <span>{{ day.day_name }}</span>
+      <strong>{{ day.day_num }}</strong>
+      <span class="pc-mobile-dot" aria-hidden="true"></span>
+    </button>
+    {% endfor %}
+  </div>
+
+  <!-- 100% FULL-WIDTH 7-DAY GRID (ZERO permanent empty right column!) -->
+  <div class="pc-week-grid">
+    {% set has_today = (week_days|selectattr('is_today')|list|length > 0) %}
+    {% for day in week_days %}
+    <div class="pc-day-col {% if day.is_today %}is-today{% endif %} {% if day.is_today or (loop.first and not has_today) %}is-mobile-active{% endif %}"
+         data-day-col="{{ day.iso }}">
+      <div class="pc-day-head">
+        <span>{{ day.day_name }}</span>
+        <span class="pc-day-num">{{ day.day_num }} {{ day.month_short }}</span>
       </div>
 
-      <div class="pc-week-grid">
-        {% for day in week_days %}
-        <div class="pc-day-col {% if day.is_today %}is-today{% endif %}">
-          <div class="pc-day-head">
-            <span>{{ day.day_name }}</span>
-            <span>{{ day.day_num }} {{ day.month_short }}</span>
-          </div>
-          {% for l in day.lessons %}
-          <button type="button" class="pc-event-chip tone-{{ l.badge.tone }}" data-lesson-btn="{{ l.lesson_id }}" onclick="selectParentLesson({{ l.lesson_id }})">
-            <span style="font-size:11px;font-weight:800;color:#4F46E5;">{{ l.time_label }} · {{ l.duration }} мин</span>
-            <span style="font-size:12px;font-weight:800;color:#0F172A;line-height:1.25;">{{ l.topic }}</span>
-            <span class="pc-badge pc-badge-{{ l.badge.tone }}" style="align-self:flex-start;margin-top:2px;">{{ l.badge.label }}</span>
-          </button>
-          {% endfor %}
-          {% for dl in day.deadlines %}
-          <a href="{{ dl.url }}" class="pc-deadline-chip" title="Дедлайн домашнего задания">
-            ДЗ до {{ dl.time }}: {{ dl.title }}
-          </a>
-          {% endfor %}
-          {% if not day.lessons and not day.deadlines %}
-          <div style="font-size:11px;font-weight:600;color:#94A3B8;margin:auto 0;text-align:center;">Нет событий</div>
-          {% endif %}
-        </div>
-        {% endfor %}
-      </div>
-    </section>
+      {% for l in day.lessons %}
+      <button type="button"
+              class="pc-event-chip tone-{{ l.badge.tone }}"
+              data-lesson-btn="{{ l.lesson_id }}"
+              onclick="openLessonDrawer({{ l.lesson_id }})">
+        <span class="pc-event-time">{{ l.time_label }} · {{ l.duration }} мин</span>
+        <span class="pc-event-title">{{ l.topic }}</span>
+        <span class="pc-badge pc-badge-{{ l.badge.tone }}" style="align-self:flex-start;">{{ l.badge.label }}</span>
+      </button>
+      {% endfor %}
 
-    <!-- RIGHT CONTEXT DETAIL PANEL -->
-    <aside class="pc-col">
-      <section class="pc-card" id="pc-lesson-detail-panel">
-        <h2 class="pc-card-title" style="margin-bottom:10px;">
-          <i class="ph-bold ph-info" aria-hidden="true"></i>
-          <span>Детали урока</span>
-        </h2>
-        <div id="pc-lesson-detail-body" class="pc-empty">
-          Выберите любое занятие в календаре слева, чтобы увидеть статус, длительность, публичные итоги и комментарий преподавателя.
-        </div>
-      </section>
-
-      {% if reschedule_requests %}
-      <section class="pc-card">
-        <h2 class="pc-card-title" style="margin-bottom:12px;">
-          <i class="ph-bold ph-arrows-clockwise" aria-hidden="true"></i>
-          <span>Запросы на перенос</span>
-        </h2>
-        <div style="display:flex;flex-direction:column;gap:8px;">
-          {% for req in reschedule_requests[:5] %}
-          <div class="pc-row" style="align-items:flex-start;">
-            <div class="pc-row-main">
-              <div class="pc-row-title">{{ req.lesson.topic if req.lesson and req.lesson.topic else ('Урок #' ~ req.lesson_id) }}</div>
-              <div class="pc-row-sub">{{ req.comment }}</div>
-              {% if req.teacher_response %}
-              <div class="pc-row-sub" style="color:#4F46E5;">Ответ: {{ req.teacher_response }}</div>
-              {% endif %}
-            </div>
-            <span class="pc-badge {% if req.status == 'approved' %}pc-badge-success{% elif req.status == 'declined' %}pc-badge-danger{% elif req.status == 'cancelled' %}pc-badge-muted{% else %}pc-badge-warning{% endif %}">
-              {% if req.status == 'approved' %}Одобрен{% elif req.status == 'declined' %}Отклонён{% elif req.status == 'cancelled' %}Отменён{% else %}На рассмотрении{% endif %}
-            </span>
-          </div>
-          {% endfor %}
-        </div>
-      </section>
+      {% if not day.lessons %}
+      <div style="font-size:12px;color:#CBD5E1;font-weight:500;margin:auto 0;text-align:center;">—</div>
       {% endif %}
-    </aside>
+
+      {% if day.deadlines %}
+      <div class="pc-dl-summary-wrap" data-dl-group>
+        <button type="button" class="pc-dl-summary-chip" onclick="toggleDeadlinePopover(event, '{{ day.iso }}')">
+          <span style="display:inline-flex;align-items:center;gap:5px;">
+            <i class="ph-bold ph-clock-countdown" aria-hidden="true"></i>
+            <span>ДЗ: {{ day.deadlines|length }}</span>
+          </span>
+          <i class="ph-bold ph-caret-up" aria-hidden="true"></i>
+        </button>
+        <div class="pc-dl-popover" id="pc-dl-pop-{{ day.iso }}" hidden>
+          {% for dl in day.deadlines %}
+          <a href="{{ dl.url }}" class="pc-dl-popover-item">
+            <div style="font-weight:600;color:#92400E;font-size:11px;">до {{ dl.time }}</div>
+            <div style="margin-top:1px;">{{ dl.title }}</div>
+          </a>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+    {% endfor %}
   </div>
 
   {% else %}
-  <!-- LIST & HISTORY VIEW -->
-  <div class="pc-grid-8-4">
-    <div class="pc-col">
-      <section class="pc-card">
-        <div class="pc-card-head">
-          <h2 class="pc-card-title">
-            <i class="ph-bold ph-calendar-check" aria-hidden="true"></i>
-            <span>Предстоящие занятия ({{ upcoming_lessons|length }})</span>
-          </h2>
-        </div>
-        {% if upcoming_lessons %}
-        <div style="display:flex;flex-direction:column;gap:8px;">
-          {% for l in upcoming_lessons %}
-          <div class="pc-row">
-            <div class="pc-row-main">
-              <div class="pc-row-title">{{ l.topic }}</div>
-              <div class="pc-row-sub">{{ l.date_label }} · {{ l.duration }} мин · {{ l.subject }}</div>
-            </div>
-            <div style="display:flex;align-items:center;gap:8px;">
-              <span class="pc-badge pc-badge-{{ l.badge.tone }}">{{ l.badge.label }}</span>
-              {% if l.can_reschedule %}
-              <button type="button" class="pc-btn pc-btn-sm" onclick="openScheduleRescheduleModal({{ l.lesson_id }})">Перенос</button>
-              {% endif %}
-            </div>
+  <!-- FULL-WIDTH LIST & HISTORY VIEW -->
+  <div class="pc-col">
+    {% if upcoming_lessons or reschedule_requests %}
+    <section class="pc-card">
+      <div class="pc-card-head">
+        <h2 class="pc-card-title">
+          <span class="pc-card-title-icon"><i class="ph-bold ph-calendar-check" aria-hidden="true"></i></span>
+          <span>Предстоящие занятия ({{ upcoming_lessons|length }})</span>
+        </h2>
+      </div>
+      {% if upcoming_lessons %}
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        {% for l in upcoming_lessons %}
+        <div class="pc-row" style="cursor:pointer;" onclick="openLessonDrawer({{ l.lesson_id }})">
+          <div class="pc-row-main">
+            <div class="pc-row-title">{{ l.topic }}</div>
+            <div class="pc-row-sub pc-tabular">{{ l.date_label }} · {{ l.duration }} мин · {{ l.subject }}</div>
           </div>
-          {% endfor %}
-        </div>
-        {% else %}
-        <div class="pc-empty">Предстоящих занятий пока не назначено.</div>
-        {% endif %}
-      </section>
-
-      <section class="pc-card">
-        <div class="pc-card-head">
-          <h2 class="pc-card-title">
-            <i class="ph-bold ph-clock-counter-clockwise" aria-hidden="true"></i>
-            <span>История уроков ({{ past_lessons|length }})</span>
-          </h2>
-        </div>
-        {% if past_lessons %}
-        <div style="display:flex;flex-direction:column;gap:10px;">
-          {% for item in past_lessons %}
-          {% set l = item.lesson %}
-          {% set b = item.badge %}
-          {% set oc = item.outcome %}
-          <div style="padding:14px 16px;border-radius:12px;background:#F8FAFC;border:1px solid #E2E8F0;display:flex;flex-direction:column;gap:8px;">
-            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
-              <div>
-                <div style="font-size:14px;font-weight:800;color:#0F172A;">{{ l.topic or ('Урок #' ~ l.lesson_id) }}</div>
-                <div style="font-size:12px;font-weight:600;color:#64748B;">
-                  {{ l.lesson_date|user_dt_label('%d.%m.%Y %H:%M') if l.lesson_date else 'Без даты' }} · {{ l.duration or 60 }} мин
-                </div>
-              </div>
-              <span class="pc-badge pc-badge-{{ b.tone }}">{{ b.label }}</span>
-            </div>
-            {% if oc and (oc.covered or oc.mastery or oc.next_action or oc.homework_assigned) %}
-            <div style="display:flex;flex-wrap:wrap;gap:6px;">
-              {% if oc.covered %}<span class="pc-badge pc-badge-muted">Пройдено: {{ oc.covered }}</span>{% endif %}
-              {% if oc.mastery %}<span class="pc-badge pc-badge-muted">Усвоение: {{ oc.mastery }}</span>{% endif %}
-              {% if oc.next_action %}<span class="pc-badge pc-badge-muted">Следующий шаг: {{ oc.next_action }}</span>{% endif %}
-              {% if oc.homework_assigned %}<span class="pc-badge pc-badge-info">Выдано ДЗ</span>{% endif %}
-            </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="pc-badge pc-badge-{{ l.badge.tone }}">{{ l.badge.label }}</span>
+            {% if l.can_reschedule %}
+            <button type="button" class="pc-btn pc-btn-sm" onclick="event.stopPropagation();openScheduleRescheduleModal({{ l.lesson_id }})">Перенос</button>
             {% endif %}
           </div>
-          {% endfor %}
         </div>
-        {% else %}
-        <div class="pc-empty">История проведённых занятий пока пуста.</div>
-        {% endif %}
-      </section>
-    </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="pc-empty">Предстоящих занятий пока не назначено.</div>
+      {% endif %}
 
-    <aside class="pc-col">
-      <section class="pc-card">
-        <h2 class="pc-card-title" style="margin-bottom:12px;">
-          <i class="ph-bold ph-arrows-clockwise" aria-hidden="true"></i>
-          <span>Запросы на перенос ({{ reschedule_requests|length }})</span>
-        </h2>
-        {% if reschedule_requests %}
+      {% if reschedule_requests %}
+      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--pc-border);">
+        <div class="pc-pref-group-label" style="padding-top:0;">Запросы на перенос ({{ reschedule_requests|length }})</div>
         <div style="display:flex;flex-direction:column;gap:8px;">
           {% for req in reschedule_requests %}
-          <div class="pc-row" style="align-items:flex-start;">
+          <div class="pc-row">
             <div class="pc-row-main">
               <div class="pc-row-title">{{ req.lesson.topic if req.lesson and req.lesson.topic else ('Урок #' ~ req.lesson_id) }}</div>
-              <div class="pc-row-sub">{{ req.comment }}</div>
-              {% if req.teacher_response %}<div class="pc-row-sub" style="color:#4F46E5;">Ответ: {{ req.teacher_response }}</div>{% endif %}
+              <div class="pc-row-sub">{{ req.comment }}{% if req.teacher_response %} · Ответ: {{ req.teacher_response }}{% endif %}</div>
             </div>
             <span class="pc-badge {% if req.status == 'approved' %}pc-badge-success{% elif req.status == 'declined' %}pc-badge-danger{% elif req.status == 'cancelled' %}pc-badge-muted{% else %}pc-badge-warning{% endif %}">
               {% if req.status == 'approved' %}Одобрен{% elif req.status == 'declined' %}Отклонён{% elif req.status == 'cancelled' %}Отменён{% else %}На рассмотрении{% endif %}
@@ -220,62 +175,172 @@
           </div>
           {% endfor %}
         </div>
-        {% else %}
-        <div class="pc-empty">Активных запросов на перенос нет.</div>
-        {% endif %}
-      </section>
-    </aside>
+      </div>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    <section class="pc-card pc-card-flush">
+      <div class="pc-card-head" style="padding:18px 22px 12px;margin-bottom:0;">
+        <h2 class="pc-card-title">
+          <span class="pc-card-title-icon is-emerald"><i class="ph-bold ph-clock-counter-clockwise" aria-hidden="true"></i></span>
+          <span>История уроков ({{ past_lessons|length }})</span>
+        </h2>
+      </div>
+      {% if past_lessons %}
+      <div class="pc-table-wrap">
+        <table class="pc-table">
+          <thead>
+            <tr>
+              <th>Дата</th>
+              <th>Тема занятия</th>
+              <th>Длит.</th>
+              <th>Итог</th>
+              <th style="text-align:right;">Статус</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in past_lessons %}
+            {% set l = item.lesson %}
+            {% set b = item.badge %}
+            {% set oc = item.outcome %}
+            <tr style="cursor:pointer;" onclick="openLessonDrawer({{ l.lesson_id }})">
+              <td class="pc-tabular" style="white-space:nowrap;color:#64748B;">
+                {{ l.lesson_date|user_dt_label('%d.%m.%Y %H:%M') if l.lesson_date else '—' }}
+              </td>
+              <td style="font-weight:600;color:#0F172A;">{{ l.topic or ('Урок #' ~ l.lesson_id) }}</td>
+              <td class="pc-tabular" style="white-space:nowrap;">{{ l.duration or 60 }} мин</td>
+              <td style="color:#475569;max-width:320px;">
+                {% if oc and (oc.covered or oc.mastery) %}
+                  {{ oc.covered or oc.mastery }}
+                {% else %}
+                  <span style="color:#94A3B8;">—</span>
+                {% endif %}
+              </td>
+              <td style="text-align:right;white-space:nowrap;">
+                <span class="pc-badge pc-badge-{{ b.tone }}">{{ b.label }}</span>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div style="padding:22px;"><div class="pc-empty">История проведённых занятий пока пуста.</div></div>
+      {% endif %}
+    </section>
   </div>
   {% endif %}
+</div>
+
+<!-- RIGHT SLIDE-OVER LESSON DRAWER (440px, z-index 9999) -->
+<div id="pc-lesson-drawer-backdrop" class="pc-drawer-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="pc-drawer-title" onclick="if(event.target===this) closeLessonDrawer()">
+  <div class="pc-drawer">
+    <div class="pc-drawer-head">
+      <div style="min-width:0;">
+        <div id="pc-drawer-badge-slot" style="margin-bottom:6px;"></div>
+        <h3 id="pc-drawer-title" style="margin:0;font-size:18px;font-weight:700;color:#0F172A;line-height:1.25;">Урок</h3>
+        <div id="pc-drawer-meta" class="pc-card-sub pc-tabular" style="margin-top:4px;"></div>
+      </div>
+      <button type="button" class="pc-modal-close" style="position:static;flex-shrink:0;" onclick="closeLessonDrawer()" aria-label="Закрыть">
+        <i class="ph-bold ph-x"></i>
+      </button>
+    </div>
+    <div class="pc-drawer-body" id="pc-drawer-body"></div>
+    <div class="pc-drawer-foot" id="pc-drawer-foot"></div>
+  </div>
 </div>
 
 <script>
 (function() {
   const lessonsMap = {{ lessons_detail_json|safe }};
   const upcomingList = {{ upcoming_lessons|tojson }};
+  const selectedChildUserId = {{ (selected_child.user_id if selected_child else None)|tojson }};
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   }
   window.openScheduleRescheduleModal = function(lessonId) {
+    closeLessonDrawer();
     if (window.ParentModals) window.ParentModals.openReschedule(upcomingList, lessonId);
   };
-  window.selectParentLesson = function(lessonId) {
+  window.toggleScheduleDeadlines = function(show) {
+    document.querySelectorAll('[data-dl-group]').forEach((el) => {
+      el.style.display = show ? '' : 'none';
+    });
+  };
+  window.toggleDeadlinePopover = function(ev, iso) {
+    ev.stopPropagation();
+    const pop = document.getElementById('pc-dl-pop-' + iso);
+    if (!pop) return;
+    const willOpen = pop.hidden;
+    document.querySelectorAll('.pc-dl-popover').forEach((p) => { p.hidden = true; });
+    pop.hidden = !willOpen;
+  };
+  document.addEventListener('click', () => {
+    document.querySelectorAll('.pc-dl-popover').forEach((p) => { p.hidden = true; });
+  });
+  window.selectMobileScheduleDay = function(iso) {
+    document.querySelectorAll('[data-mobile-day]').forEach((b) => b.classList.toggle('is-active', b.dataset.mobileDay === iso));
+    document.querySelectorAll('[data-day-col]').forEach((col) => col.classList.toggle('is-mobile-active', col.dataset.dayCol === iso));
+  };
+
+  window.openLessonDrawer = function(lessonId) {
     const d = lessonsMap[String(lessonId)];
-    const body = document.getElementById('pc-lesson-detail-body');
-    if (!d || !body) return;
+    const backdrop = document.getElementById('pc-lesson-drawer-backdrop');
+    if (!d || !backdrop) return;
     document.querySelectorAll('[data-lesson-btn]').forEach((el) => {
       el.classList.toggle('is-active', Number(el.dataset.lessonBtn) === Number(lessonId));
     });
-    let html = `<div style="display:flex;flex-direction:column;gap:12px;text-align:left;">`;
-    html += `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
-      <strong style="font-size:15px;font-weight:900;color:#0F172A;">${esc(d.topic)}</strong>
-      <span class="pc-badge pc-badge-${esc(d.badge.tone)}">${esc(d.badge.label)}</span>
-    </div>`;
-    html += `<div style="font-size:13px;font-weight:600;color:#475569;">${esc(d.date_label)} · ${esc(d.duration)} мин · ${esc(d.subject)}</div>`;
-    if (d.outcome && (d.outcome.covered || d.outcome.mastery || d.outcome.next_action)) {
-      html += `<div style="padding:12px;border-radius:12px;background:#F8FAFC;border:1px solid #E2E8F0;display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:#334155;">`;
-      if (d.outcome.covered) html += `<div><strong>Пройдено:</strong> ${esc(d.outcome.covered)}</div>`;
-      if (d.outcome.mastery) html += `<div><strong>Усвоение:</strong> ${esc(d.outcome.mastery)}</div>`;
-      if (d.outcome.next_action) html += `<div><strong>Следующий шаг:</strong> ${esc(d.outcome.next_action)}</div>`;
-      html += `</div>`;
+    document.getElementById('pc-drawer-badge-slot').innerHTML =
+      `<span class="pc-badge pc-badge-${esc(d.badge.tone)}">${esc(d.badge.label)}</span>`;
+    document.getElementById('pc-drawer-title').textContent = d.topic;
+    document.getElementById('pc-drawer-meta').textContent = `${d.date_label} · ${d.duration} мин · ${d.subject}`;
+
+    let bodyHtml = '';
+    if (d.outcome && (d.outcome.covered || d.outcome.mastery || d.outcome.next_action || d.outcome.homework_assigned)) {
+      bodyHtml += `<div style="padding:14px 16px;border-radius:14px;background:var(--pc-surface-2);border:1px solid var(--pc-border);display:flex;flex-direction:column;gap:8px;font-size:13px;color:#334155;">`;
+      bodyHtml += `<div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:#64748B;">Итоги занятия</div>`;
+      if (d.outcome.covered) bodyHtml += `<div><strong style="color:#0F172A;">Пройдено:</strong> ${esc(d.outcome.covered)}</div>`;
+      if (d.outcome.mastery) bodyHtml += `<div><strong style="color:#0F172A;">Усвоение:</strong> ${esc(d.outcome.mastery)}</div>`;
+      if (d.outcome.next_action) bodyHtml += `<div><strong style="color:#0F172A;">Следующий шаг:</strong> ${esc(d.outcome.next_action)}</div>`;
+      if (d.outcome.homework_assigned) bodyHtml += `<div><span class="pc-badge pc-badge-info">По уроку выдано ДЗ</span></div>`;
+      bodyHtml += `</div>`;
     }
     if (d.family_comment) {
-      html += `<div style="padding:12px;border-radius:12px;background:#EEF2FF;border:1px solid #C7D2FE;font-size:12.5px;color:#1E1B4B;">
-        <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:#4338CA;margin-bottom:4px;">Комментарий преподавателя</div>
-        <div>${esc(d.family_comment)}</div>
+      bodyHtml += `<div style="padding:14px 16px;border-radius:14px;background:#EEF2FF;border:1px solid rgba(79,70,229,0.18);font-size:13px;color:#1E1B4B;line-height:1.5;">
+        <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:#4338CA;margin-bottom:5px;">Комментарий преподавателя</div>
+        <div style="white-space:pre-line;">${esc(d.family_comment)}</div>
       </div>`;
     }
-    if (d.can_reschedule) {
-      html += `<div><button type="button" class="pc-btn pc-btn-primary pc-btn-sm" onclick="openScheduleRescheduleModal(${d.lesson_id})">Запросить перенос этого урока</button></div>`;
+    if (!bodyHtml) {
+      bodyHtml = `<div class="pc-empty">Преподаватель ещё не добавил публичные итоги к этому занятию.</div>`;
     }
-    html += `</div>`;
-    body.className = '';
-    body.innerHTML = html;
+    document.getElementById('pc-drawer-body').innerHTML = bodyHtml;
+
+    let footHtml = '';
+    if (selectedChildUserId) {
+      footHtml += `<button type="button" class="pc-btn pc-btn-soft" onclick="closeLessonDrawer();window.ParentModals.openContact('Перенос и расписание', ${selectedChildUserId})">Связаться с преподавателем</button>`;
+    }
+    if (d.can_reschedule) {
+      footHtml += `<button type="button" class="pc-btn pc-btn-primary" onclick="openScheduleRescheduleModal(${d.lesson_id})">Запросить перенос</button>`;
+    }
+    document.getElementById('pc-drawer-foot').innerHTML = footHtml;
+
+    backdrop.hidden = false;
+    requestAnimationFrame(() => backdrop.classList.add('is-open'));
   };
-  // Auto-select first lesson on the week if present
-  const firstBtn = document.querySelector('[data-lesson-btn]');
-  if (firstBtn) selectParentLesson(firstBtn.dataset.lessonBtn);
+
+  window.closeLessonDrawer = function() {
+    const backdrop = document.getElementById('pc-lesson-drawer-backdrop');
+    if (!backdrop) return;
+    backdrop.classList.remove('is-open');
+    setTimeout(() => { backdrop.hidden = true; }, 180);
+  };
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeLessonDrawer();
+  });
 
   window.__pcSoftRefresh = async function() {
     try {

@@ -3,57 +3,119 @@
 
 {% block sandbox_content %}
 <div class="pc-page">
-  <header class="pc-card">
-    <div class="pc-header-bar">
-      <div class="pc-header-left">
-        <h1 class="pc-page-title">Справка и ответы на вопросы</h1>
-        <div class="pc-meta-row">
-          <span>Привязка профилей, расписание, домашние задания, уведомления и баланс</span>
-        </div>
-      </div>
-      <div class="pc-header-actions">
-        <a href="{{ url_for('main.parents_dashboard') }}" class="pc-btn pc-btn-primary">
-          <i class="ph-bold ph-arrow-left" aria-hidden="true"></i><span>Вернуться в обзор</span>
-        </a>
-      </div>
+
+  <!-- COMPACT TOOLBAR (NO duplicate white header box!) -->
+  <div class="pc-toolbar">
+    <div class="pc-toolbar-left">
+      <span class="pc-card-sub" style="margin:0;">Ответы на частые вопросы о привязке, расписании, оценках, оплате и уведомлениях</span>
     </div>
-  </header>
+    <div class="pc-toolbar-right">
+      <a href="{{ url_for('main.parents_dashboard') }}" class="pc-btn">
+        <i class="ph-bold ph-arrow-left" aria-hidden="true"></i>
+        <span>Вернуться в обзор</span>
+      </a>
+    </div>
+  </div>
 
-  <section class="pc-grid-2">
-    <article class="pc-card" style="display:flex;flex-direction:column;gap:10px;">
-      <span class="pc-kpi-icon"><i class="ph-bold ph-key" aria-hidden="true"></i></span>
-      <h2 style="margin:0;font-size:15px;font-weight:800;color:#0F172A;">Как привязать профиль ребёнка?</h2>
-      <p style="margin:0;font-size:13px;font-weight:600;color:#475569;line-height:1.5;">
-        В целях безопасности привязка возможна только по уникальному 6-значному коду из раздела «Профиль» в кабинете ученика или по персональной ссылке-приглашению от преподавателя.
-      </p>
-    </article>
+  <!-- 2-COLUMN HELP CENTER (8 + 4) -->
+  <div class="pc-grid-8-4">
+    <div class="pc-faq-list">
+      <details class="pc-faq-item" open>
+        <summary>
+          <span class="pc-card-title-icon"><i class="ph-bold ph-key" aria-hidden="true"></i></span>
+          <span>Как привязать профиль ребёнка по коду?</span>
+          <i class="ph-bold ph-caret-down pc-faq-chevron" aria-hidden="true"></i>
+        </summary>
+        <div class="pc-faq-body">
+          <p style="margin:0;">В целях безопасности привязка возможна только по уникальному 6-значному коду из раздела «Профиль» в кабинете ученика или по персональному приглашению преподавателя.</p>
+          <div>
+            <button type="button" class="pc-btn pc-btn-soft pc-btn-sm" onclick="window.ParentModals.openLink()">Привязать ребёнка</button>
+          </div>
+        </div>
+      </details>
 
-    <article class="pc-card" style="display:flex;flex-direction:column;gap:10px;">
-      <span class="pc-kpi-icon is-emerald"><i class="ph-bold ph-calendar-blank" aria-hidden="true"></i></span>
-      <h2 style="margin:0;font-size:15px;font-weight:800;color:#0F172A;">Как посмотреть расписание и запросить перенос?</h2>
-      <p style="margin:0;font-size:13px;font-weight:600;color:#475569;line-height:1.5;">
-        В разделе «Расписание и уроки» доступны календарь на неделю и история проведённых занятий с посещаемостью. Для любого предстоящего урока можно отправить запрос на перенос преподавателю.
-      </p>
-      <a href="{{ url_for('main.parents_schedule') }}" class="pc-btn pc-btn-sm" style="align-self:flex-start;">Открыть расписание &rarr;</a>
-    </article>
+      <details class="pc-faq-item">
+        <summary>
+          <span class="pc-card-title-icon is-emerald"><i class="ph-bold ph-calendar-blank" aria-hidden="true"></i></span>
+          <span>Как посмотреть расписание и запросить перенос урока?</span>
+          <i class="ph-bold ph-caret-down pc-faq-chevron" aria-hidden="true"></i>
+        </summary>
+        <div class="pc-faq-body">
+          <p style="margin:0;">В разделе «Расписание и уроки» доступны недельная сетка и полная история проведённых занятий с отметками посещаемости. Нажмите на любой урок, чтобы открыть его детали — для предстоящих занятий доступна кнопка «Запросить перенос».</p>
+          <div>
+            <a href="{{ url_for('main.parents_schedule') }}" class="pc-btn pc-btn-sm">Открыть расписание &rarr;</a>
+          </div>
+        </div>
+      </details>
 
-    <article class="pc-card" style="display:flex;flex-direction:column;gap:10px;">
-      <span class="pc-kpi-icon"><i class="ph-bold ph-chart-line-up" aria-hidden="true"></i></span>
-      <h2 style="margin:0;font-size:15px;font-weight:800;color:#0F172A;">Откуда берутся оценки и прогноз балла?</h2>
-      <p style="margin:0;font-size:13px;font-weight:600;color:#475569;line-height:1.5;">
-        Все показатели формируются автоматически по завершённым урокам, проверенным домашним заданиям и пробникам. Вы можете открыть любую работу ребёнка в режиме просмотра без риска изменить ответы.
-      </p>
-      <a href="{{ url_for('parents.parents_progress') }}" class="pc-btn pc-btn-sm" style="align-self:flex-start;">Открыть успеваемость &rarr;</a>
-    </article>
+      <details class="pc-faq-item">
+        <summary>
+          <span class="pc-card-title-icon"><i class="ph-bold ph-chart-line-up" aria-hidden="true"></i></span>
+          <span>Как рассчитываются оценки и прогноз балла?</span>
+          <i class="ph-bold ph-caret-down pc-faq-chevron" aria-hidden="true"></i>
+        </summary>
+        <div class="pc-faq-body">
+          <p style="margin:0;">Все показатели формируются автоматически по проверенным домашним заданиям, пробникам и завершённым занятиям. Вы можете безопасно открыть любую работу ребёнка в режиме просмотра без риска изменить его ответы.</p>
+          <div>
+            <a href="{{ url_for('parents.parents_progress') }}" class="pc-btn pc-btn-sm">Открыть успеваемость &rarr;</a>
+          </div>
+        </div>
+      </details>
 
-    <article class="pc-card" style="display:flex;flex-direction:column;gap:10px;">
-      <span class="pc-kpi-icon is-amber"><i class="ph-bold ph-bell-ringing" aria-hidden="true"></i></span>
-      <h2 style="margin:0;font-size:15px;font-weight:800;color:#0F172A;">Как настроить уведомления и тихие часы?</h2>
-      <p style="margin:0;font-size:13px;font-weight:600;color:#475569;line-height:1.5;">
-        В разделе «Профиль и уведомления» можно подключить Telegram и индивидуально настроить события (уроки, проверка ДЗ, комментарии преподавателя, низкий баланс) и тихие часы.
-      </p>
-      <a href="/workspace/profile" class="pc-btn pc-btn-sm" style="align-self:flex-start;">Перейти в профиль &rarr;</a>
-    </article>
-  </section>
+      <details class="pc-faq-item">
+        <summary>
+          <span class="pc-card-title-icon is-emerald"><i class="ph-bold ph-wallet" aria-hidden="true"></i></span>
+          <span>Как работает баланс занятий и списания?</span>
+          <i class="ph-bold ph-caret-down pc-faq-chevron" aria-hidden="true"></i>
+        </summary>
+        <div class="pc-faq-body">
+          <p style="margin:0;">Списание происходит автоматически после подтверждённого проведения урока. В разделе «Финансы» учитываются активные тарифные пакеты и разовый баланс, а также ведётся полный журнал всех операций.</p>
+          <div>
+            <a href="{{ url_for('parents.parents_finances') }}" class="pc-btn pc-btn-sm">Открыть финансы &rarr;</a>
+          </div>
+        </div>
+      </details>
+
+      <details class="pc-faq-item">
+        <summary>
+          <span class="pc-card-title-icon is-amber"><i class="ph-bold ph-bell-ringing" aria-hidden="true"></i></span>
+          <span>Как настроить Telegram-уведомления и тихие часы?</span>
+          <i class="ph-bold ph-caret-down pc-faq-chevron" aria-hidden="true"></i>
+        </summary>
+        <div class="pc-faq-body">
+          <p style="margin:0;">В разделе «Профиль и уведомления» можно привязать Telegram в один клик, включить или выключить отдельные категории событий (уроки, ДЗ, финансы) и указать интервал тихих часов, когда сообщения не будут вас беспокоить.</p>
+          <div>
+            <a href="/workspace/profile" class="pc-btn pc-btn-sm">Открыть настройки &rarr;</a>
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <aside class="pc-col">
+      <section class="pc-hero" style="flex-direction:column;align-items:flex-start;gap:14px;padding:24px;">
+        <div class="pc-kpi-icon" style="width:42px;height:42px;font-size:20px;">
+          <i class="ph-bold ph-lifebuoy" aria-hidden="true"></i>
+        </div>
+        <div>
+          <h2 style="margin:0 0 6px;font-size:18px;font-weight:700;color:#0F172A;letter-spacing:-0.015em;">Остались вопросы?</h2>
+          <p class="pc-card-sub" style="margin:0;">
+            Напишите преподавателю напрямую или подключите Telegram-бота, чтобы получать важные новости об обучении сразу.
+          </p>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;width:100%;">
+          {% if selected_child and selected_child.student %}
+          <button type="button" class="pc-btn pc-btn-primary" style="width:100%;" onclick="window.ParentModals.openContact('Другой вопрос', {{ selected_child.user_id }})">
+            <i class="ph-bold ph-chat-circle-dots" aria-hidden="true"></i>
+            <span>Связаться с преподавателем</span>
+          </button>
+          {% endif %}
+          <a href="/workspace/profile#parent-telegram-card" class="pc-btn" style="width:100%;">
+            <i class="ph-bold ph-paper-plane-tilt" aria-hidden="true"></i>
+            <span>Открыть настройки Telegram</span>
+          </a>
+        </div>
+      </section>
+    </aside>
+  </div>
 </div>
 {% endblock %}

@@ -1,13 +1,77 @@
-<!-- UNIFIED PARENT PROFILE BODY (v3.44.1, LIGHT ONLY, ZERO HARDCODE) -->
+<!-- UNIFIED PARENT PROFILE BODY (v3.44.2, LIGHT ONLY, TACTILE SWITCHES, LIVE TELEGRAM CARD) -->
 <div class="pc-grid-8-4" data-parent-profile-root>
 
-  <!-- LEFT 8 COLS: LINKED CHILDREN + SUBSCRIPTIONS + NOTIFICATION MATRIX -->
+  <!-- LEFT 8 COLS: NOTIFICATION SWITCHES + LINKED CHILDREN + SUBSCRIPTIONS -->
   <div class="pc-col">
-    <!-- 1. LINKED CHILDREN -->
+    <!-- 1. NOTIFICATION MATRIX WITH TACTILE TOGGLE SWITCHES -->
+    {% if current_user.is_authenticated and current_user.id == target_user.id and parent_notification_prefs is defined %}
+    <section class="pc-card">
+      <div class="pc-card-head">
+        <div>
+          <h2 class="pc-card-title">
+            <span class="pc-card-title-icon"><i class="ph-bold ph-bell-ringing" aria-hidden="true"></i></span>
+            <span>Настройки уведомлений родителя</span>
+          </h2>
+          <p class="pc-card-sub">Переключатели сохраняются автоматически без перезагрузки</p>
+        </div>
+        <span id="parent-prefs-save-status" class="pc-badge pc-badge-success" style="opacity:0;transition:opacity 0.2s;">
+          <i class="ph-bold ph-check" aria-hidden="true"></i> Сохранено
+        </span>
+      </div>
+
+      <div id="parent-notification-matrix">
+        {% for group_key, group_title in [
+          ('schedule', 'Уроки и расписание'),
+          ('homework', 'Домашние задания и оценки'),
+          ('finance', 'Финансы и обратная связь')
+        ] %}
+        {% set group_items = parent_notification_prefs | selectattr('group', 'equalto', group_key) | list %}
+        {% if group_items %}
+        <div class="pc-pref-group-label">{{ group_title }}</div>
+        {% for pref in group_items %}
+        <label class="pc-pref-row">
+          <div style="min-width:0;">
+            <div style="font-size:13.5px;font-weight:600;color:#0F172A;">{{ pref.label }}</div>
+            <div style="font-size:12px;font-weight:400;color:#64748B;margin-top:2px;">{{ pref.description }}</div>
+          </div>
+          <span class="pc-switch">
+            <input type="checkbox"
+                   class="parent-notif-toggle"
+                   data-kind="{{ pref.kind }}"
+                   {% if pref.enabled %}checked{% endif %}>
+            <span class="pc-switch-track"><span class="pc-switch-thumb"></span></span>
+          </span>
+        </label>
+        {% endfor %}
+        {% endif %}
+        {% endfor %}
+      </div>
+
+      <div style="margin-top:16px;padding:14px 16px;border-radius:14px;background:var(--pc-surface-2);border:1px solid var(--pc-border);display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px;">
+        <div style="min-width:200px;flex:1;">
+          <div style="font-size:13px;font-weight:600;color:#0F172A;">Тихие часы</div>
+          <div class="pc-card-sub">В этот интервал уведомления в Telegram не отправляются</div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;">
+          <div class="pc-field" style="margin-bottom:0;width:118px;">
+            <label for="parent-quiet-start">С</label>
+            <input id="parent-quiet-start" class="pc-input pc-tabular" type="time" value="{{ quiet_hours_start or '' }}">
+          </div>
+          <div class="pc-field" style="margin-bottom:0;width:118px;">
+            <label for="parent-quiet-end">До</label>
+            <input id="parent-quiet-end" class="pc-input pc-tabular" type="time" value="{{ quiet_hours_end or '' }}">
+          </div>
+          <button type="button" class="pc-btn pc-btn-primary" onclick="saveParentNotifPrefs()">Сохранить</button>
+        </div>
+      </div>
+    </section>
+    {% endif %}
+
+    <!-- 2. LINKED CHILDREN -->
     <section class="pc-card">
       <div class="pc-card-head">
         <h2 class="pc-card-title">
-          <i class="ph-bold ph-users-three" aria-hidden="true"></i>
+          <span class="pc-card-title-icon is-emerald"><i class="ph-bold ph-users-three" aria-hidden="true"></i></span>
           <span>Привязанные дети ({{ (parent_children|length) if parent_children is defined else 0 }})</span>
         </h2>
         {% if current_user.is_authenticated and current_user.id == target_user.id %}
@@ -18,19 +82,23 @@
         {% endif %}
       </div>
 
-      <div style="display:flex;flex-direction:column;gap:8px;" data-parent-profile-children>
+      <div style="display:flex;flex-direction:column;gap:9px;" data-parent-profile-children>
         {% if parent_children is defined and parent_children %}
         {% for child in parent_children %}
         <div class="pc-row pc-child-profile-row">
           <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">
-            <img src="{{ child.avatar_url if child.avatar_url else url_for('static', filename='images/default-avatar.svg') }}"
-                 style="width:40px;height:40px;border-radius:10px;object-fit:cover;border:1px solid #E2E8F0;background:#FFFFFF;flex-shrink:0;" alt="">
+            {% if child.avatar_url %}
+            <img src="{{ child.avatar_url }}"
+                 style="width:42px;height:42px;border-radius:12px;object-fit:cover;border:1px solid var(--pc-border);background:#FFFFFF;flex-shrink:0;" alt="">
+            {% else %}
+            <div class="pc-hero-initials" style="width:42px;height:42px;border-radius:12px;font-size:16px;box-shadow:none;" aria-hidden="true">{{ (child.name or 'У')[0]|upper }}</div>
+            {% endif %}
             <div class="pc-row-main">
               <div class="pc-row-title">{{ child.name }}</div>
               <div class="pc-row-sub">
                 {{ child.category }}
-                {% if child.can_finance %} · <strong style="color:#047857;">Баланс: {{ child.lessons_balance }} ур.</strong>{% endif %}
-                · Доступ: {{ 'Полный' if child.access_level == 'full' else ('Только финансы' if child.access_level == 'financial_only' else 'Только расписание') }}
+                {% if child.can_finance %} · <strong style="color:#047857;font-weight:600;">{{ child.lessons_balance }} ур.</strong>{% endif %}
+                · {{ 'Полный доступ' if child.access_level == 'full' else ('Только финансы' if child.access_level == 'financial_only' else 'Только расписание') }}
               </div>
             </div>
           </div>
@@ -50,11 +118,11 @@
       </div>
     </section>
 
-    <!-- 2. SUBSCRIPTIONS -->
+    <!-- 3. SUBSCRIPTIONS -->
     <section class="pc-card">
       <div class="pc-card-head">
         <h2 class="pc-card-title">
-          <i class="ph-bold ph-receipt" aria-hidden="true"></i>
+          <span class="pc-card-title-icon is-amber"><i class="ph-bold ph-receipt" aria-hidden="true"></i></span>
           <span>Подписки и пакеты занятий</span>
         </h2>
         <a href="{{ url_for('parents.parents_finances') }}" class="pc-btn pc-btn-sm">История операций &rarr;</a>
@@ -66,8 +134,8 @@
         <div class="pc-row">
           <div class="pc-row-main">
             <div class="pc-row-title">{{ sub.plan.title if sub.plan else 'Пакет занятий' }} · {{ row.child_name }}</div>
-            <div class="pc-row-sub">
-              {% if sub.lessons_remaining is not none %}Остаток по пакету: {{ sub.lessons_remaining }} ур.{% else %}Без лимита уроков{% endif %}
+            <div class="pc-row-sub pc-tabular">
+              {% if sub.lessons_remaining is not none %}Остаток: {{ sub.lessons_remaining }} ур.{% else %}Без лимита уроков{% endif %}
               {% if sub.ends_at %} · до {{ sub.ends_at|user_dt_label('%d.%m.%Y') }}{% endif %}
             </div>
           </div>
@@ -81,75 +149,86 @@
       <div class="pc-empty">Активных тарифных пакетов не назначено — используется поурочный баланс.</div>
       {% endif %}
     </section>
-
-    <!-- 3. NOTIFICATION MATRIX + QUIET HOURS -->
-    {% if current_user.is_authenticated and current_user.id == target_user.id and parent_notification_prefs is defined %}
-    <section class="pc-card">
-      <div class="pc-card-head">
-        <div>
-          <h2 class="pc-card-title">
-            <i class="ph-bold ph-bell-ringing" aria-hidden="true"></i>
-            <span>Настройки уведомлений родителя</span>
-          </h2>
-          <p style="margin:4px 0 0;font-size:12px;font-weight:600;color:#64748B;">Изменения сохраняются автоматически без перезагрузки страницы</p>
-        </div>
-        <span id="parent-prefs-save-status" class="pc-badge pc-badge-success" style="opacity:0;transition:opacity 0.2s;">Сохранено</span>
-      </div>
-
-      <div style="display:flex;flex-direction:column;" id="parent-notification-matrix">
-        {% for pref in parent_notification_prefs %}
-        <label style="padding:11px 0;border-bottom:1px solid #F1F5F9;display:flex;align-items:center;justify-content:space-between;gap:14px;cursor:pointer;">
-          <div style="min-width:0;">
-            <div style="font-size:13px;font-weight:800;color:#0F172A;">{{ pref.label }}</div>
-            <div style="font-size:12px;font-weight:600;color:#64748B;">{{ pref.description }}</div>
-          </div>
-          <input type="checkbox"
-                 class="parent-notif-toggle"
-                 style="width:18px;height:18px;accent-color:#4F46E5;cursor:pointer;flex-shrink:0;"
-                 data-kind="{{ pref.kind }}"
-                 {% if pref.enabled %}checked{% endif %}>
-        </label>
-        {% endfor %}
-      </div>
-
-      <div style="padding-top:16px;display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;">
-        <div class="pc-field" style="margin-bottom:0;width:130px;">
-          <label for="parent-quiet-start">Тихие часы: с</label>
-          <input id="parent-quiet-start" class="pc-input" type="time" value="{{ quiet_hours_start or '' }}">
-        </div>
-        <div class="pc-field" style="margin-bottom:0;width:130px;">
-          <label for="parent-quiet-end">до</label>
-          <input id="parent-quiet-end" class="pc-input" type="time" value="{{ quiet_hours_end or '' }}">
-        </div>
-        <button type="button" class="pc-btn pc-btn-primary" onclick="saveParentNotifPrefs()">Сохранить тихие часы</button>
-      </div>
-    </section>
-    {% endif %}
   </div>
 
-  <!-- RIGHT 4 COLS: FAMILY BALANCE + TELEGRAM -->
+  <!-- RIGHT 4 COLS: LIVE TELEGRAM & MINI APP + FAMILY BALANCE -->
   <div class="pc-col">
+    <!-- TELEGRAM & MINI APP (FUNCTIONAL, REAL STATUS, REAL /api/telegram/link-code) -->
+    <section class="pc-card" id="parent-telegram-card" style="display:flex;flex-direction:column;gap:14px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+        <span class="pc-card-title">
+          <span class="pc-card-title-icon" style="background:#E0F2FE;color:#0284C7;">
+            <i class="ph-bold ph-paper-plane-tilt" aria-hidden="true"></i>
+          </span>
+          <span>Telegram &amp; Mini App</span>
+        </span>
+        {% if tg_connected is defined and tg_connected %}
+        <span class="pc-badge pc-badge-success"><span class="pc-live-dot"></span>Подключён</span>
+        {% else %}
+        <span class="pc-badge pc-badge-muted">Не подключён</span>
+        {% endif %}
+      </div>
+
+      {% if tg_connected is defined and tg_connected %}
+      <div style="padding:13px 14px;border-radius:13px;background:var(--pc-success-bg);border:1px solid var(--pc-success-border);font-size:13px;color:#065F46;font-weight:500;">
+        Уведомления доставляются в Telegram{% if tg_handle %} ({{ tg_handle }}){% endif %}.
+      </div>
+      {% if tg_bot_username %}
+      <a href="https://t.me/{{ tg_bot_username }}" target="_blank" rel="noopener" class="pc-btn pc-btn-primary" style="width:100%;">
+        <i class="ph-bold ph-paper-plane-tilt" aria-hidden="true"></i>
+        <span>Открыть бота @{{ tg_bot_username }}</span>
+      </a>
+      {% endif %}
+      {% else %}
+      <p class="pc-card-sub" style="margin:0;">
+        Мгновенные оповещения о занятиях, новых домашних заданиях, проверках и балансе прямо в Telegram.
+      </p>
+      <ul style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:7px;font-size:12.5px;color:#334155;">
+        <li style="display:flex;align-items:center;gap:8px;"><i class="ph-bold ph-check-circle" style="color:#10B981;"></i>Напоминания до начала урока</li>
+        <li style="display:flex;align-items:center;gap:8px;"><i class="ph-bold ph-check-circle" style="color:#10B981;"></i>Сводка заданий по номерам экзамена</li>
+        <li style="display:flex;align-items:center;gap:8px;"><i class="ph-bold ph-check-circle" style="color:#10B981;"></i>Уведомления об оценках и балансе</li>
+      </ul>
+      <button type="button" class="pc-btn pc-btn-primary" style="width:100%;" onclick="generateParentTgCode()">
+        <i class="ph-bold ph-key" aria-hidden="true"></i>
+        <span>Подключить Telegram</span>
+      </button>
+      {% endif %}
+
+      <div id="pc-tg-link-result" hidden style="padding:14px;border-radius:13px;background:#F0F9FF;border:1px solid #BAE6FD;text-align:center;">
+        <div style="font-size:11.5px;font-weight:600;color:#0369A1;margin-bottom:6px;">Одноразовый код привязки (15 мин)</div>
+        <div id="pc-tg-code-val" class="pc-tabular" style="font-family:monospace;font-size:22px;font-weight:700;letter-spacing:0.12em;color:#0F172A;user-select:all;"></div>
+        <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:10px;">
+          <button type="button" class="pc-btn pc-btn-sm" onclick="copyParentTgCode()">
+            <i class="ph-bold ph-copy" aria-hidden="true"></i><span id="pc-tg-copy-label">Копировать</span>
+          </button>
+          <a id="pc-tg-deep-link" href="#" target="_blank" rel="noopener" class="pc-btn pc-btn-primary pc-btn-sm" hidden>
+            <i class="ph-bold ph-paper-plane-tilt" aria-hidden="true"></i><span>Открыть бота</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAMILY BALANCE MINI-SUMMARY -->
     <section class="pc-card">
       <div class="pc-card-head">
         <h2 class="pc-card-title">
-          <i class="ph-bold ph-wallet" aria-hidden="true"></i>
-          <span>Семейный баланс</span>
+          <span class="pc-card-title-icon is-emerald"><i class="ph-bold ph-wallet" aria-hidden="true"></i></span>
+          <span>Баланс семьи</span>
         </h2>
         <a href="{{ url_for('parents.parents_finances') }}" class="pc-btn pc-btn-sm">Подробнее &rarr;</a>
       </div>
-      <div style="padding:14px 16px;border-radius:12px;background:#F8FAFC;border:1px solid #E2E8F0;">
-        <div style="font-size:11px;font-weight:800;color:#64748B;text-transform:uppercase;">Суммарный остаток</div>
-        <div class="pc-kpi-value" style="margin-top:4px;">{{ parent_total_balance if parent_total_balance is defined else 0 }}<span class="pc-kpi-unit">занятий</span></div>
+      <div style="padding:14px 16px;border-radius:13px;background:var(--pc-surface-2);border:1px solid var(--pc-border);">
+        <div class="pc-kpi-label">Суммарный остаток</div>
+        <div class="pc-kpi-value" style="margin-top:5px;">{{ parent_total_balance if parent_total_balance is defined else 0 }}<span class="pc-kpi-unit">занятий</span></div>
         <div class="pc-kpi-sub" style="margin-top:4px;">Учитываются активные пакеты и разовый баланс</div>
       </div>
     </section>
-
-    {% include 'sandbox/profile/_telegram_card.html' %}
   </div>
 </div>
 
 <script>
 (function() {
+  let latestTgCode = '';
   function csrf() {
     const m = document.querySelector('meta[name="csrf-token"]');
     return m ? m.getAttribute('content') : '';
@@ -198,11 +277,50 @@
         headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
         body: JSON.stringify({ preferences: prefs, quiet_hours_start: qs, quiet_hours_end: qe }),
       });
-      if (resp.ok && badge) {
-        badge.style.opacity = '1';
-        setTimeout(() => { badge.style.opacity = '0'; }, 2000);
+      if (resp.ok) {
+        if (badge) {
+          badge.style.opacity = '1';
+          setTimeout(() => { badge.style.opacity = '0'; }, 2000);
+        }
+        if (window.BooLive && window.BooLive.toast) {
+          window.BooLive.toast('Настройки уведомлений сохранены', 'success');
+        }
       }
     } catch (_) {}
+  };
+  window.generateParentTgCode = async function() {
+    const box = document.getElementById('pc-tg-link-result');
+    const codeEl = document.getElementById('pc-tg-code-val');
+    const linkEl = document.getElementById('pc-tg-deep-link');
+    try {
+      const resp = await fetch('/api/telegram/link-code', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+      });
+      const d = await resp.json().catch(() => ({}));
+      if (resp.ok && d.code) {
+        latestTgCode = d.code;
+        if (codeEl) codeEl.textContent = d.code;
+        if (linkEl) {
+          if (d.deep_link) { linkEl.href = d.deep_link; linkEl.hidden = false; }
+          else { linkEl.hidden = true; }
+        }
+        if (box) box.hidden = false;
+      } else if (window.BooLive && window.BooLive.toast) {
+        window.BooLive.toast('Не удалось создать код привязки', 'warning');
+      }
+    } catch (_) {}
+  };
+  window.copyParentTgCode = function() {
+    if (!latestTgCode || !navigator.clipboard) return;
+    navigator.clipboard.writeText(latestTgCode).then(() => {
+      const lbl = document.getElementById('pc-tg-copy-label');
+      if (lbl) {
+        lbl.textContent = 'Скопировано';
+        setTimeout(() => { lbl.textContent = 'Копировать'; }, 1800);
+      }
+    });
   };
   document.querySelectorAll('.parent-notif-toggle').forEach((cb) => {
     cb.addEventListener('change', () => window.saveParentNotifPrefs());

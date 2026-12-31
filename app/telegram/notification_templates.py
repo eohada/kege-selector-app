@@ -394,6 +394,13 @@ def render_telegram_notification(
                 lines.append(f'Задание: {clean_title}')
             if deadline_str:
                 lines.append(f'Сдать до: {deadline_str}')
+            try:
+                from app.notifications.service import _format_summary_from_counts_meta
+                tg_breakdown = _format_summary_from_counts_meta(meta, compact=False)
+            except Exception:
+                tg_breakdown = ''
+            if tg_breakdown:
+                lines.append(_clean_user_text(tg_breakdown))
             elif body:
                 lines.append(_clean_user_text(body))
             if role == 'student':

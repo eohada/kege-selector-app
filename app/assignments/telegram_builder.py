@@ -79,7 +79,11 @@ def create(user, role, data):
     from app.telegram.application import _student_ids_for_context
     from app.assignments.creation_service import populate_assignment
     from app.assignments.routes import _expand_tasks_data_for_triplets
-    from app.notifications.service import notify_user, build_task_number_summary, build_task_number_counts
+    from app.notifications.service import (
+        build_task_number_breakdown,
+        format_assignment_tasks_summary,
+        notify_student_and_parents,
+    )
     from app.telegram import deep_links
     title = str(data.get('title') or '').strip()
     description = str(data.get('description') or '').strip()
@@ -124,11 +128,29 @@ def create(user, role, data):
     db.session.flush()
     populate_assignment(assignment, tasks, students)
     task_ids = [r['task_id'] for r in tasks]
+    summary = format_assignment_tasks_summary(task_ids, compact=True)
+    task_numbers, unnumbered_count = build_task_number_breakdown(task_ids)
     for sid, student in active.items():
         if student.user_id:
-            notify_user(student.user_id, kind='assignment_assigned', title='Новая домашняя работа',
-                        body=build_task_number_summary(task_ids), link_url=deep_links.assignment(assignment.assignment_id),
-                        meta={'assignment_id': assignment.assignment_id, 'student_id': sid,
-                              'student_user_id': student.user_id, 'actor_user_id': user.id, 'actor_role': 'teacher',
-                              'recipient_role': 'student', 'task_numbers': build_task_number_counts(task_ids)})
+            notify_student_and_parents(
+                student,
+                kind='assignment_assigned',
+                title='Новая домашняя работа',
+                body=f'Домашняя работа: {summary}',
+                link_url=deep_links.assignment(assignment.assignment_id),
+                meta={
+                    'assignment_id': assignment.assignment_id,
+                    'assignment_title': title,
+                    'assignment_type': 'homework',
+                    'deadline': deadline.isoformat(),
+                    'tasks_count': len(task_ids),
+                    'student_id': sid,
+                    'student_user_id': student.user_id,
+                    'actor_user_id': user.id,
+                    'actor_role': 'teacher',
+                    'recipient_role': 'student',
+                    'task_numbers': task_numbers,
+                    'unnumbered_tasks_count': unnumbered_count,
+                },
+            )
     return {'id': assignment.assignment_id, 'recipients': len(students)}

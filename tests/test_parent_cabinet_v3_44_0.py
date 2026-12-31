@@ -492,3 +492,84 @@ def test_v3_44_1_honest_live_balance_attendance_dashboard_and_contact_modal(pare
     with parent_app.app_context():
         cr = CallRequest.query.filter_by(student_id=ids['st1_id'], source='parent_cabinet').first()
         assert cr is not None and 'Оплата и пакет занятий' in cr.message
+
+
+def test_v3_44_2_parent_cabinet_redesign_checks(parent_app):
+    ids = parent_app.test_ids
+
+    with parent_app.app_context():
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        # Overdue unsubmitted assignment (0/3)
+        overdue_asgn = Assignment(
+            title='Просроченное ДЗ 0/3',
+            assignment_type='homework',
+            created_by_id=ids['teacher_id'],
+            deadline=now - timedelta(days=2),
+            is_active=True,
+        )
+        db.session.add(overdue_asgn)
+        db.session.flush()
+        overdue_sub = Submission(
+            assignment_id=overdue_asgn.assignment_id,
+            student_id=ids['st1_id'],
+            status='ASSIGNED',
+        )
+        db.session.add(overdue_sub)
+        # Give parent2 exactly 1 child to verify no duplicate single-child balance card
+        db.session.add(FamilyTie(parent_id=ids['parent2_id'], student_id=ids['st1_user_id'], is_confirmed=True, access_level='full'))
+        db.session.commit()
+        overdue_sub_id = overdue_sub.submission_id
+
+    client = parent_app.test_client()
+    _login(client, 'p1_344')
+
+    # 1. Overdue unsubmitted work MUST show "Не сдано" / "Просрочено", NOT "Ожидает проверки"
+    r_hw = client.get(f"/parents/assignments?student_id={ids['st1_user_id']}&selected={overdue_sub_id}")
+    assert r_hw.status_code == 200
+    hw_html = r_hw.get_data(as_text=True)
+    assert 'Просроченное ДЗ 0/3' in hw_html
+    assert '"result_label": "Не сдано"' in hw_html or 'result_label": "Не сдано"' in hw_html
+    assert 'Ожидает проверки' not in hw_html
+
+    # 2. Schedule uses slide-over Drawer and parent-cabinet.css has zero break-all
+    r_sched = client.get(f"/parents/schedule?student_id={ids['st1_user_id']}&view=week")
+    assert r_sched.status_code == 200
+    sched_html = r_sched.get_data(as_text=True)
+    assert 'pc-lesson-drawer-backdrop' in sched_html
+    assert 'openLessonDrawer' in sched_html
+    css_text = Path('static/css/parent-cabinet.css').read_text(encoding='utf-8')
+    assert 'break-all' not in css_text
+    assert 'max-width: 1680px' in css_text
+
+    # 3. Parent profile uses tactile toggle switches (.pc-switch) and real Telegram button
+    r_prof = client.get('/workspace/profile')
+    assert r_prof.status_code == 200
+    prof_html = r_prof.get_data(as_text=True)
+    assert 'pc-switch' in prof_html
+    assert 'generateParentTgCode' in prof_html
+    assert 'Подключить Telegram' in prof_html
+
+    # 4. Quiet hours stored as integer on UserProfile (PostgreSQL-safe!)
+    r_np = client.post('/parents/api/notification-preferences', json={
+        'quiet_hours_start': '22:00',
+        'quiet_hours_end': '08:00',
+    })
+    assert r_np.status_code == 200
+    with parent_app.app_context():
+        p = UserProfile.query.filter_by(user_id=ids['parent1_id']).first()
+        assert p.tg_quiet_hours_start == 22
+        assert p.tg_quiet_hours_end == 8
+
+    # 5. FAQ uses accordion
+    r_faq = client.get('/parents/faq')
+    assert r_faq.status_code == 200
+    assert 'pc-faq-item' in r_faq.get_data(as_text=True)
+
+    # 6. Single-child parent finances shows "Сводка расхода" instead of duplicate "Баланс семьи"
+    c2 = parent_app.test_client()
+    _login(c2, 'p2_344')
+    r_fin2 = c2.get('/parents/finances')
+    assert r_fin2.status_code == 200
+    fin2_html = r_fin2.get_data(as_text=True)
+    assert 'Сводка расхода' in fin2_html
+    assert 'Баланс семьи' not in fin2_html

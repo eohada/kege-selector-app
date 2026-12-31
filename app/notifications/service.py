@@ -126,11 +126,33 @@ def notify_user(user_id: int, *, kind: str, title: str, body: str | None = None,
             if not parent_recipient_allowed(user_id, kind, meta):
                 return
             # A parent receives an event notice, never a private teacher comment or chat text.
-            body = None
             original = meta
-            meta = {k: v for k, v in meta.items() if k in {
+            allowed_keys = {
                 'recipient_role', 'student_id', 'student_user_id', 'lesson_id', 'assignment_id',
-                'submission_id', 'lesson_task_id', 'material_id', 'comment_id', 'status', 'start_time', 'old_start_time', 'source'}}
+                'submission_id', 'lesson_task_id', 'material_id', 'comment_id', 'status', 'start_time', 'old_start_time', 'source',
+            }
+            if str(kind or '').lower() == 'assignment_assigned':
+                allowed_keys |= {
+                    'assignment_title', 'assignment_type', 'tasks_count', 'task_numbers',
+                    'unnumbered_tasks_count', 'deadline', 'deadline_at',
+                }
+            meta = {k: v for k, v in original.items() if k in allowed_keys}
+            if str(kind or '').lower() == 'assignment_assigned':
+                # Rebuild parent body strictly from safe exam task-number counts (never free-form teacher notes).
+                safe_summary = _format_summary_from_counts_meta(meta)
+                if safe_summary:
+                    atype_label = {
+                        'homework': 'Домашняя работа',
+                        'classwork': 'Классная работа',
+                        'exam': 'Проверочная работа',
+                        'test': 'Проверочная работа',
+                        'manual_review': 'Работа без правильных ответов',
+                    }.get(str(meta.get('assignment_type') or '').strip().lower())
+                    body = f'{atype_label}: {safe_summary}' if atype_label else safe_summary
+                else:
+                    body = None
+            else:
+                body = None
             from app.telegram.family_access import parent_event_area
             if parent_event_area(kind) == 'finance':
                 remaining = original.get('lessons_remaining')
@@ -274,45 +296,161 @@ def notify_admins_critical_error(title: str, body: str, meta: dict | None = None
 
 
 def _pluralize_tasks(count: int) -> str:
-    if count % 10 == 1 and count % 100 != 11:
+    n = abs(int(count or 0))
+    if n % 10 == 1 and n % 100 != 11:
         return 'задание'
-    if 2 <= count % 10 <= 4 and not (12 <= count % 100 <= 14):
+    if 2 <= n % 10 <= 4 and not (12 <= n % 100 <= 14):
         return 'задания'
     return 'заданий'
 
 
-def build_task_number_summary(task_ids: Iterable[int]) -> str:
-    ids = [int(tid) for tid in (task_ids or []) if tid]
-    if not ids:
-        return 'нет заданий'
+def _parse_exam_task_number(raw) -> int | None:
+    """Strictly validate an official exam task number (positive int). Never substitute DB IDs or order_index."""
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        num = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return num if num > 0 else None
 
-    rows = (
-        db.session.query(Tasks.task_number, db.func.count(Tasks.task_id))
-        .filter(Tasks.task_id.in_(ids))
-        .group_by(Tasks.task_number)
-        .order_by(Tasks.task_number.asc())
-        .all()
-    )
-    parts = []
-    for task_number, count in rows:
-        word = _pluralize_tasks(int(count or 0))
-        parts.append(f"{int(count)} {word} №{int(task_number)}")
-    return ", ".join(parts) if parts else 'нет заданий'
+
+def _group_assignment_task_numbers(assignment_tasks: Iterable) -> tuple[list[tuple[int, int]], int]:
+    """
+    Group tasks strictly by official exam number (Tasks.task_number).
+    Accepts AssignmentTask instances, Tasks instances, integer task IDs, or dicts with 'task_number'.
+    Returns (sorted_numbered_pairs[(num, count), ...], unnumbered_count).
+    """
+    raw_items = list(assignment_tasks or [])
+    if not raw_items:
+        return [], 0
+
+    counts: dict[int, int] = {}
+    unnumbered = 0
+    lookup_ids: list[int] = []
+
+    for item in raw_items:
+        if item is None:
+            continue
+        if isinstance(item, bool):
+            continue
+        if isinstance(item, int):
+            if item > 0:
+                lookup_ids.append(item)
+            continue
+        if isinstance(item, dict):
+            num = _parse_exam_task_number(item.get('task_number'))
+            if num is not None:
+                counts[num] = counts.get(num, 0) + 1
+            else:
+                tid = item.get('task_id')
+                if isinstance(tid, int) and not isinstance(tid, bool) and tid > 0 and 'task_number' not in item:
+                    lookup_ids.append(tid)
+                else:
+                    unnumbered += 1
+            continue
+        # AssignmentTask (has .task or .task_id) or Tasks (has .task_number directly)
+        task_obj = getattr(item, 'task', None)
+        if task_obj is not None:
+            num = _parse_exam_task_number(getattr(task_obj, 'task_number', None))
+            if num is not None:
+                counts[num] = counts.get(num, 0) + 1
+            else:
+                unnumbered += 1
+            continue
+        if hasattr(item, 'task_number'):
+            num = _parse_exam_task_number(getattr(item, 'task_number', None))
+            if num is not None:
+                counts[num] = counts.get(num, 0) + 1
+            else:
+                unnumbered += 1
+            continue
+        tid = getattr(item, 'task_id', None)
+        if isinstance(tid, int) and not isinstance(tid, bool) and tid > 0:
+            lookup_ids.append(tid)
+        else:
+            unnumbered += 1
+
+    if lookup_ids:
+        id_to_num = {
+            int(row.task_id): _parse_exam_task_number(row.task_number)
+            for row in db.session.query(Tasks.task_id, Tasks.task_number).filter(Tasks.task_id.in_(set(lookup_ids))).all()
+        }
+        for tid in lookup_ids:
+            num = id_to_num.get(tid)
+            if num is not None:
+                counts[num] = counts.get(num, 0) + 1
+            else:
+                unnumbered += 1
+
+    sorted_numbered = sorted(counts.items(), key=lambda pair: pair[0])
+    return sorted_numbered, unnumbered
+
+
+def _format_groups(sorted_numbered: list[tuple[int, int]], unnumbered: int, *, compact: bool = False) -> str:
+    total = sum(cnt for _, cnt in sorted_numbered) + int(unnumbered or 0)
+    if total <= 0:
+        return 'нет заданий'
+    if compact:
+        parts = [f"{cnt} {_pluralize_tasks(cnt)} №{num}" for num, cnt in sorted_numbered]
+        if unnumbered > 0:
+            parts.append(f"{unnumbered} {_pluralize_tasks(unnumbered)} без номера")
+        return ', '.join(parts)
+
+    lines = [f"Состав работы ({total} {_pluralize_tasks(total)}):"]
+    for num, cnt in sorted_numbered:
+        lines.append(f"• Задание №{num} — {cnt} шт.")
+    if unnumbered > 0:
+        lines.append(f"• Без номера — {unnumbered} шт.")
+    return '\n'.join(lines)
+
+
+def _format_summary_from_counts_meta(meta: dict | None, *, compact: bool = True) -> str:
+    if not isinstance(meta, dict):
+        return ''
+    raw_map = meta.get('task_numbers')
+    counts: dict[int, int] = {}
+    if isinstance(raw_map, dict):
+        for k, v in raw_map.items():
+            num = _parse_exam_task_number(k)
+            try:
+                cnt = int(v)
+            except (TypeError, ValueError):
+                cnt = 0
+            if num is not None and cnt > 0:
+                counts[num] = counts.get(num, 0) + cnt
+    try:
+        unnumbered = max(0, int(meta.get('unnumbered_tasks_count') or 0))
+    except (TypeError, ValueError):
+        unnumbered = 0
+    if not counts and unnumbered <= 0:
+        return ''
+    return _format_groups(sorted(counts.items(), key=lambda pair: pair[0]), unnumbered, compact=compact)
+
+
+def format_assignment_tasks_summary(assignment_tasks: Iterable, compact: bool = False) -> str:
+    """
+    Canonical formatter for homework composition notifications across Telegram and in-app channels.
+    Groups strictly by official exam number (task.task_number) sorted numerically ascending.
+    Never substitutes internal task.id, assignment_task.id, site_task_id, or order_index.
+    """
+    sorted_numbered, unnumbered = _group_assignment_task_numbers(assignment_tasks)
+    return _format_groups(sorted_numbered, unnumbered, compact=compact)
+
+
+def build_task_number_summary(task_ids: Iterable[int]) -> str:
+    return format_assignment_tasks_summary(task_ids, compact=True)
 
 
 def build_task_number_counts(task_ids: Iterable[int]) -> dict[int, int]:
-    ids = [int(tid) for tid in (task_ids or []) if tid]
-    if not ids:
-        return {}
+    sorted_numbered, _ = _group_assignment_task_numbers(task_ids)
+    return {int(num): int(cnt) for num, cnt in sorted_numbered}
 
-    rows = (
-        db.session.query(Tasks.task_number, db.func.count(Tasks.task_id))
-        .filter(Tasks.task_id.in_(ids))
-        .group_by(Tasks.task_number)
-        .order_by(Tasks.task_number.asc())
-        .all()
-    )
-    return {int(task_number): int(count or 0) for task_number, count in rows}
+
+def build_task_number_breakdown(assignment_tasks: Iterable) -> tuple[dict[int, int], int]:
+    """Return (dict[exam_number, count], unnumbered_count) strictly from task.task_number."""
+    sorted_numbered, unnumbered = _group_assignment_task_numbers(assignment_tasks)
+    return {int(num): int(cnt) for num, cnt in sorted_numbered}, int(unnumbered)
 
 
 def notify_student_and_parents(student: Student, *, kind: str, title: str, body: str | None = None, link_url: str | None = None, meta: dict | None = None) -> None:
@@ -426,8 +564,8 @@ def process_pending_assignment_notifications(*, debounce_seconds: int | None = N
             atype = (pending.assignment_type or 'homework').strip().lower()
             label = {'homework': 'Домашняя работа', 'classwork': 'Классная работа', 'exam': 'Проверочная работа'}.get(atype, 'Задания')
             title = f"Новые задания — {label}"
-            summary = build_task_number_summary(task_ids)
-            task_numbers = build_task_number_counts(task_ids)
+            summary = format_assignment_tasks_summary(task_ids, compact=True)
+            task_numbers, unnumbered_count = build_task_number_breakdown(task_ids)
             body = f"{label}: {summary}"
             link_url = pending.link_url
 
@@ -443,6 +581,7 @@ def process_pending_assignment_notifications(*, debounce_seconds: int | None = N
                     'assignment_title': label,
                     'tasks_count': len(task_ids),
                     'task_numbers': task_numbers,
+                    'unnumbered_tasks_count': unnumbered_count,
                 },
             )
 

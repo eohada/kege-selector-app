@@ -52,16 +52,62 @@ from core.db_models import moscow_now, utc_now
 
 logger = logging.getLogger(__name__)
 
-PARENT_NOTIFICATION_EVENTS: tuple[tuple[str, str, str], ...] = (
-    ('lesson_reminder', 'Напоминания о начале уроков', 'Уведомление перед стартом занятия ребёнка'),
-    ('lesson_scheduled', 'Изменения в расписании', 'Назначение, перенос или отмена урока'),
-    ('homework_checked', 'Проверка домашних заданий', 'Когда преподаватель выставит оценку или вернёт работу'),
-    ('homework_returned', 'Возврат ДЗ на доработку', 'Если преподаватель попросил доработать задание'),
-    ('family_learning_comment', 'Комментарии преподавателя', 'Публичные заметки и обратная связь для семьи'),
-    ('low_lessons', 'Низкий баланс занятий', 'Предупреждение, когда остаётся 2 и меньше уроков'),
-    ('subscription_expiring', 'Окончание подписки / пакета', 'Напоминание о скором завершении срока пакета'),
-    ('daily_digest', 'Ежедневная сводка', 'Краткий дайджест уроков и дедлайнов за день'),
+PARENT_NOTIFICATION_EVENTS: tuple[tuple[str, str, str, str], ...] = (
+    ('lesson_reminder', 'Напоминания о начале уроков', 'Уведомление перед стартом занятия ребёнка', 'schedule'),
+    ('lesson_scheduled', 'Изменения в расписании', 'Назначение, перенос или отмена урока', 'schedule'),
+    ('homework_checked', 'Проверка домашних заданий', 'Когда преподаватель выставит оценку или проверит работу', 'homework'),
+    ('homework_returned', 'Возврат ДЗ на доработку', 'Если преподаватель попросил доработать задание', 'homework'),
+    ('family_learning_comment', 'Комментарии преподавателя', 'Публичные заметки и обратная связь для семьи', 'finance'),
+    ('low_lessons', 'Низкий баланс занятий', 'Предупреждение, когда остаётся 2 и меньше уроков', 'finance'),
+    ('subscription_expiring', 'Окончание подписки / пакета', 'Напоминание о скором завершении срока пакета', 'finance'),
+    ('daily_digest', 'Ежедневная сводка', 'Краткий дайджест уроков и дедлайнов за день', 'schedule'),
 )
+
+
+def format_quiet_hour_str(value) -> str:
+    """Format DB Integer hour (0..23) or 'HH:MM' string as 'HH:MM' for <input type='time'> and API."""
+    if value is None or value == '':
+        return ''
+    if isinstance(value, bool):
+        return ''
+    if isinstance(value, int):
+        if 0 <= value <= 23:
+            return f'{value:02d}:00'
+        return ''
+    txt = str(value).strip()
+    if not txt:
+        return ''
+    if ':' in txt:
+        hh_str, mm_str = txt.split(':', 1)
+        try:
+            hh, mm = int(hh_str), int(mm_str[:2])
+            if 0 <= hh <= 23 and 0 <= mm <= 59:
+                return f'{hh:02d}:{mm:02d}'
+        except ValueError:
+            return ''
+        return ''
+    try:
+        hh = int(txt)
+        return f'{hh:02d}:00' if 0 <= hh <= 23 else ''
+    except ValueError:
+        return ''
+
+
+def parse_quiet_hour_int(value) -> int | None:
+    """Parse 'HH:MM' string or int into DB Integer hour (0..23) safe for PostgreSQL."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if 0 <= value <= 23 else None
+    txt = str(value).strip()
+    if not txt:
+        return None
+    hh_part = txt.split(':', 1)[0]
+    try:
+        hh = int(hh_part)
+        return hh if 0 <= hh <= 23 else None
+    except ValueError:
+        return None
 
 
 def _resolve_student_for_user(student_user: User | None) -> Student | None:
@@ -369,11 +415,15 @@ def parents_assignments():
                     t_label, t_tone = 'Отвечено', 'info'
                 else:
                     t_label, t_tone = 'Не выполнено', 'muted'
-                task_num = at.task.task_number if at.task and at.task.task_number else idx
+                raw_tn = at.task.task_number if at.task else None
+                try:
+                    task_num = int(raw_tn) if raw_tn is not None and not isinstance(raw_tn, bool) and int(raw_tn) > 0 else None
+                except (TypeError, ValueError):
+                    task_num = None
                 tasks_payload.append({
                     'index': idx,
                     'task_number': task_num,
-                    'label': f'Задание №{task_num}',
+                    'label': f'Задание №{task_num}' if task_num is not None else 'Задание без номера',
                     'status_label': t_label,
                     'tone': t_tone,
                     'score': ans.score if ans and ans.score is not None else None,
@@ -385,6 +435,19 @@ def parents_assignments():
             score_str = None
             if sub.total_score is not None:
                 score_str = f'{sub.total_score}/{sub.max_score}' if sub.max_score else str(sub.total_score)
+
+            if st_up == 'GRADED':
+                result_label, result_tone = (score_str or 'Проверено'), 'success'
+            elif st_up in {'SUBMITTED', 'NEEDS_MANUAL_REVIEW'}:
+                result_label, result_tone = 'Ожидает проверки', 'info'
+            elif is_overdue:
+                result_label, result_tone = 'Не сдано', 'danger'
+            elif st_up in {'RETURNED', 'NEEDS_REVISION'}:
+                result_label, result_tone = 'На доработке', 'warning'
+            elif st_up == 'IN_PROGRESS':
+                result_label, result_tone = 'В работе', 'info'
+            else:
+                result_label, result_tone = 'Не сдано', 'muted'
 
             items.append({
                 'submission_id': sub.submission_id,
@@ -398,6 +461,8 @@ def parents_assignments():
                 'submitted_str': sub.submitted_at.strftime('%d.%m.%Y %H:%M') if sub.submitted_at else None,
                 'graded_str': sub.graded_at.strftime('%d.%m.%Y %H:%M') if sub.graded_at else None,
                 'score_str': score_str,
+                'result_label': result_label,
+                'result_tone': result_tone,
                 'percentage': round(sub.percentage) if sub.percentage is not None else None,
                 'done_tasks': done_cnt,
                 'total_tasks': total_t,
@@ -407,6 +472,7 @@ def parents_assignments():
                 'view_url': url_for('assignments.submission_view', submission_id=sub.submission_id),
             })
 
+    selected_sub_id = request.args.get('selected', type=int)
     return render_template(
         'sandbox/parents_assignments.html',
         parent_children=ctx['children'],
@@ -414,6 +480,7 @@ def parents_assignments():
         items=items,
         items_json=json.dumps(items, ensure_ascii=False),
         counts=counts,
+        selected_sub_id=selected_sub_id,
     )
 
 
@@ -436,7 +503,12 @@ def parents_finances():
     subscriptions = []
     balance_info = selected['balance_info'] if selected else compute_effective_balance(None, None)
     mentor = None
-    total_balance = sum(c['lessons_balance'] for c in ctx['children'] if c['can_finance'])
+    finance_children = [c for c in ctx['children'] if c['can_finance']]
+    total_balance = sum(c['lessons_balance'] for c in finance_children)
+    month_completed_count = 0
+    upcoming_lessons_count = 0
+    estimated_weeks_left = None
+    now_dt = moscow_now().replace(tzinfo=None)
 
     if selected and selected['student']:
         st = selected['student']
@@ -467,6 +539,28 @@ def parents_finances():
             logger.warning('Could not load UserSubscription list: %s', exc)
             db.session.rollback()
 
+        try:
+            month_start = now_dt.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+            month_completed_count = Lesson.query.filter(
+                Lesson.student_id == st.student_id,
+                Lesson.status == 'completed',
+                Lesson.lesson_date.isnot(None),
+                Lesson.lesson_date >= month_start,
+            ).count()
+            upcoming_lessons_count = len(get_honest_upcoming_lessons(st.student_id, now_dt, limit=20))
+            if not balance_info['is_unlimited'] and balance_info['effective_balance'] > 0:
+                last_30d = now_dt - timedelta(days=30)
+                recent_done = Lesson.query.filter(
+                    Lesson.student_id == st.student_id,
+                    Lesson.status == 'completed',
+                    Lesson.lesson_date.isnot(None),
+                    Lesson.lesson_date >= last_30d,
+                ).count()
+                pace_per_week = max(1.0, recent_done / 4.0) if recent_done > 0 else 1.0
+                estimated_weeks_left = max(1, int(round(balance_info['effective_balance'] / pace_per_week)))
+        except Exception:
+            db.session.rollback()
+
         mentor_id = getattr(st, 'mentor_id', None) or getattr(st, 'teacher_id', None)
         if mentor_id:
             mentor = db.session.get(User, mentor_id)
@@ -474,6 +568,7 @@ def parents_finances():
     return render_template(
         'sandbox/parents_finances.html',
         parent_children=ctx['children'],
+        finance_children=finance_children,
         selected_child=selected,
         balance_info=balance_info,
         active_sub=balance_info['active_sub'],
@@ -481,6 +576,9 @@ def parents_finances():
         transactions=transactions,
         subscriptions=subscriptions,
         mentor=mentor,
+        month_completed_count=month_completed_count,
+        upcoming_lessons_count=upcoming_lessons_count,
+        estimated_weeks_left=estimated_weeks_left,
     )
 
 
@@ -666,6 +764,11 @@ def parents_progress():
         except Exception:
             db.session.rollback()
 
+    distinct_trend_dates = {pt.get('label') for pt in score_series if pt.get('label')}
+    has_trend_chart = len(score_series) >= 2 and len(distinct_trend_dates) >= 2
+    strong_topics = sorted([s for s in skills_grid if s['pct'] >= 70], key=lambda x: -x['pct'])[:4]
+    weak_topics = sorted([s for s in skills_grid if s['pct'] < 70], key=lambda x: x['pct'])[:4]
+
     return render_template(
         'sandbox/parents_progress.html',
         parent_children=ctx['children'],
@@ -677,6 +780,9 @@ def parents_progress():
         trajectories=trajectories,
         skills_grid=skills_grid,
         score_series=score_series,
+        has_trend_chart=has_trend_chart,
+        strong_topics=strong_topics,
+        weak_topics=weak_topics,
         family_comments=family_comments,
         attendance_stats=attendance_stats,
         hw_on_time_pct=hw_on_time_pct,
@@ -994,7 +1100,7 @@ def api_parent_notification_preferences():
     if request.method == 'POST':
         data = request.get_json(silent=True) or {}
         prefs_payload = data.get('preferences')
-        valid_kinds = {k for k, _, _ in PARENT_NOTIFICATION_EVENTS}
+        valid_kinds = {item[0] for item in PARENT_NOTIFICATION_EVENTS}
         if isinstance(prefs_payload, dict):
             for kind, enabled in prefs_payload.items():
                 if kind not in valid_kinds:
@@ -1019,11 +1125,9 @@ def api_parent_notification_preferences():
             db.session.add(profile)
         if profile is not None:
             if 'quiet_hours_start' in data:
-                val = (data.get('quiet_hours_start') or '').strip()
-                profile.tg_quiet_hours_start = val[:5] if val else None
+                profile.tg_quiet_hours_start = parse_quiet_hour_int(data.get('quiet_hours_start'))
             if 'quiet_hours_end' in data:
-                val = (data.get('quiet_hours_end') or '').strip()
-                profile.tg_quiet_hours_end = val[:5] if val else None
+                profile.tg_quiet_hours_end = parse_quiet_hour_int(data.get('quiet_hours_end'))
         db.session.commit()
 
     stored = {
@@ -1031,7 +1135,7 @@ def api_parent_notification_preferences():
         for r in UserNotificationPreference.query.filter_by(user_id=current_user.id, role='parent').all()
     }
     items = []
-    for kind, label, desc in PARENT_NOTIFICATION_EVENTS:
+    for kind, label, desc, group in PARENT_NOTIFICATION_EVENTS:
         default_val = True
         if profile is not None and hasattr(profile, f'tg_notify_{kind}'):
             val = getattr(profile, f'tg_notify_{kind}')
@@ -1041,12 +1145,13 @@ def api_parent_notification_preferences():
             'kind': kind,
             'label': label,
             'description': desc,
+            'group': group,
             'enabled': stored.get(kind, default_val),
         })
 
     return jsonify({
         'success': True,
         'preferences': items,
-        'quiet_hours_start': (profile.tg_quiet_hours_start if profile else '') or '',
-        'quiet_hours_end': (profile.tg_quiet_hours_end if profile else '') or '',
+        'quiet_hours_start': format_quiet_hour_str(profile.tg_quiet_hours_start if profile else None),
+        'quiet_hours_end': format_quiet_hour_str(profile.tg_quiet_hours_end if profile else None),
     }), 200

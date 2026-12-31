@@ -2837,7 +2837,12 @@ def distribute_assignment():
             }
         )
 
-        task_ids = [at.task_id for at in assignment.tasks]
+        from app.notifications.service import (
+            build_task_number_breakdown,
+            format_assignment_tasks_summary,
+        )
+        ordered_tasks = sorted(assignment.tasks or [], key=lambda at: (at.order_index or 0, at.assignment_task_id or 0))
+        task_ids = [at.task_id for at in ordered_tasks]
         label = {
             'homework': 'Домашняя работа',
             'classwork': 'Классная работа',
@@ -2845,9 +2850,10 @@ def distribute_assignment():
             'test': 'Проверочная работа',
             'manual_review': 'Работа без правильных ответов',
         }.get((assignment_type or 'homework').strip().lower(), 'Задания')
-        summary = build_task_number_summary(task_ids)
-        task_numbers = build_task_number_counts(task_ids)
+        summary = format_assignment_tasks_summary(ordered_tasks, compact=True)
+        task_numbers, unnumbered_count = build_task_number_breakdown(ordered_tasks)
         body = f"{label}: {summary}"
+        deadline_iso = assignment.deadline.isoformat() if assignment.deadline else None
         for student_id in student_ids:
             student = Student.query.get(student_id)
             if not student:
@@ -2874,17 +2880,21 @@ def distribute_assignment():
                     )
                 elif current_app:
                     student_link = url_for('assignments.assignments_list', _external=True)
-                notify_user(
-                    user_id,
+                notify_student_and_parents(
+                    student,
                     kind='assignment_assigned',
                     title=f"Новые задания — {label}",
                     body=body,
                     link_url=student_link,
                     meta={
                         'assignment_id': assignment.assignment_id,
+                        'assignment_title': assignment.title or label,
                         'assignment_type': (assignment_type or 'homework').strip().lower(),
+                        'submission_id': submission.submission_id if submission else None,
+                        'deadline': deadline_iso,
                         'tasks_count': len(task_ids),
                         'task_numbers': task_numbers,
+                        'unnumbered_tasks_count': unnumbered_count,
                         'actor_user_id': current_user.id,
                         'actor_role': 'teacher',
                         'recipient_role': 'student',

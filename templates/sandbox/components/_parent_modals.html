@@ -6,7 +6,7 @@
     <button type="button" class="pc-modal-close" onclick="window.ParentModals.close('pc-modal-link')" aria-label="Закрыть">
       <i class="ph-bold ph-x"></i>
     </button>
-    <h3 id="pc-modal-link-title" style="margin:0 0 4px;font-size:18px;font-weight:900;color:#0F172A;">Привязать профиль ребёнка</h3>
+    <h3 id="pc-modal-link-title" style="margin:0 0 4px;font-size:18px;font-weight:700;color:#0F172A;">Привязать профиль ребёнка</h3>
     <p style="margin:0 0 18px;font-size:13px;font-weight:600;color:#64748B;">Введите уникальный 6-значный код из раздела «Профиль» в кабинете ученика.</p>
     <form id="pc-form-link" onsubmit="window.ParentModals.submitLink(event)">
       <div class="pc-field">
@@ -28,7 +28,7 @@
     <button type="button" class="pc-modal-close" onclick="window.ParentModals.close('pc-modal-contact')" aria-label="Закрыть">
       <i class="ph-bold ph-x"></i>
     </button>
-    <h3 id="pc-modal-contact-title" style="margin:0 0 4px;font-size:18px;font-weight:900;color:#0F172A;">Связаться с преподавателем</h3>
+    <h3 id="pc-modal-contact-title" style="margin:0 0 4px;font-size:18px;font-weight:700;color:#0F172A;">Связаться с преподавателем</h3>
     <p style="margin:0 0 18px;font-size:13px;font-weight:600;color:#64748B;">Опишите ваш вопрос или удобное время для созвона — преподаватель получит уведомление.</p>
     <form id="pc-form-contact" onsubmit="window.ParentModals.submitContact(event)">
       <input type="hidden" id="pc-contact-student-id" value="{{ selected_child.user_id if (selected_child is defined and selected_child) else '' }}">
@@ -64,7 +64,7 @@
     <button type="button" class="pc-modal-close" onclick="window.ParentModals.close('pc-modal-reschedule')" aria-label="Закрыть">
       <i class="ph-bold ph-x"></i>
     </button>
-    <h3 id="pc-modal-reschedule-title" style="margin:0 0 4px;font-size:18px;font-weight:900;color:#0F172A;">Запрос переноса урока</h3>
+    <h3 id="pc-modal-reschedule-title" style="margin:0 0 4px;font-size:18px;font-weight:700;color:#0F172A;">Запрос переноса урока</h3>
     <p id="pc-reschedule-subtitle" style="margin:0 0 18px;font-size:13px;font-weight:600;color:#64748B;">Выберите предстоящее занятие и укажите удобное время.</p>
     <form id="pc-form-reschedule" onsubmit="window.ParentModals.submitReschedule(event)">
       <div class="pc-field">

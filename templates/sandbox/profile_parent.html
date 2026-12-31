@@ -4,40 +4,86 @@
 {% block sandbox_content %}
 <div class="pc-page">
 
-  <header class="pc-card">
-    <div class="pc-header-bar">
-      <div style="display:flex;align-items:center;gap:14px;min-width:0;">
-        <img src="{{ target_user.avatar_url if target_user.avatar_url else url_for('static', filename='images/default-avatar.svg') }}"
-             alt="Аватар родителя"
-             style="width:56px;height:56px;border-radius:14px;object-fit:cover;border:1px solid #E2E8F0;background:#F8FAFC;flex-shrink:0;">
-        <div style="min-width:0;">
-          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
-            <h1 class="pc-page-title" style="font-size:21px;">{{ target_user.full_name or target_user.username }}</h1>
-            <span class="pc-badge pc-badge-info">Родитель</span>
-          </div>
-          <div class="pc-meta-row" style="margin-top:4px;">
-            <span>@{{ target_user.username }}</span>
-            {% if target_user.email %}<span aria-hidden="true">·</span><span>{{ target_user.email }}</span>{% endif %}
-            <span aria-hidden="true">·</span>
-            <span>{{ user_timezone_effective or 'Europe/Moscow' }}</span>
-          </div>
-        </div>
-      </div>
-
-      {% if current_user.is_authenticated and current_user.id == target_user.id %}
-      <div class="pc-header-actions">
-        <a href="{{ url_for('main.parents_dashboard') }}" class="pc-btn">
-          <i class="ph-bold ph-house" aria-hidden="true"></i><span>Обзор</span>
-        </a>
-        <a href="{{ url_for('auth.logout') }}" class="pc-btn pc-btn-danger-soft">
-          <i class="ph-bold ph-sign-out" aria-hidden="true"></i><span>Выйти</span>
-        </a>
+  <!-- SOFT LUMINOUS PARENT HERO BANNER -->
+  <section class="pc-hero">
+    <div class="pc-hero-left">
+      {% if target_user.avatar_url %}
+      <img src="{{ target_user.avatar_url }}" alt="Аватар родителя" class="pc-hero-avatar">
+      {% else %}
+      <div class="pc-hero-initials" aria-hidden="true">
+        {{ (target_user.full_name or target_user.username or 'Р')[0]|upper }}
       </div>
       {% endif %}
+      <div style="min-width:0;flex:1;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;">
+          <h2 class="pc-hero-title">{{ target_user.full_name or target_user.username }}</h2>
+          <span class="pc-badge pc-badge-info">Родитель</span>
+        </div>
+        <div class="pc-hero-meta">
+          <span>@{{ target_user.username }}</span>
+          {% if target_user.email %}<span aria-hidden="true">·</span><span>{{ target_user.email }}</span>{% endif %}
+          {% if current_user.is_authenticated and current_user.id == target_user.id %}
+          <span aria-hidden="true">·</span>
+          <label style="display:inline-flex;align-items:center;gap:6px;">
+            <i class="ph-bold ph-globe" aria-hidden="true" style="color:#4F46E5;"></i>
+            <select id="pc-parent-tz-select"
+                    onchange="updateParentTimezone(this.value)"
+                    class="pc-select"
+                    style="width:auto;padding:3px 8px;font-size:12px;border-radius:8px;background:rgba(255,255,255,0.85);">
+              {% set cur_tz = user_timezone_effective or 'Europe/Moscow' %}
+              {% for tz_val, tz_lbl in [
+                ('Europe/Moscow', 'Москва (UTC+3)'),
+                ('Europe/Kaliningrad', 'Калининград (UTC+2)'),
+                ('Europe/Samara', 'Самара (UTC+4)'),
+                ('Asia/Yekaterinburg', 'Екатеринбург (UTC+5)'),
+                ('Asia/Omsk', 'Омск (UTC+6)'),
+                ('Asia/Tomsk', 'Томск (UTC+7)'),
+                ('Asia/Novosibirsk', 'Новосибирск (UTC+7)'),
+                ('Asia/Krasnoyarsk', 'Красноярск (UTC+7)'),
+                ('Asia/Irkutsk', 'Иркутск (UTC+8)'),
+                ('Asia/Vladivostok', 'Владивосток (UTC+10)')
+              ] %}
+              <option value="{{ tz_val }}" {% if cur_tz == tz_val %}selected{% endif %}>{{ tz_lbl }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          {% else %}
+          <span aria-hidden="true">·</span>
+          <span>{{ user_timezone_effective or 'Europe/Moscow' }}</span>
+          {% endif %}
+        </div>
+      </div>
     </div>
-  </header>
+
+    {% if current_user.is_authenticated and current_user.id == target_user.id %}
+    <div class="pc-hero-right" style="gap:8px;">
+      <a href="{{ url_for('main.parents_dashboard') }}" class="pc-btn">
+        <i class="ph-bold ph-house" aria-hidden="true"></i><span>Обзор</span>
+      </a>
+      <a href="{{ url_for('auth.logout') }}" class="pc-btn pc-btn-danger-soft">
+        <i class="ph-bold ph-sign-out" aria-hidden="true"></i><span>Выйти</span>
+      </a>
+    </div>
+    {% endif %}
+  </section>
 
   {% include 'sandbox/profile/_parent_body.html' %}
 
 </div>
+
+<script>
+window.updateParentTimezone = async function(tz) {
+  try {
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+    const r = await fetch('/api/me/timezone', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+      body: JSON.stringify({ timezone_iana: tz, timezone_mode: 'manual' }),
+    });
+    if (r.ok && window.BooLive && window.BooLive.toast) {
+      window.BooLive.toast('Часовой пояс обновлён', 'success');
+    }
+  } catch (_) {}
+};
+</script>
 {% endblock %}

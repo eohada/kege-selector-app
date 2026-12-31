@@ -4,48 +4,43 @@
 {% block sandbox_content %}
 <div class="pc-page">
 
-  <!-- HEADER + INTERNAL 4 TABS -->
-  <header class="pc-card">
-    <div class="pc-header-bar">
-      <div class="pc-header-left">
-        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;">
-          <h1 class="pc-page-title">Успеваемость</h1>
-          {% include "sandbox/components/_parent_child_switcher.html" %}
-        </div>
-        <div class="pc-meta-row">
-          <span>Динамика результатов, освоение тем экзамена, журнал оценок и обратная связь преподавателя</span>
-        </div>
-      </div>
-      <div class="pc-header-actions">
-        <div class="pc-tabs" role="tablist" aria-label="Разделы успеваемости">
-          <button type="button" class="pc-tab {% if active_tab == 'summary' %}is-active{% endif %}" data-prog-tab="summary" onclick="switchProgressTab('summary')">Сводка и динамика</button>
-          <button type="button" class="pc-tab {% if active_tab == 'skills' %}is-active{% endif %}" data-prog-tab="skills" onclick="switchProgressTab('skills')">Темы и навыки</button>
-          <button type="button" class="pc-tab {% if active_tab == 'gradebook' %}is-active{% endif %}" data-prog-tab="gradebook" onclick="switchProgressTab('gradebook')">Журнал оценок ({{ gradebook_entries|length }})</button>
-          <button type="button" class="pc-tab {% if active_tab == 'comments' %}is-active{% endif %}" data-prog-tab="comments" onclick="switchProgressTab('comments')">Комментарии ({{ family_comments|length }})</button>
-        </div>
+  <!-- COMPACT SINGLE-ROW TOOLBAR (NO duplicate white header box!) -->
+  <div class="pc-toolbar">
+    <div class="pc-toolbar-left">
+      {% include "sandbox/components/_parent_child_switcher.html" %}
+    </div>
+    <div class="pc-toolbar-right">
+      <div class="pc-tabs" role="tablist" aria-label="Разделы успеваемости">
+        <button type="button" class="pc-tab {% if active_tab == 'summary' %}is-active{% endif %}" data-prog-tab="summary" onclick="switchProgressTab('summary')">Сводка и динамика</button>
+        <button type="button" class="pc-tab {% if active_tab == 'skills' %}is-active{% endif %}" data-prog-tab="skills" onclick="switchProgressTab('skills')">Темы и навыки</button>
+        <button type="button" class="pc-tab {% if active_tab == 'gradebook' %}is-active{% endif %}" data-prog-tab="gradebook" onclick="switchProgressTab('gradebook')">Журнал ({{ gradebook_entries|length }})</button>
+        <button type="button" class="pc-tab {% if active_tab == 'comments' %}is-active{% endif %}" data-prog-tab="comments" onclick="switchProgressTab('comments')">Комментарии ({{ family_comments|length }})</button>
       </div>
     </div>
-  </header>
+  </div>
 
   {% if selected_child and selected_child.student %}
   {% set sid = selected_child.student.student_id %}
+  {% set goal_pct = ([100, ((forecast_score * 100) // target_score)]|min) if (forecast_score is not none and target_score and target_score > 0) else 0 %}
+  {% set att_pct = (((attendance_stats.completed + attendance_stats.late) * 100) // attendance_stats.total) if attendance_stats.total > 0 else 100 %}
 
-  <!-- TAB 1: SUMMARY & SCORE TREND -->
-  <div id="pc-prog-summary" style="display:{{ 'flex' if active_tab == 'summary' else 'none' }};flex-direction:column;gap:20px;">
+  <!-- TAB 1: SUMMARY & DYNAMICS -->
+  <div id="pc-prog-summary" style="display:{{ 'flex' if active_tab == 'summary' else 'none' }};flex-direction:column;gap:18px;">
     <section class="pc-kpi-grid">
       <div class="pc-kpi-card">
         <div class="pc-kpi-top">
-          <span class="pc-kpi-label">Прогноз и цель</span>
+          <span class="pc-kpi-label">Готовность к цели</span>
           <span class="pc-kpi-icon"><i class="ph-bold ph-target" aria-hidden="true"></i></span>
         </div>
         <div>
           <div class="pc-kpi-value">
             {{ forecast_score if forecast_score is not none else '—' }}
-            <span class="pc-kpi-unit">/ {{ target_score if target_score else 'цель не задана' }}</span>
+            <span class="pc-kpi-unit">{% if target_score %}/ {{ target_score }} б.{% else %}прогноз{% endif %}</span>
           </div>
           {% if forecast_score is not none and target_score and target_score > 0 %}
-          {% set goal_pct = [100, ((forecast_score * 100) // target_score)]|min %}
-          <div class="pc-bar" style="margin-top:8px;"><div class="pc-bar-fill is-emerald" style="width:{{ goal_pct }}%;"></div></div>
+          <div class="pc-bar" style="margin-top:9px;"><div class="pc-bar-fill is-emerald" style="width:{{ goal_pct }}%;"></div></div>
+          {% else %}
+          <div class="pc-kpi-sub" style="margin-top:4px;">Цель экзамена не указана</div>
           {% endif %}
         </div>
       </div>
@@ -57,7 +52,7 @@
         </div>
         <div>
           <div class="pc-kpi-value">{{ metrics.get('gpa_homework', '—') if metrics else '—' }}</div>
-          <div class="pc-kpi-sub" style="margin-top:4px;">
+          <div class="pc-kpi-sub pc-tabular" style="margin-top:5px;">
             {% if hw_on_time_pct is not none %}Сдано в срок: {{ hw_on_time_pct }}%{% else %}По проверенным работам{% endif %}
           </div>
         </div>
@@ -65,12 +60,12 @@
 
       <div class="pc-kpi-card">
         <div class="pc-kpi-top">
-          <span class="pc-kpi-label">Пробники</span>
+          <span class="pc-kpi-label">Пробники и контрольные</span>
           <span class="pc-kpi-icon"><i class="ph-bold ph-exam" aria-hidden="true"></i></span>
         </div>
         <div>
           <div class="pc-kpi-value">{{ metrics.get('gpa_exam', '—') if metrics else '—' }}</div>
-          <div class="pc-kpi-sub" style="margin-top:4px;">Средний результат контрольных работ</div>
+          <div class="pc-kpi-sub" style="margin-top:5px;">Средний результат проверочных</div>
         </div>
       </div>
 
@@ -80,9 +75,8 @@
           <span class="pc-kpi-icon is-amber"><i class="ph-bold ph-calendar-check" aria-hidden="true"></i></span>
         </div>
         <div>
-          {% set att_pct = (((attendance_stats.completed + attendance_stats.late) * 100) // attendance_stats.total) if attendance_stats.total > 0 else 100 %}
           <div class="pc-kpi-value">{{ att_pct }}%</div>
-          <div class="pc-kpi-sub" style="margin-top:4px;">
+          <div class="pc-kpi-sub pc-tabular" style="margin-top:5px;">
             Проведено: {{ attendance_stats.completed }} · Опозданий: {{ attendance_stats.late }} · Пропусков: {{ attendance_stats.missed }}
           </div>
         </div>
@@ -90,107 +84,188 @@
     </section>
 
     <div class="pc-grid-8-4">
-      <!-- SVG SCORE TREND CHART -->
-      <section class="pc-card">
-        <div class="pc-card-head">
-          <h2 class="pc-card-title">
-            <i class="ph-bold ph-trend-up" aria-hidden="true"></i>
-            <span>Динамика результатов (%)</span>
-          </h2>
-          <a href="{{ url_for('students.student_analytics', student_id=sid) }}" class="pc-btn pc-btn-sm">Подробная карта аналитики &rarr;</a>
-        </div>
-        {% if score_series|length >= 2 %}
-        {% set n = score_series|length %}
-        <div style="width:100%;overflow-x:auto;">
-          <svg viewBox="0 0 640 220" style="width:100%;max-height:240px;display:block;" role="img" aria-label="График динамики результатов">
-            <!-- Horizontal guide lines -->
-            <line x1="40" y1="20" x2="620" y2="20" stroke="#E2E8F0" stroke-dasharray="4 4"/>
-            <line x1="40" y1="100" x2="620" y2="100" stroke="#E2E8F0" stroke-dasharray="4 4"/>
-            <line x1="40" y1="180" x2="620" y2="180" stroke="#CBD5E1"/>
-            <text x="6" y="24" font-size="11" fill="#64748B" font-weight="700">100%</text>
-            <text x="12" y="104" font-size="11" fill="#64748B" font-weight="700">50%</text>
-            <text x="18" y="184" font-size="11" fill="#64748B" font-weight="700">0%</text>
-            <!-- Polyline -->
-            <polyline fill="none" stroke="#4F46E5" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"
-              points="{% for pt in score_series %}{% set x = 50 + ((loop.index0 * 550) // (n - 1)) %}{% set y = 180 - ((pt.pct * 160) // 100) %}{{ x }},{{ y }} {% endfor %}"/>
-            {% for pt in score_series %}
-            {% set x = 50 + ((loop.index0 * 550) // (n - 1)) %}
-            {% set y = 180 - ((pt.pct * 160) // 100) %}
-            <circle cx="{{ x }}" cy="{{ y }}" r="5" fill="#FFFFFF" stroke="#4F46E5" stroke-width="3">
-              <title>{{ pt.title }}: {{ pt.pct }}%</title>
-            </circle>
-            <text x="{{ x }}" y="202" text-anchor="middle" font-size="10.5" fill="#64748B" font-weight="700">{{ pt.label }}</text>
-            {% endfor %}
-          </svg>
-        </div>
-        {% else %}
-        <div class="pc-empty" style="text-align:left;display:flex;flex-direction:column;gap:8px;">
-          <strong style="color:#0F172A;">Недостаточно проверенных работ для построения графика динамики</strong>
-          <span>График автоматически появится, как только по ученику накопится минимум 2 оценённые работы или пробника. Текущие показатели отражены в карточках выше.</span>
-        </div>
-        {% endif %}
-      </section>
+      <!-- SMART TREND CARD + TOPICS PREVIEW -->
+      <div class="pc-col">
+        <section class="pc-card">
+          <div class="pc-card-head">
+            <h2 class="pc-card-title">
+              <span class="pc-card-title-icon"><i class="ph-bold ph-trend-up" aria-hidden="true"></i></span>
+              <span>Динамика результатов (%)</span>
+            </h2>
+            <a href="{{ url_for('students.student_analytics', student_id=sid) }}" class="pc-btn pc-btn-sm">Полная статистика &rarr;</a>
+          </div>
+          {% if has_trend_chart %}
+          {% set n = score_series|length %}
+          <div style="width:100%;overflow-x:auto;">
+            <svg viewBox="0 0 640 230" style="width:100%;max-height:250px;display:block;" role="img" aria-label="График динамики результатов">
+              <defs>
+                <linearGradient id="pcAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#4F46E5" stop-opacity="0.22"/>
+                  <stop offset="100%" stop-color="#4F46E5" stop-opacity="0.01"/>
+                </linearGradient>
+              </defs>
+              <line x1="44" y1="24" x2="616" y2="24" stroke="#E2E8F0" stroke-dasharray="4 4"/>
+              <line x1="44" y1="104" x2="616" y2="104" stroke="#E2E8F0" stroke-dasharray="4 4"/>
+              <line x1="44" y1="184" x2="616" y2="184" stroke="#CBD5E1"/>
+              <text x="6" y="28" font-size="11" fill="#64748B" font-weight="600">100%</text>
+              <text x="14" y="108" font-size="11" fill="#64748B" font-weight="600">50%</text>
+              <text x="20" y="188" font-size="11" fill="#64748B" font-weight="600">0%</text>
+              <polygon fill="url(#pcAreaGrad)"
+                points="54,184 {% for pt in score_series %}{% set x = 54 + ((loop.index0 * 548) // (n - 1)) %}{% set y = 184 - ((pt.pct * 160) // 100) %}{{ x }},{{ y }} {% endfor %}{{ 54 + 548 }},184"/>
+              <polyline fill="none" stroke="#4F46E5" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"
+                points="{% for pt in score_series %}{% set x = 54 + ((loop.index0 * 548) // (n - 1)) %}{% set y = 184 - ((pt.pct * 160) // 100) %}{{ x }},{{ y }} {% endfor %}"/>
+              {% for pt in score_series %}
+              {% set x = 54 + ((loop.index0 * 548) // (n - 1)) %}
+              {% set y = 184 - ((pt.pct * 160) // 100) %}
+              <circle cx="{{ x }}" cy="{{ y }}" r="5" fill="#FFFFFF" stroke="#4F46E5" stroke-width="2.75">
+                <title>{{ pt.title }}: {{ pt.pct }}%</title>
+              </circle>
+              <text x="{{ x }}" y="{{ y - 11 }}" text-anchor="middle" font-size="10.5" fill="#0F172A" font-weight="600">{{ pt.pct }}%</text>
+              <text x="{{ x }}" y="208" text-anchor="middle" font-size="10.5" fill="#64748B" font-weight="500">{{ pt.label }}</text>
+              {% endfor %}
+            </svg>
+          </div>
+          {% else %}
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:18px;padding:18px 20px;border-radius:14px;background:linear-gradient(135deg,#F8F9FC 0%,#EEF2FF 100%);border:1px solid rgba(79,70,229,0.12);">
+            <div class="pc-kpi-icon" style="width:46px;height:46px;font-size:22px;background:#FFFFFF;box-shadow:var(--pc-shadow-sm);">
+              <i class="ph-bold ph-chart-line-up" aria-hidden="true"></i>
+            </div>
+            <div style="min-width:220px;flex:1;">
+              {% if score_series %}
+              <div style="font-size:14.5px;font-weight:700;color:#0F172A;">
+                Первый результат: <span class="pc-tabular" style="color:#4F46E5;">{{ score_series[-1].pct }}%</span> ({{ score_series[-1].title }})
+              </div>
+              <div class="pc-card-sub">График динамики появится автоматически, как только накопится хотя бы 2 работы за разные даты.</div>
+              {% else %}
+              <div style="font-size:14.5px;font-weight:700;color:#0F172A;">Первые шаги в статистике</div>
+              <div class="pc-card-sub">После проверки первых домашних работ и пробников здесь появится наглядный график прогресса.</div>
+              {% endif %}
+            </div>
+          </div>
+          {% endif %}
+        </section>
 
-      <!-- QUICK LINKS TO READ-ONLY DEEP VIEWS -->
-      <aside class="pc-card">
-        <h2 class="pc-card-title" style="margin-bottom:12px;">
-          <i class="ph-bold ph-compass" aria-hidden="true"></i>
-          <span>Дополнительные отчёты</span>
-        </h2>
-        <div style="display:flex;flex-direction:column;gap:8px;">
-          <a href="{{ url_for('students.student_learning_plan', student_id=sid) }}" class="pc-row">
-            <div class="pc-row-main">
-              <div class="pc-row-title">Учебный план</div>
-              <div class="pc-row-sub">Траектория и этапы подготовки</div>
+        <!-- STRONG & WEAK TOPICS PREVIEW -->
+        {% if strong_topics or weak_topics %}
+        <section class="pc-card">
+          <div class="pc-card-head">
+            <h2 class="pc-card-title">
+              <span class="pc-card-title-icon is-emerald"><i class="ph-bold ph-squares-four" aria-hidden="true"></i></span>
+              <span>Сильные и слабые темы экзамена</span>
+            </h2>
+            <button type="button" class="pc-btn pc-btn-sm" onclick="switchProgressTab('skills')">Все темы &rarr;</button>
+          </div>
+          <div class="pc-grid-2">
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              <div class="pc-pref-group-label" style="padding:0;color:#047857;">Сильные стороны</div>
+              {% for sk in strong_topics %}
+              <div class="pc-row" style="padding:10px 12px;">
+                <span style="font-size:13px;font-weight:600;color:#0F172A;">{{ sk.title }}</span>
+                <span class="pc-badge pc-badge-success pc-tabular">{{ sk.pct }}%</span>
+              </div>
+              {% else %}
+              <div class="pc-empty" style="padding:14px;">Появятся после первых проверок</div>
+              {% endfor %}
             </div>
-            <i class="ph-bold ph-arrow-right" style="color:#64748B;"></i>
-          </a>
-          <a href="{{ url_for('students.student_diagnostics', student_id=sid) }}" class="pc-row">
-            <div class="pc-row-main">
-              <div class="pc-row-title">Диагностика</div>
-              <div class="pc-row-sub">Контрольные точки и слабые темы</div>
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              <div class="pc-pref-group-label" style="padding:0;color:#B45309;">Зоны роста</div>
+              {% for sk in weak_topics %}
+              <div class="pc-row" style="padding:10px 12px;">
+                <span style="font-size:13px;font-weight:600;color:#0F172A;">{{ sk.title }}</span>
+                <span class="pc-badge {% if sk.pct < 45 %}pc-badge-danger{% else %}pc-badge-warning{% endif %} pc-tabular">{{ sk.pct }}%</span>
+              </div>
+              {% else %}
+              <div class="pc-empty" style="padding:14px;">Критических тем не выявлено</div>
+              {% endfor %}
             </div>
-            <i class="ph-bold ph-arrow-right" style="color:#64748B;"></i>
-          </a>
-          <a href="{{ url_for('students.student_analytics', student_id=sid) }}" class="pc-row">
-            <div class="pc-row-main">
-              <div class="pc-row-title">Детальная статистика</div>
-              <div class="pc-row-sub">Разбор по всем номерам экзамена</div>
+          </div>
+        </section>
+        {% endif %}
+      </div>
+
+      <!-- RIGHT COLUMN: KEY TOPICS SUMMARY + DEEP REPORT LINKS -->
+      <aside class="pc-col">
+        <section class="pc-card">
+          <div class="pc-card-head">
+            <h2 class="pc-card-title">
+              <span class="pc-card-title-icon is-amber"><i class="ph-bold ph-compass" aria-hidden="true"></i></span>
+              <span>Прогресс по темам</span>
+            </h2>
+          </div>
+          {% if skills_grid %}
+          <div style="display:flex;flex-direction:column;gap:11px;margin-bottom:16px;">
+            {% for sk in skills_grid[:4] %}
+            <div>
+              <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px;">
+                <span style="font-weight:600;color:#0F172A;">{{ sk.title }}</span>
+                <span class="pc-tabular" style="font-weight:600;color:#475569;">{{ sk.pct }}%</span>
+              </div>
+              <div class="pc-bar">
+                <div class="pc-bar-fill {% if sk.status == 'mastered' %}is-emerald{% elif sk.status == 'progress' %}is-amber{% else %}is-rose{% endif %}" style="width:{{ sk.pct }}%;"></div>
+              </div>
             </div>
-            <i class="ph-bold ph-arrow-right" style="color:#64748B;"></i>
-          </a>
-        </div>
+            {% endfor %}
+          </div>
+          {% else %}
+          <div class="pc-empty" style="margin-bottom:14px;padding:14px;">Матрица тем наполняется по мере решения задач.</div>
+          {% endif %}
+
+          <div class="pc-pref-group-label" style="padding-top:4px;">Детальные отчёты</div>
+          <div style="display:flex;flex-direction:column;gap:7px;">
+            <a href="{{ url_for('students.student_learning_plan', student_id=sid) }}" class="pc-row" style="padding:10px 12px;">
+              <div class="pc-row-main">
+                <div class="pc-row-title">Учебный план</div>
+                <div class="pc-row-sub">Траектория и этапы подготовки</div>
+              </div>
+              <i class="ph-bold ph-arrow-right" style="color:#94A3B8;"></i>
+            </a>
+            <a href="{{ url_for('students.student_diagnostics', student_id=sid) }}" class="pc-row" style="padding:10px 12px;">
+              <div class="pc-row-main">
+                <div class="pc-row-title">Диагностика</div>
+                <div class="pc-row-sub">Контрольные точки и разбор ошибок</div>
+              </div>
+              <i class="ph-bold ph-arrow-right" style="color:#94A3B8;"></i>
+            </a>
+            <a href="{{ url_for('students.student_analytics', student_id=sid) }}" class="pc-row" style="padding:10px 12px;">
+              <div class="pc-row-main">
+                <div class="pc-row-title">Полная статистика</div>
+                <div class="pc-row-sub">Разбивка по всем номерам экзамена</div>
+              </div>
+              <i class="ph-bold ph-arrow-right" style="color:#94A3B8;"></i>
+            </a>
+          </div>
+        </section>
       </aside>
     </div>
   </div>
 
-  <!-- TAB 2: SKILLS & TOPICS -->
+  <!-- TAB 2: SKILLS MATRIX -->
   <section id="pc-prog-skills" class="pc-card" style="display:{{ 'block' if active_tab == 'skills' else 'none' }};">
     <div class="pc-card-head">
       <h2 class="pc-card-title">
-        <i class="ph-bold ph-squares-four" aria-hidden="true"></i>
+        <span class="pc-card-title-icon"><i class="ph-bold ph-squares-four" aria-hidden="true"></i></span>
         <span>Темы и навыки экзамена ({{ skills_grid|length }})</span>
       </h2>
       <div style="display:flex;flex-wrap:wrap;gap:6px;">
-        <span class="pc-badge pc-badge-success">Освоено (75%+)</span>
-        <span class="pc-badge pc-badge-warning">В процессе (45–74%)</span>
-        <span class="pc-badge pc-badge-danger">Требует внимания (&lt;45%)</span>
+        <span class="pc-badge pc-badge-success">Освоено 75%+</span>
+        <span class="pc-badge pc-badge-warning">В процессе 45–74%</span>
+        <span class="pc-badge pc-badge-danger">Внимание &lt;45%</span>
       </div>
     </div>
     {% if skills_grid %}
     <div class="pc-grid-3">
       {% for sk in skills_grid %}
-      <div style="padding:14px 16px;border-radius:12px;background:#F8FAFC;border:1px solid #E2E8F0;display:flex;flex-direction:column;gap:8px;">
+      <div style="padding:15px 16px;border-radius:14px;background:var(--pc-surface-2);border:1px solid var(--pc-border);display:flex;flex-direction:column;gap:9px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-          <strong style="font-size:13.5px;font-weight:800;color:#0F172A;">{{ sk.title }}</strong>
+          <strong style="font-size:13.5px;font-weight:600;color:#0F172A;">{{ sk.title }}</strong>
           <span class="pc-badge {% if sk.status == 'mastered' %}pc-badge-success{% elif sk.status == 'progress' %}pc-badge-warning{% else %}pc-badge-danger{% endif %}">{{ sk.status_label }}</span>
         </div>
         <div class="pc-bar">
           <div class="pc-bar-fill {% if sk.status == 'mastered' %}is-emerald{% elif sk.status == 'progress' %}is-amber{% else %}is-rose{% endif %}" style="width:{{ sk.pct }}%;"></div>
         </div>
-        <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;color:#64748B;">
+        <div style="display:flex;justify-content:space-between;font-size:12px;color:#64748B;">
           <span>{{ sk.subtitle }}</span>
-          <strong style="color:#0F172A;">{{ sk.pct }}%</strong>
+          <strong class="pc-tabular" style="color:#0F172A;font-weight:600;">{{ sk.pct }}%</strong>
         </div>
       </div>
       {% endfor %}
@@ -201,10 +276,10 @@
   </section>
 
   <!-- TAB 3: GRADEBOOK -->
-  <section id="pc-prog-gradebook" class="pc-card" style="display:{{ 'block' if active_tab == 'gradebook' else 'none' }};">
-    <div class="pc-card-head">
+  <section id="pc-prog-gradebook" class="pc-card pc-card-flush" style="display:{{ 'block' if active_tab == 'gradebook' else 'none' }};">
+    <div class="pc-card-head" style="padding:18px 22px 12px;margin-bottom:0;">
       <h2 class="pc-card-title">
-        <i class="ph-bold ph-notebook" aria-hidden="true"></i>
+        <span class="pc-card-title-icon is-emerald"><i class="ph-bold ph-notebook" aria-hidden="true"></i></span>
         <span>Журнал оценок ({{ gradebook_entries|length }})</span>
       </h2>
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
@@ -227,11 +302,11 @@
         <tbody>
           {% for g in gradebook_entries %}
           <tr data-gb-row="{{ (g.title or g.kind or '')|lower }}">
-            <td style="white-space:nowrap;color:#64748B;">{{ g.created_at|user_dt_label('%d.%m.%Y') if g.created_at else '—' }}</td>
-            <td style="font-weight:800;color:#0F172A;">{{ g.title or g.kind or 'Оценка' }}</td>
+            <td class="pc-tabular" style="white-space:nowrap;color:#64748B;">{{ g.created_at|user_dt_label('%d.%m.%Y') if g.created_at else '—' }}</td>
+            <td style="font-weight:600;color:#0F172A;">{{ g.title or g.kind or 'Оценка' }}</td>
             <td style="color:#64748B;">{{ g.comment or '—' }}</td>
             <td style="text-align:right;white-space:nowrap;">
-              <span class="pc-badge pc-badge-info">
+              <span class="pc-badge pc-badge-info pc-tabular">
                 {% if g.grade_text %}{{ g.grade_text }}{% elif g.score is not none %}{{ g.score }}{% if g.max_score %}/{{ g.max_score }}{% endif %}{% else %}—{% endif %}
               </span>
             </td>
@@ -241,7 +316,7 @@
       </table>
     </div>
     {% else %}
-    <div class="pc-empty">Записей в журнале оценок пока нет.</div>
+    <div style="padding:22px;"><div class="pc-empty">Записей в журнале оценок пока нет.</div></div>
     {% endif %}
   </section>
 
@@ -249,19 +324,19 @@
   <section id="pc-prog-comments" class="pc-card" style="display:{{ 'block' if active_tab == 'comments' else 'none' }};">
     <div class="pc-card-head">
       <h2 class="pc-card-title">
-        <i class="ph-bold ph-chat-centered-text" aria-hidden="true"></i>
+        <span class="pc-card-title-icon is-amber"><i class="ph-bold ph-chat-centered-text" aria-hidden="true"></i></span>
         <span>Комментарии преподавателя ({{ family_comments|length }})</span>
       </h2>
     </div>
     {% if family_comments %}
     <div style="display:flex;flex-direction:column;gap:10px;">
       {% for c in family_comments %}
-      <article style="padding:14px 16px;border-radius:12px;background:#F8FAFC;border:1px solid #E2E8F0;">
-        <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;font-weight:700;color:#4F46E5;margin-bottom:6px;">
+      <article style="padding:15px 18px;border-radius:14px;background:var(--pc-surface-2);border:1px solid var(--pc-border);">
+        <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;font-weight:600;color:#4F46E5;margin-bottom:6px;">
           <span>{{ c.author_name or 'Преподаватель' }}{% if c.lesson_id %} · Урок #{{ c.lesson_id }}{% endif %}</span>
-          <span style="color:#94A3B8;">{{ c.created_at[:10] if c.created_at else '' }}</span>
+          <span class="pc-tabular" style="color:#94A3B8;">{{ c.created_at[:10] if c.created_at else '' }}</span>
         </div>
-        <p style="margin:0;font-size:13.5px;font-weight:500;color:#1E293B;line-height:1.5;white-space:pre-line;">{{ c.body }}</p>
+        <p style="margin:0;font-size:13.5px;font-weight:400;color:#1E293B;line-height:1.55;white-space:pre-line;">{{ c.body }}</p>
       </article>
       {% endfor %}
     </div>
