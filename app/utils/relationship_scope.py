@@ -160,14 +160,20 @@ def get_student_user_ids_for_tutor(tutor_id: int) -> list[int]:
     visible: set[int] = set()
     try:
         from app.models import Enrollment, Student, User, SchoolGroup, GroupStudent, TeacherStudent
-        ts_links = TeacherStudent.query.filter_by(teacher_id=tutor_id).all()
+        ts_links = TeacherStudent.query.filter(
+            TeacherStudent.teacher_id == tutor_id,
+            TeacherStudent.status == 'active',
+        ).all()
         for ts in ts_links:
             if ts.student_id:
                 visible.add(int(ts.student_id))
 
         enrollments = (
             Enrollment.query
-            .filter(Enrollment.tutor_id == tutor_id, Enrollment.status != 'archived')
+            .filter(
+                Enrollment.tutor_id == tutor_id,
+                Enrollment.status.notin_(('archived', 'transferred', 'cancelled')),
+            )
             .all()
         )
         for e in enrollments:

@@ -4721,6 +4721,18 @@ def universal_profile_view(user_id=None):
                 return f"{int(val):02d}:00"
             except (TypeError, ValueError):
                 return str(val)
+        from app.admin.teacher_control import get_teacher_self_payout_summary as _get_self_payroll
+        try:
+            teacher_payroll_summary = _get_self_payroll(target_user.id)
+        except Exception:
+            teacher_payroll_summary = {
+                'month_label': '',
+                'month_lessons_count': 0,
+                'month_minutes_total': 0,
+                'month_estimated_rub': 0,
+                'default_rate_rub': 0,
+                'payouts': [],
+            }
         context.update({
             'teacher_profile': t_prof,
             'available_subjects': avail_subjects,
@@ -4732,6 +4744,7 @@ def universal_profile_view(user_id=None):
             'teacher_notif_prefs': teacher_notif_prefs,
             'quiet_hours_start': _fmt_qh(u_prof.tg_quiet_hours_start if u_prof else None),
             'quiet_hours_end': _fmt_qh(u_prof.tg_quiet_hours_end if u_prof else None),
+            'teacher_payroll_summary': teacher_payroll_summary,
         })
         return render_template('sandbox/profile_teacher.html', **context)
 
@@ -4743,6 +4756,20 @@ def universal_profile_view(user_id=None):
 def workspace_profile():
     """Каноничный V2-профиль текущего пользователя без legacy-шаблонов."""
     return universal_profile_view(user_id=current_user.id)
+
+
+@main_bp.route('/api/teacher/my-payroll', methods=['GET'])
+@login_required
+def api_teacher_my_payroll():
+    """Read-only сводка занятий и ведомостей строго для текущего преподавателя."""
+    if not (current_user.is_tutor() or current_user.is_admin() or current_user.is_creator()):
+        return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+    req_tid = request.args.get('teacher_id', type=int)
+    if req_tid and req_tid != current_user.id and not (current_user.is_admin() or current_user.is_creator()):
+        return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+    target_id = req_tid if (req_tid and (current_user.is_admin() or current_user.is_creator())) else current_user.id
+    from app.admin.teacher_control import get_teacher_self_payout_summary
+    return jsonify({'success': True, 'payroll': get_teacher_self_payout_summary(target_id)})
 
 
 @main_bp.route('/api/mentor/<int:teacher_id>/review', methods=['POST'])

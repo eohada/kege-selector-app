@@ -349,6 +349,30 @@ def transition_lesson_status(
     elif target in {"planned", "cancelled"} and previous == "in_progress":
         lesson.started_at = None
 
+    if target == "cancelled":
+        resolved_role = "system"
+        if actor_user_id:
+            try:
+                from app.models import User as _User
+                actor_u = _User.query.get(int(actor_user_id))
+                if actor_u is not None:
+                    raw_role = str(getattr(actor_u, "role", "") or "").strip().lower()
+                    if raw_role in ("tutor", "teacher") or (hasattr(actor_u, "is_tutor") and actor_u.is_tutor() and not (actor_u.is_admin() or actor_u.is_creator())):
+                        resolved_role = "teacher"
+                    elif raw_role == "student":
+                        resolved_role = "student"
+                    elif raw_role == "parent":
+                        resolved_role = "parent"
+                    elif raw_role in ("admin", "chief_admin", "creator") or (hasattr(actor_u, "is_admin") and (actor_u.is_admin() or actor_u.is_creator())):
+                        resolved_role = "admin"
+            except Exception:
+                pass
+        lesson.cancelled_by_role = resolved_role
+        lesson.cancelled_by_user_id = int(actor_user_id) if actor_user_id else None
+    elif previous == "cancelled" and target in {"planned", "in_progress"}:
+        lesson.cancelled_by_role = None
+        lesson.cancelled_by_user_id = None
+
     synced_items = sync_learning_item_status(lesson)
     record_lesson_event(
         lesson,

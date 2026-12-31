@@ -23,6 +23,7 @@
 {% set p = request.path %}
 {% set current_section = 'Пользователи' %}
 {% if p.startswith('/admin/ai-lab') %}{% set current_section = 'AI Lab' %}
+{% elif p.startswith('/admin/teachers') %}{% set current_section = 'Преподаватели' %}
 {% elif p.startswith('/admin/permissions') %}{% set current_section = 'Права доступа' %}
 {% elif p.startswith('/admin/audit') %}{% set current_section = 'Аудит' %}
 {% elif p.startswith('/admin/promocodes') %}{% set current_section = 'Промокоды' %}
@@ -51,6 +52,7 @@
         <div class="adm-nav-group">
           <div class="adm-nav-group-label">Люди и доступ</div>
           <a class="adm-nav-link {% if p == '/admin/users' or p == '/admin' %}is-active{% endif %}" href="/admin/users" title="Пользователи"><i class="ph ph-users-three"></i><span>Пользователи</span></a>
+          <a class="adm-nav-link {% if p.startswith('/admin/teachers') %}is-active{% endif %}" href="/admin/teachers" title="Преподаватели"><i class="ph ph-chalkboard-teacher"></i><span>Преподаватели</span></a>
           <a class="adm-nav-link {% if p.startswith('/admin/permissions') %}is-active{% endif %}" href="/admin/permissions" title="Права доступа"><i class="ph ph-key"></i><span>Права доступа</span></a>
           <a class="adm-nav-link {% if p.startswith('/admin/testers') %}is-active{% endif %}" href="/admin/testers" title="Тестировщики"><i class="ph ph-shield-check"></i><span>Тестировщики</span></a>
           <a class="adm-nav-link {% if p.startswith('/admin/telegram-links') %}is-active{% endif %}" href="/admin/telegram-links" title="Telegram-привязки"><i class="ph ph-telegram-logo"></i><span>Telegram-привязки</span></a>

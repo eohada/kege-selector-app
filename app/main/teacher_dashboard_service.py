@@ -93,14 +93,22 @@ def save_teacher_todos(user_id: int, todos: List[Dict[str, Any]]) -> None:
                 continue
             done = bool(item.get("done") if "done" in item else item.get("is_done", False))
             tid = item.get("id")
-            if isinstance(tid, int) and tid in existing:
-                row = existing[tid]
+            try:
+                tid_int = int(tid) if tid is not None else None
+            except (TypeError, ValueError):
+                tid_int = None
+            if tid_int is not None and tid_int in existing:
+                row = existing[tid_int]
                 row.title = title
                 row.is_done = done
-                keep_ids.add(tid)
+                keep_ids.add(tid_int)
+                item["id"] = row.id
             else:
                 row = TeacherTodo(teacher_id=int(user_id), title=title, is_done=done)
                 db.session.add(row)
+                db.session.flush()
+                keep_ids.add(row.id)
+                item["id"] = row.id
         for old_id, old_row in existing.items():
             if old_id not in keep_ids:
                 db.session.delete(old_row)
@@ -317,7 +325,15 @@ def get_teacher_dashboard_data(teacher_user: User) -> Dict[str, Any]:
 
     q_lessons = apply_lesson_qa_filter(Lesson.query, actor=teacher_user)
     if not is_creator_or_admin(teacher_user):
-        q_lessons = q_lessons.filter(Lesson.teacher_id == teacher_user.id)
+        if student_ids:
+            q_lessons = q_lessons.filter(
+                or_(
+                    Lesson.teacher_id == teacher_user.id,
+                    and_(Lesson.teacher_id.is_(None), Lesson.student_id.in_(student_ids)),
+                )
+            )
+        else:
+            q_lessons = q_lessons.filter(Lesson.teacher_id == teacher_user.id)
 
     lessons_this_week_list = (
         q_lessons.filter(

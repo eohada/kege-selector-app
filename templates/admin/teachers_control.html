@@ -1,0 +1,1003 @@
+{% extends "admin/layout_admin_v2.html" %}
+{% block title %}Преподаватели — BooStudy Console{% endblock %}
+{% block breadcrumb %}Преподаватели{% endblock %}
+
+{% block extra_head %}
+<style>
+  .tc-panel { display: none; }
+  .tc-panel.is-active { display: block; }
+  .tc-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .tc-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .tc-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--adm-surface-2, rgba(127,127,127,0.12)); color: var(--adm-text-2); margin: 2px 4px 2px 0; }
+  .tc-load-bar { height: 6px; border-radius: 999px; background: var(--adm-border); overflow: hidden; margin-top: 4px; width: 100%; max-width: 110px; }
+  .tc-load-fill { height: 100%; border-radius: 999px; background: #10b981; transition: width 0.2s ease; }
+  .tc-load-fill.is-warn { background: #f59e0b; }
+  .tc-load-fill.is-crit { background: #ef4444; }
+  .tc-student-list { max-height: 280px; overflow-y: auto; border: 1px solid var(--adm-border); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .tc-student-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--adm-border); cursor: pointer; }
+  .tc-student-item:hover { background: var(--adm-surface-2, rgba(99,102,241,0.06)); }
+  .tc-alert-box { border-radius: 12px; padding: 12px 14px; border: 1px solid rgba(245,158,11,0.35); background: rgba(245,158,11,0.08); margin-bottom: 14px; }
+  .tc-alert-box.is-crit { border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.09); }
+  .tc-preview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-top: 12px; }
+  .tc-preview-stat { border: 1px solid var(--adm-border); border-radius: 12px; padding: 10px 12px; }
+  .tc-preview-val { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .tc-preview-lbl { font-size: 11px; color: var(--adm-text-3); margin-top: 2px; }
+  @media (max-width: 900px) {
+    .tc-grid-2, .tc-grid-3 { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+{% endblock %}
+
+{% block admin_content %}
+<div class="adm-page-head">
+  <div>
+    <h1 class="adm-page-title">Центр управления преподавателями</h1>
+    <p class="adm-page-sub">Команда и нагрузка, атомарный перевод учеников, KPI/SLA и расчёт выплат</p>
+  </div>
+  <div class="adm-page-actions">
+    <button type="button" class="adm-btn adm-btn-secondary" id="tc-btn-refresh">
+      <i class="ph ph-arrows-clockwise"></i><span>Обновить</span>
+    </button>
+    <button type="button" class="adm-btn adm-btn-primary" id="tc-btn-open-invite">
+      <i class="ph ph-user-plus"></i><span>Пригласить преподавателя</span>
+    </button>
+  </div>
+</div>
+
+<!-- Summary KPI Ribbon -->
+<div class="adm-ribbon" id="tc-summary-ribbon">
+  <div class="adm-ribbon-cell">
+    <div class="adm-ribbon-label">Всего преподавателей</div>
+    <div class="adm-ribbon-val adm-tabular" id="tc-sum-total">—</div>
+  </div>
+  <div class="adm-ribbon-cell">
+    <div class="adm-ribbon-label">Активны</div>
+    <div class="adm-ribbon-val adm-tabular" id="tc-sum-active">—</div>
+  </div>
+  <div class="adm-ribbon-cell">
+    <div class="adm-ribbon-label">Онбординг</div>
+    <div class="adm-ribbon-val adm-tabular" id="tc-sum-onboarding">—</div>
+  </div>
+  <div class="adm-ribbon-cell">
+    <div class="adm-ribbon-label">Активных учеников</div>
+    <div class="adm-ribbon-val adm-tabular" id="tc-sum-students">—</div>
+  </div>
+  <div class="adm-ribbon-cell">
+    <div class="adm-ribbon-label">Высокая нагрузка (≥90%)</div>
+    <div class="adm-ribbon-val adm-tabular" id="tc-sum-overloaded">—</div>
+  </div>
+</div>
+
+<!-- 4 Tabs -->
+<div class="adm-tabs" role="tablist" aria-label="Разделы управления преподавателями">
+  <button type="button" class="adm-tab is-active" role="tab" data-tc-tab="team" aria-selected="true">
+    <i class="ph ph-users-three"></i><span>Команда и нагрузка</span>
+    <span class="adm-tab-count" id="tc-tab-count-team">0</span>
+  </button>
+  <button type="button" class="adm-tab" role="tab" data-tc-tab="transfer" aria-selected="false">
+    <i class="ph ph-arrows-left-right"></i><span>Перевод учеников</span>
+  </button>
+  <button type="button" class="adm-tab" role="tab" data-tc-tab="kpi" aria-selected="false">
+    <i class="ph ph-chart-line-up"></i><span>KPI и SLA</span>
+    <span class="adm-tab-count" id="tc-tab-count-alerts">0</span>
+  </button>
+  <button type="button" class="adm-tab" role="tab" data-tc-tab="payroll" aria-selected="false">
+    <i class="ph ph-wallet"></i><span>Ставки и выплаты</span>
+  </button>
+</div>
+
+<div id="tc-toast" class="adm-flash is-info" style="display:none;margin-bottom:14px;"></div>
+
+<!-- TAB 1: TEAM & LOAD -->
+<section class="tc-panel is-active" id="tc-panel-team">
+  <div class="adm-card adm-card-flush" style="margin-bottom:18px;">
+    <div class="adm-toolbar">
+      <div class="adm-search-wrap" style="max-width:300px;">
+        <i class="ph ph-magnifying-glass"></i>
+        <input type="text" id="tc-team-search" class="adm-input" placeholder="Поиск по имени, логину, предмету…">
+      </div>
+      <select id="tc-team-status-filter" class="adm-select" style="max-width:200px;">
+        <option value="">Все статусы</option>
+        <option value="active">Активен</option>
+        <option value="onboarding">Онбординг</option>
+        <option value="paused">Пауза</option>
+        <option value="archived">Архив</option>
+      </select>
+    </div>
+    <div class="adm-table-wrap">
+      <table class="adm-table">
+        <thead>
+          <tr>
+            <th>Преподаватель</th>
+            <th>Предметы</th>
+            <th>Статус</th>
+            <th>Нагрузка</th>
+            <th>Ставка</th>
+            <th>Telegram</th>
+            <th>Последний вход</th>
+            <th style="text-align:right;">Действия</th>
+          </tr>
+        </thead>
+        <tbody id="tc-team-tbody">
+          <tr><td colspan="8" class="adm-empty">Загрузка команды…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Invites History -->
+  <div class="adm-card adm-card-flush">
+    <div class="adm-toolbar" style="justify-content:space-between;">
+      <div>
+        <strong style="font-size:14px;">Приглашения преподавателей</strong>
+        <span class="adm-muted" style="margin-left:8px;font-size:12px;">Активные и недавние инвайт-ссылки роли tutor</span>
+      </div>
+      <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="tc-btn-open-invite-2">
+        <i class="ph ph-link"></i><span>Создать ссылку</span>
+      </button>
+    </div>
+    <div class="adm-table-wrap">
+      <table class="adm-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Email / Заметка</th>
+            <th>Предмет</th>
+            <th>Статус</th>
+            <th>Создан</th>
+            <th>Действует до</th>
+            <th style="text-align:right;">Действие</th>
+          </tr>
+        </thead>
+        <tbody id="tc-invites-tbody">
+          <tr><td colspan="7" class="adm-empty">Нет приглашений</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- TAB 2: ATOMIC STUDENT TRANSFER -->
+<section class="tc-panel" id="tc-panel-transfer">
+  <div class="adm-card" style="padding:18px;">
+    <h2 style="font-size:16px;font-weight:800;margin:0 0 4px;">Атомарный перевод учеников между преподавателями</h2>
+    <p class="adm-muted" style="font-size:12px;margin:0 0 16px;">Переносит активную привязку, будущие запланированные уроки и непроверенные ДЗ в одной транзакции. История проведённых уроков и выплаты старого преподавателя не затрагиваются.</p>
+
+    <div class="tc-grid-2">
+      <div class="adm-field">
+        <label class="adm-label" for="tc-tr-from">От кого (исходный преподаватель)</label>
+        <select id="tc-tr-from" class="adm-select"></select>
+      </div>
+      <div class="adm-field">
+        <label class="adm-label" for="tc-tr-to">Кому (новый преподаватель)</label>
+        <select id="tc-tr-to" class="adm-select"></select>
+      </div>
+    </div>
+
+    <div class="adm-field" style="margin-top:14px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+        <label class="adm-label" style="margin:0;">Выберите учеников для перевода</label>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" id="tc-tr-select-all">Выбрать всех</button>
+          <button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" id="tc-tr-clear-all">Снять выбор</button>
+        </div>
+      </div>
+      <div id="tc-tr-students" class="tc-student-list">
+        <div class="adm-muted" style="padding:12px;font-size:12px;">Выберите исходного преподавателя…</div>
+      </div>
+    </div>
+
+    <div class="tc-grid-2" style="margin-top:14px;">
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+        <input type="checkbox" id="tc-tr-move-lessons" checked>
+        <span>Перенести будущие запланированные уроки и регулярные слоты</span>
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+        <input type="checkbox" id="tc-tr-move-hw" checked>
+        <span>Передать непроверенные/активные ДЗ новому преподавателю</span>
+      </label>
+    </div>
+
+    <div class="adm-field" style="margin-top:12px;">
+      <label class="adm-label" for="tc-tr-reason">Причина перевода (запишется в AuditLog)</label>
+      <input type="text" id="tc-tr-reason" class="adm-input" placeholder="Например: отпуск преподавателя / перераспределение нагрузки">
+    </div>
+
+    <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;">
+      <button type="button" class="adm-btn adm-btn-secondary" id="tc-tr-btn-preview">
+        <i class="ph ph-eye"></i><span>Предпросмотр перевода</span>
+      </button>
+      <button type="button" class="adm-btn adm-btn-primary" id="tc-tr-btn-execute" disabled>
+        <i class="ph ph-check-circle"></i><span>Выполнить перевод</span>
+      </button>
+    </div>
+
+    <div id="tc-tr-preview-box" style="display:none;margin-top:16px;padding-top:14px;border-top:1px solid var(--adm-border);">
+      <div style="font-size:13px;font-weight:700;">Предпросмотр изменений</div>
+      <div class="tc-preview-grid" id="tc-tr-preview-stats"></div>
+    </div>
+  </div>
+</section>
+
+<!-- TAB 3: KPI & SLA -->
+<section class="tc-panel" id="tc-panel-kpi">
+  <div class="adm-card" style="padding:14px 18px;margin-bottom:14px;">
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
+      <div class="adm-segmented" id="tc-kpi-period-group" role="group" aria-label="Период KPI">
+        <button type="button" data-period="7d" aria-pressed="false">7 дней</button>
+        <button type="button" data-period="30d" aria-pressed="true">30 дней</button>
+        <button type="button" data-period="month" aria-pressed="false">Текущий месяц</button>
+        <button type="button" data-period="custom" aria-pressed="false">Произвольный</button>
+      </div>
+      <div id="tc-kpi-custom-dates" style="display:none;gap:8px;align-items:center;">
+        <input type="date" id="tc-kpi-start" class="adm-input" style="width:auto;">
+        <span>—</span>
+        <input type="date" id="tc-kpi-end" class="adm-input" style="width:auto;">
+        <button type="button" class="adm-btn adm-btn-primary adm-btn-sm" id="tc-kpi-apply">Применить</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="tc-kpi-alerts"></div>
+
+  <div class="adm-card adm-card-flush">
+    <div class="adm-table-wrap">
+      <table class="adm-table">
+        <thead>
+          <tr>
+            <th>Преподаватель</th>
+            <th>Уроков / Часов</th>
+            <th>Ср. проверка ДЗ</th>
+            <th>Зависшие ДЗ &gt;48ч</th>
+            <th>Обращения (проср.)</th>
+            <th>Отмены преп. (%)</th>
+            <th>Переносы</th>
+            <th>Статус SLA</th>
+          </tr>
+        </thead>
+        <tbody id="tc-kpi-tbody">
+          <tr><td colspan="8" class="adm-empty">Загрузка KPI…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- TAB 4: RATES & PAYROLL -->
+<section class="tc-panel" id="tc-panel-payroll">
+  <div class="tc-grid-2" style="margin-bottom:18px;">
+    <!-- Add Rate Card -->
+    <div class="adm-card" style="padding:16px;">
+      <h2 style="font-size:15px;font-weight:800;margin:0 0 12px;">Добавить индивидуальную ставку</h2>
+      <div class="adm-form-grid-2">
+        <div class="adm-field">
+          <label class="adm-label">Преподаватель</label>
+          <select id="tc-rate-teacher" class="adm-select"></select>
+        </div>
+        <div class="adm-field">
+          <label class="adm-label">Предмет (необязательно)</label>
+          <input type="text" id="tc-rate-subject" class="adm-input" placeholder="Информатика / Математика">
+        </div>
+        <div class="adm-field">
+          <label class="adm-label">Ставка (₽)</label>
+          <input type="number" id="tc-rate-rub" class="adm-input" min="0" step="50" placeholder="1500">
+        </div>
+        <div class="adm-field">
+          <label class="adm-label">Единица</label>
+          <select id="tc-rate-unit" class="adm-select">
+            <option value="lesson">За урок</option>
+            <option value="hour">За час (60 мин)</option>
+          </select>
+        </div>
+        <div class="adm-field">
+          <label class="adm-label">Формат</label>
+          <select id="tc-rate-format" class="adm-select">
+            <option value="">Любой</option>
+            <option value="individual">Индивидуальный</option>
+            <option value="group">Групповой</option>
+          </select>
+        </div>
+        <div class="adm-field">
+          <label class="adm-label">Действует с</label>
+          <input type="date" id="tc-rate-from" class="adm-input">
+        </div>
+      </div>
+      <div style="margin-top:12px;display:flex;justify-content:flex-end;">
+        <button type="button" class="adm-btn adm-btn-primary adm-btn-sm" id="tc-btn-add-rate">
+          <i class="ph ph-plus"></i><span>Сохранить ставку</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Generate Payroll Card -->
+    <div class="adm-card" style="padding:16px;">
+      <h2 style="font-size:15px;font-weight:800;margin:0 0 12px;">Сформировать ведомость выплат</h2>
+      <p class="adm-muted" style="font-size:12px;margin:0 0 12px;">Расчёт выполняется строго по проведённым (`completed`) урокам за период без двойного счёта.</p>
+      <div class="adm-form-grid-2">
+        <div class="adm-field">
+          <label class="adm-label">Преподаватель</label>
+          <select id="tc-pay-teacher" class="adm-select"></select>
+        </div>
+        <div class="adm-field">
+          <label class="adm-label">Начало периода</label>
+          <input type="date" id="tc-pay-start" class="adm-input">
+        </div>
+        <div class="adm-field">
+          <label class="adm-label">Конец периода</label>
+          <input type="date" id="tc-pay-end" class="adm-input">
+        </div>
+        <div class="adm-field">
+          <label class="adm-label">Корректировка (₽, опц.)</label>
+          <input type="number" id="tc-pay-adj" class="adm-input" placeholder="0">
+        </div>
+      </div>
+      <div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;">
+        <a href="/admin/api/teachers/payroll/export.csv" class="adm-btn adm-btn-secondary adm-btn-sm" id="tc-btn-export-csv">
+          <i class="ph ph-file-csv"></i><span>Экспорт CSV (Excel)</span>
+        </a>
+        <button type="button" class="adm-btn adm-btn-primary adm-btn-sm" id="tc-btn-gen-payroll">
+          <i class="ph ph-calculator"></i><span>Рассчитать ведомость</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Active Rates Table -->
+  <div class="adm-card adm-card-flush" style="margin-bottom:18px;">
+    <div class="adm-toolbar"><strong style="font-size:14px;">Активные ставки преподавателей</strong></div>
+    <div class="adm-table-wrap">
+      <table class="adm-table">
+        <thead>
+          <tr>
+            <th>Преподаватель</th>
+            <th>Предмет</th>
+            <th>Формат</th>
+            <th>Ставка</th>
+            <th>Действует с</th>
+            <th style="text-align:right;">Действие</th>
+          </tr>
+        </thead>
+        <tbody id="tc-rates-tbody">
+          <tr><td colspan="6" class="adm-empty">Нет индивидуальных ставок</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Payouts Table -->
+  <div class="adm-card adm-card-flush">
+    <div class="adm-toolbar"><strong style="font-size:14px;">Ведомости выплат</strong></div>
+    <div class="adm-table-wrap">
+      <table class="adm-table">
+        <thead>
+          <tr>
+            <th>Преподаватель</th>
+            <th>Период</th>
+            <th>Уроков / Мин</th>
+            <th>База</th>
+            <th>Коррект.</th>
+            <th>Итого</th>
+            <th>Статус</th>
+            <th style="text-align:right;">Действия</th>
+          </tr>
+        </thead>
+        <tbody id="tc-payroll-tbody">
+          <tr><td colspan="8" class="adm-empty">Ведомостей пока нет</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- Drawer: Edit Teacher Profile -->
+<div class="adm-drawer-backdrop" id="tc-edit-backdrop" hidden>
+  <div class="adm-drawer" role="dialog" aria-modal="true" aria-label="Редактировать преподавателя">
+    <div class="adm-drawer-head">
+      <h3 class="adm-drawer-title" id="tc-edit-title">Настройки преподавателя</h3>
+      <button type="button" class="adm-icon-btn" id="tc-edit-close" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+    </div>
+    <div class="adm-drawer-body">
+      <input type="hidden" id="tc-edit-id">
+      <div class="adm-field">
+        <label class="adm-label">Статус работы</label>
+        <select id="tc-edit-status" class="adm-select">
+          <option value="active">Активен</option>
+          <option value="onboarding">Онбординг</option>
+          <option value="paused">Пауза</option>
+          <option value="archived">Архив</option>
+        </select>
+      </div>
+      <div class="adm-field">
+        <label class="adm-label">Лимит учеников (пусто — без лимита)</label>
+        <input type="number" id="tc-edit-limit" class="adm-input" min="0" max="500">
+      </div>
+      <div class="adm-field">
+        <label class="adm-label">Базовая ставка за урок (₽)</label>
+        <input type="number" id="tc-edit-rate" class="adm-input" min="0" step="50">
+      </div>
+      <div class="adm-field">
+        <label class="adm-label">Предметы (через запятую)</label>
+        <input type="text" id="tc-edit-subjects" class="adm-input" placeholder="Информатика ЕГЭ, Математика профиль">
+      </div>
+      <div class="adm-field">
+        <label class="adm-label">Реквизиты / комментарий по выплатам</label>
+        <textarea id="tc-edit-payout" class="adm-textarea" rows="3"></textarea>
+      </div>
+    </div>
+    <div class="adm-drawer-foot">
+      <button type="button" class="adm-btn adm-btn-secondary" id="tc-edit-cancel">Отмена</button>
+      <button type="button" class="adm-btn adm-btn-primary" id="tc-edit-save">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<!-- Drawer: Create Teacher Invite -->
+<div class="adm-drawer-backdrop" id="tc-inv-backdrop" hidden>
+  <div class="adm-drawer" role="dialog" aria-modal="true" aria-label="Пригласить преподавателя">
+    <div class="adm-drawer-head">
+      <h3 class="adm-drawer-title">Пригласить преподавателя</h3>
+      <button type="button" class="adm-icon-btn" id="tc-inv-close" aria-label="Закрыть"><i class="ph ph-x"></i></button>
+    </div>
+    <div class="adm-drawer-body">
+      <div class="adm-field">
+        <label class="adm-label">Email кандидата (необязательно)</label>
+        <input type="email" id="tc-inv-email" class="adm-input" placeholder="teacher@example.com">
+      </div>
+      <div class="adm-field">
+        <label class="adm-label">Предмет</label>
+        <input type="text" id="tc-inv-subject" class="adm-input" placeholder="Информатика ЕГЭ / Математика">
+      </div>
+      <div class="adm-field">
+        <label class="adm-label">Заметка</label>
+        <input type="text" id="tc-inv-note" class="adm-input" placeholder="Имя кандидата или комментарий">
+      </div>
+      <div class="adm-field">
+        <label class="adm-label">Срок действия (дней)</label>
+        <input type="number" id="tc-inv-days" class="adm-input" value="14" min="1" max="90">
+      </div>
+      <div id="tc-inv-result" style="display:none;margin-top:12px;">
+        <label class="adm-label">Готовая инвайт-ссылка</label>
+        <div style="display:flex;gap:8px;">
+          <input type="text" id="tc-inv-url" class="adm-input adm-mono" readonly>
+          <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="tc-inv-copy">Копировать</button>
+        </div>
+      </div>
+    </div>
+    <div class="adm-drawer-foot">
+      <button type="button" class="adm-btn adm-btn-secondary" id="tc-inv-cancel">Закрыть</button>
+      <button type="button" class="adm-btn adm-btn-primary" id="tc-inv-submit">Сгенерировать ссылку</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(function() {
+  const state = {
+    teachers: [],
+    invites: [],
+    kpiPeriod: '30d',
+    lastPreview: null,
+  };
+
+  function csrfHeaders() {
+    const token = document.querySelector('meta[name="csrf-token"]')?.content || '';
+    return { 'Content-Type': 'application/json', 'X-CSRFToken': token };
+  }
+
+  function esc(str) {
+    return String(str ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function showToast(msg, kind) {
+    const el = document.getElementById('tc-toast');
+    if (!el) return;
+    el.className = 'adm-flash is-' + (kind || 'info');
+    el.innerHTML = '<span>' + esc(msg) + '</span>';
+    el.style.display = 'flex';
+    clearTimeout(el._t);
+    el._t = setTimeout(() => { el.style.display = 'none'; }, 5000);
+  }
+
+  function confirmAction(title, text) {
+    if (window.BooLive && typeof window.BooLive.confirmDialog === 'function') {
+      return window.BooLive.confirmDialog({ title, message: text, confirmText: 'Подтвердить', cancelText: 'Отмена' });
+    }
+    return Promise.resolve(true);
+  }
+
+  function statusBadge(st) {
+    const map = {
+      active: ['Активен', 'adm-badge-success'],
+      onboarding: ['Онбординг', 'adm-badge-sky'],
+      paused: ['Пауза', 'adm-badge-warning'],
+      archived: ['Архив', 'adm-badge-danger'],
+    };
+    const [lbl, cls] = map[st] || [st, 'adm-badge'];
+    return '<span class="adm-badge ' + cls + '">' + esc(lbl) + '</span>';
+  }
+
+  function payoutBadge(st) {
+    const map = {
+      draft: ['Черновик', 'adm-badge-warning'],
+      approved: ['Утверждено', 'adm-badge-sky'],
+      paid: ['Выплачено', 'adm-badge-success'],
+    };
+    const [lbl, cls] = map[st] || [st, 'adm-badge'];
+    return '<span class="adm-badge ' + cls + '">' + esc(lbl) + '</span>';
+  }
+
+  function fmtDateShort(iso) {
+    if (!iso) return '—';
+    return String(iso).slice(0, 10);
+  }
+
+  // Tabs
+  document.querySelectorAll('[data-tc-tab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = btn.getAttribute('data-tc-tab');
+      document.querySelectorAll('[data-tc-tab]').forEach(b => {
+        const active = b.getAttribute('data-tc-tab') === target;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      document.querySelectorAll('.tc-panel').forEach(p => {
+        p.classList.toggle('is-active', p.id === 'tc-panel-' + target);
+      });
+      if (target === 'kpi') loadKpi();
+      if (target === 'payroll') { loadRates(); loadPayroll(); }
+    });
+  });
+
+  async function loadOverview() {
+    const resp = await fetch('/admin/api/teachers/overview');
+    const data = await resp.json();
+    if (!data.success) { showToast(data.error || 'Ошибка загрузки', 'danger'); return; }
+    state.teachers = data.teachers || [];
+    state.invites = data.invites || [];
+
+    const s = data.summary || {};
+    document.getElementById('tc-sum-total').textContent = s.total_teachers ?? 0;
+    document.getElementById('tc-sum-active').textContent = s.active_teachers ?? 0;
+    document.getElementById('tc-sum-onboarding').textContent = s.onboarding_teachers ?? 0;
+    document.getElementById('tc-sum-students').textContent = s.total_active_students ?? 0;
+    document.getElementById('tc-sum-overloaded').textContent = s.overloaded_teachers ?? 0;
+    document.getElementById('tc-tab-count-team').textContent = state.teachers.length;
+
+    renderTeamTable();
+    renderInvitesTable();
+    populateTeacherSelects();
+  }
+
+  function renderTeamTable() {
+    const q = (document.getElementById('tc-team-search').value || '').trim().toLowerCase();
+    const stFilter = document.getElementById('tc-team-status-filter').value;
+    const filtered = state.teachers.filter(t => {
+      if (stFilter && t.employment_status !== stFilter) return false;
+      if (!q) return true;
+      return (t.full_name + ' ' + t.username + ' ' + (t.subjects || []).join(' ')).toLowerCase().includes(q);
+    });
+
+    const tbody = document.getElementById('tc-team-tbody');
+    if (!filtered.length) {
+      tbody.innerHTML = '<tr><td colspan="8" class="adm-empty">Преподаватели не найдены</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = filtered.map(t => {
+      const subjs = (t.subjects && t.subjects.length)
+        ? t.subjects.map(x => '<span class="tc-chip">' + esc(x) + '</span>').join('')
+        : '<span class="adm-muted">Не указаны</span>';
+      const lim = t.max_students_limit;
+      const pct = t.load_pct;
+      const barCls = pct >= 95 ? 'is-crit' : (pct >= 75 ? 'is-warn' : '');
+      const loadHtml = '<div class="adm-tabular"><strong>' + t.active_students_count + '</strong>' + (lim ? ' / ' + lim : '') + '</div>'
+        + (pct !== null ? '<div class="tc-load-bar"><div class="tc-load-fill ' + barCls + '" style="width:' + Math.min(100, pct) + '%"></div></div>' : '');
+      const rateHtml = t.default_rate_rub ? '<span class="adm-tabular">' + t.default_rate_rub + ' ₽</span>' : '<span class="adm-muted">—</span>';
+      const tgHtml = t.telegram_linked
+        ? '<span class="adm-badge adm-badge-success">Подключён</span>'
+        : '<span class="adm-badge">Нет</span>';
+
+      return '<tr>'
+        + '<td><div style="font-weight:700;">' + esc(t.full_name) + '</div><div class="adm-muted" style="font-size:11px;">@' + esc(t.username) + ' · ' + esc(t.timezone) + '</div></td>'
+        + '<td>' + subjs + '</td>'
+        + '<td>' + statusBadge(t.employment_status) + '</td>'
+        + '<td>' + loadHtml + '</td>'
+        + '<td>' + rateHtml + '</td>'
+        + '<td>' + tgHtml + '</td>'
+        + '<td class="adm-tabular">' + fmtDateShort(t.last_login_at) + '</td>'
+        + '<td style="text-align:right;"><div class="adm-row-actions" style="justify-content:flex-end;">'
+        + '<button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" data-edit-teacher="' + t.id + '">Изменить</button>'
+        + '<button type="button" class="adm-btn adm-btn-ghost adm-btn-xs" data-jump-transfer="' + t.id + '">Перевести уч.</button>'
+        + '<a class="adm-btn adm-btn-ghost adm-btn-xs" href="/workspace/people/' + t.id + '">Профиль</a>'
+        + '</div></td>'
+        + '</tr>';
+    }).join('');
+
+    tbody.querySelectorAll('[data-edit-teacher]').forEach(btn => {
+      btn.addEventListener('click', () => openEditDrawer(Number(btn.getAttribute('data-edit-teacher'))));
+    });
+    tbody.querySelectorAll('[data-jump-transfer]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const tid = btn.getAttribute('data-jump-transfer');
+        document.querySelector('[data-tc-tab="transfer"]').click();
+        const sel = document.getElementById('tc-tr-from');
+        sel.value = tid;
+        renderTransferStudents();
+      });
+    });
+  }
+
+  function renderInvitesTable() {
+    const tbody = document.getElementById('tc-invites-tbody');
+    if (!state.invites.length) {
+      tbody.innerHTML = '<tr><td colspan="7" class="adm-empty">Приглашений пока нет</td></tr>';
+      return;
+    }
+    const stMap = {
+      active: ['Активен', 'adm-badge-success'],
+      used: ['Использован', 'adm-badge-sky'],
+      revoked: ['Отозван', 'adm-badge-danger'],
+      expired: ['Истёк', 'adm-badge-warning'],
+    };
+    tbody.innerHTML = state.invites.map(inv => {
+      const [lbl, cls] = stMap[inv.status] || [inv.status, 'adm-badge'];
+      const action = inv.status === 'active'
+        ? '<button type="button" class="adm-btn adm-btn-danger adm-btn-xs" data-revoke-inv="' + inv.invite_id + '">Отозвать</button>'
+        : '<span class="adm-muted">—</span>';
+      return '<tr>'
+        + '<td class="adm-tabular">#' + inv.invite_id + '</td>'
+        + '<td>' + esc(inv.email || inv.note || 'Без заметки') + '</td>'
+        + '<td>' + esc(inv.subject || '—') + '</td>'
+        + '<td><span class="adm-badge ' + cls + '">' + esc(lbl) + '</span></td>'
+        + '<td class="adm-tabular">' + fmtDateShort(inv.created_at) + '</td>'
+        + '<td class="adm-tabular">' + fmtDateShort(inv.expires_at) + '</td>'
+        + '<td style="text-align:right;">' + action + '</td>'
+        + '</tr>';
+    }).join('');
+
+    tbody.querySelectorAll('[data-revoke-inv]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const ok = await confirmAction('Отозвать инвайт?', 'Ссылка перестанет работать для регистрации нового преподавателя.');
+        if (!ok) return;
+        const id = btn.getAttribute('data-revoke-inv');
+        const r = await fetch('/admin/api/teachers/invites/' + id + '/revoke', { method: 'POST', headers: csrfHeaders() });
+        const d = await r.json();
+        if (d.success) { showToast('Инвайт отозван', 'success'); loadOverview(); }
+        else showToast(d.error || 'Ошибка', 'danger');
+      });
+    });
+  }
+
+  function populateTeacherSelects() {
+    const opts = state.teachers.map(t => '<option value="' + t.id + '">' + esc(t.full_name) + ' (@' + esc(t.username) + ') — ' + t.active_students_count + ' уч.</option>').join('');
+    const fromSel = document.getElementById('tc-tr-from');
+    const toSel = document.getElementById('tc-tr-to');
+    const prevFrom = fromSel.value;
+    const prevTo = toSel.value;
+    fromSel.innerHTML = '<option value="">Выберите преподавателя…</option>' + opts;
+    toSel.innerHTML = '<option value="">Выберите преподавателя…</option>' + opts;
+    if (prevFrom) fromSel.value = prevFrom;
+    if (prevTo) toSel.value = prevTo;
+
+    document.getElementById('tc-rate-teacher').innerHTML = opts || '<option value="">Нет преподавателей</option>';
+    document.getElementById('tc-pay-teacher').innerHTML = '<option value="">Вся команда</option>' + opts;
+    renderTransferStudents();
+  }
+
+  function renderTransferStudents() {
+    const fromId = Number(document.getElementById('tc-tr-from').value || 0);
+    const box = document.getElementById('tc-tr-students');
+    const t = state.teachers.find(x => x.id === fromId);
+    document.getElementById('tc-tr-preview-box').style.display = 'none';
+    document.getElementById('tc-tr-btn-execute').disabled = true;
+    state.lastPreview = null;
+
+    if (!t) {
+      box.innerHTML = '<div class="adm-muted" style="padding:12px;font-size:12px;">Выберите исходного преподавателя…</div>';
+      return;
+    }
+    if (!t.students || !t.students.length) {
+      box.innerHTML = '<div class="adm-muted" style="padding:12px;font-size:12px;">У этого преподавателя нет активных учеников.</div>';
+      return;
+    }
+    box.innerHTML = t.students.map(s => (
+      '<label class="tc-student-item">'
+      + '<span style="display:flex;align-items:center;gap:8px;"><input type="checkbox" class="tc-tr-student-cb" value="' + s.student_id + '"><strong>' + esc(s.name) + '</strong><span class="tc-chip">' + esc(s.subject) + '</span></span>'
+      + '<span class="adm-muted adm-tabular" style="font-size:12px;">Баланс: ' + s.lessons_balance + ' ур.</span>'
+      + '</label>'
+    )).join('');
+  }
+
+  function getSelectedTransferStudentIds() {
+    return Array.from(document.querySelectorAll('.tc-tr-student-cb:checked')).map(cb => Number(cb.value));
+  }
+
+  document.getElementById('tc-tr-from').addEventListener('change', renderTransferStudents);
+  document.getElementById('tc-tr-select-all').addEventListener('click', () => {
+    document.querySelectorAll('.tc-tr-student-cb').forEach(cb => { cb.checked = true; });
+  });
+  document.getElementById('tc-tr-clear-all').addEventListener('click', () => {
+    document.querySelectorAll('.tc-tr-student-cb').forEach(cb => { cb.checked = false; });
+  });
+
+  document.getElementById('tc-tr-btn-preview').addEventListener('click', async () => {
+    const payload = {
+      from_teacher_id: Number(document.getElementById('tc-tr-from').value || 0),
+      to_teacher_id: Number(document.getElementById('tc-tr-to').value || 0),
+      student_ids: getSelectedTransferStudentIds(),
+      move_future_lessons: document.getElementById('tc-tr-move-lessons').checked,
+      reassign_pending_assignments: document.getElementById('tc-tr-move-hw').checked,
+    };
+    const r = await fetch('/admin/api/teachers/transfer/preview', { method: 'POST', headers: csrfHeaders(), body: JSON.stringify(payload) });
+    const d = await r.json();
+    if (!d.success) { showToast(d.error || 'Не удалось рассчитать предпросмотр', 'danger'); return; }
+    state.lastPreview = payload;
+    const c = d.preview.counts;
+    document.getElementById('tc-tr-preview-stats').innerHTML = [
+      ['Учеников', c.students],
+      ['Будущих уроков', c.future_lessons],
+      ['Регулярных слотов', c.recurring_slots],
+      ['Активных ДЗ', c.pending_submissions],
+      ['Открытых переносов', c.open_reschedules],
+      ['Проведённых сохранено', c.completed_lessons_preserved],
+    ].map(([lbl, val]) => '<div class="tc-preview-stat"><div class="tc-preview-val">' + val + '</div><div class="tc-preview-lbl">' + esc(lbl) + '</div></div>').join('');
+    document.getElementById('tc-tr-preview-box').style.display = 'block';
+    document.getElementById('tc-tr-btn-execute').disabled = false;
+  });
+
+  document.getElementById('tc-tr-btn-execute').addEventListener('click', async () => {
+    if (!state.lastPreview) return;
+    const ok = await confirmAction('Подтвердить перевод учеников?', 'Будут обновлены привязки, будущие уроки и непроверенные ДЗ. Проведённые уроки останутся у прежнего преподавателя.');
+    if (!ok) return;
+    const payload = Object.assign({}, state.lastPreview, { reason: document.getElementById('tc-tr-reason').value.trim() });
+    const r = await fetch('/admin/api/teachers/transfer/execute', { method: 'POST', headers: csrfHeaders(), body: JSON.stringify(payload) });
+    const d = await r.json();
+    if (!d.success) { showToast(d.error || 'Ошибка перевода', 'danger'); return; }
+    showToast('Перевод выполнен: учеников ' + d.summary.student_ids.length + ', будущих уроков ' + d.summary.moved_future_lessons, 'success');
+    await loadOverview();
+  });
+
+  // Edit Drawer
+  function openEditDrawer(tid) {
+    const t = state.teachers.find(x => x.id === tid);
+    if (!t) return;
+    document.getElementById('tc-edit-id').value = t.id;
+    document.getElementById('tc-edit-title').textContent = t.full_name + ' (@' + t.username + ')';
+    document.getElementById('tc-edit-status').value = t.employment_status || 'active';
+    document.getElementById('tc-edit-limit').value = t.max_students_limit ?? '';
+    document.getElementById('tc-edit-rate').value = t.default_rate_rub ?? '';
+    document.getElementById('tc-edit-subjects').value = (t.subjects || []).join(', ');
+    document.getElementById('tc-edit-payout').value = t.payout_details || '';
+    document.getElementById('tc-edit-backdrop').hidden = false;
+  }
+  function closeEditDrawer() { document.getElementById('tc-edit-backdrop').hidden = true; }
+  document.getElementById('tc-edit-close').addEventListener('click', closeEditDrawer);
+  document.getElementById('tc-edit-cancel').addEventListener('click', closeEditDrawer);
+  document.getElementById('tc-edit-save').addEventListener('click', async () => {
+    const tid = document.getElementById('tc-edit-id').value;
+    const payload = {
+      employment_status: document.getElementById('tc-edit-status').value,
+      max_students_limit: document.getElementById('tc-edit-limit').value,
+      default_rate_rub: document.getElementById('tc-edit-rate').value,
+      subjects: document.getElementById('tc-edit-subjects').value,
+      payout_details: document.getElementById('tc-edit-payout').value,
+    };
+    const r = await fetch('/admin/api/teachers/' + tid + '/profile', { method: 'POST', headers: csrfHeaders(), body: JSON.stringify(payload) });
+    const d = await r.json();
+    if (d.success) { closeEditDrawer(); showToast('Профиль преподавателя обновлён', 'success'); loadOverview(); }
+    else showToast(d.error || 'Ошибка сохранения', 'danger');
+  });
+
+  // Invite Drawer
+  function openInviteDrawer() {
+    document.getElementById('tc-inv-result').style.display = 'none';
+    document.getElementById('tc-inv-backdrop').hidden = false;
+  }
+  function closeInviteDrawer() { document.getElementById('tc-inv-backdrop').hidden = true; }
+  document.getElementById('tc-btn-open-invite').addEventListener('click', openInviteDrawer);
+  document.getElementById('tc-btn-open-invite-2').addEventListener('click', openInviteDrawer);
+  document.getElementById('tc-inv-close').addEventListener('click', closeInviteDrawer);
+  document.getElementById('tc-inv-cancel').addEventListener('click', closeInviteDrawer);
+  document.getElementById('tc-inv-submit').addEventListener('click', async () => {
+    const payload = {
+      email: document.getElementById('tc-inv-email').value.trim(),
+      subject: document.getElementById('tc-inv-subject').value.trim(),
+      note: document.getElementById('tc-inv-note').value.trim(),
+      expires_days: Number(document.getElementById('tc-inv-days').value || 14),
+    };
+    const r = await fetch('/admin/api/teachers/invites/create', { method: 'POST', headers: csrfHeaders(), body: JSON.stringify(payload) });
+    const d = await r.json();
+    if (!d.success) { showToast(d.error || 'Ошибка создания ссылки', 'danger'); return; }
+    document.getElementById('tc-inv-url').value = d.invite_url;
+    document.getElementById('tc-inv-result').style.display = 'block';
+    showToast('Инвайт-ссылка создана', 'success');
+    loadOverview();
+  });
+  document.getElementById('tc-inv-copy').addEventListener('click', async () => {
+    const url = document.getElementById('tc-inv-url').value;
+    try { await navigator.clipboard.writeText(url); showToast('Ссылка скопирована', 'success'); }
+    catch (_) { document.getElementById('tc-inv-url').select(); }
+  });
+
+  // KPI
+  async function loadKpi() {
+    let qs = '?period=' + encodeURIComponent(state.kpiPeriod);
+    if (state.kpiPeriod === 'custom') {
+      qs += '&start=' + encodeURIComponent(document.getElementById('tc-kpi-start').value || '')
+          + '&end=' + encodeURIComponent(document.getElementById('tc-kpi-end').value || '');
+    }
+    const r = await fetch('/admin/api/teachers/kpi' + qs);
+    const d = await r.json();
+    if (!d.success) return;
+
+    const alerts = d.alerts || [];
+    document.getElementById('tc-tab-count-alerts').textContent = alerts.length;
+    const alertsBox = document.getElementById('tc-kpi-alerts');
+    if (alerts.length) {
+      alertsBox.innerHTML = alerts.map(a => (
+        '<div class="tc-alert-box ' + (a.severity === 'critical' ? 'is-crit' : '') + '">'
+        + '<strong>' + esc(a.teacher_name) + ':</strong> ' + esc(a.reasons.join(' · '))
+        + '</div>'
+      )).join('');
+    } else {
+      alertsBox.innerHTML = '';
+    }
+
+    const tbody = document.getElementById('tc-kpi-tbody');
+    const rows = d.rows || [];
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="8" class="adm-empty">Нет данных за период</td></tr>';
+      return;
+    }
+    const hMap = {
+      ok: ['В норме', 'adm-badge-success'],
+      warning: ['Внимание', 'adm-badge-warning'],
+      critical: ['Риск SLA', 'adm-badge-danger'],
+    };
+    tbody.innerHTML = rows.map(row => {
+      const [hLbl, hCls] = hMap[row.health_status] || ['—', 'adm-badge'];
+      return '<tr>'
+        + '<td><strong>' + esc(row.teacher_name) + '</strong><div class="adm-muted" style="font-size:11px;">Учеников: ' + row.active_students_count + '</div></td>'
+        + '<td class="adm-tabular"><strong>' + row.completed_lessons + '</strong> / ' + row.completed_hours + ' ч</td>'
+        + '<td class="adm-tabular">' + (row.avg_grading_hours !== null ? row.avg_grading_hours + ' ч' : '—') + '</td>'
+        + '<td class="adm-tabular">' + (row.stale_submissions_48h > 0 ? '<span class="adm-badge adm-badge-danger">' + row.stale_submissions_48h + '</span>' : '0') + '</td>'
+        + '<td class="adm-tabular">' + row.open_call_requests + (row.overdue_call_requests_24h > 0 ? ' (<span style="color:#ef4444;font-weight:700;">' + row.overdue_call_requests_24h + '</span>)' : '') + '</td>'
+        + '<td class="adm-tabular">' + row.teacher_cancelled_lessons + ' (' + row.teacher_cancel_rate_pct + '%)</td>'
+        + '<td class="adm-tabular">' + row.rescheduled_lessons + '</td>'
+        + '<td><span class="adm-badge ' + hCls + '">' + esc(hLbl) + '</span></td>'
+        + '</tr>';
+    }).join('');
+  }
+
+  document.querySelectorAll('#tc-kpi-period-group button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.kpiPeriod = btn.getAttribute('data-period');
+      document.querySelectorAll('#tc-kpi-period-group button').forEach(b => b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'));
+      document.getElementById('tc-kpi-custom-dates').style.display = state.kpiPeriod === 'custom' ? 'flex' : 'none';
+      if (state.kpiPeriod !== 'custom') loadKpi();
+    });
+  });
+  document.getElementById('tc-kpi-apply').addEventListener('click', loadKpi);
+
+  // Rates & Payroll
+  async function loadRates() {
+    const r = await fetch('/admin/api/teachers/rates');
+    const d = await r.json();
+    const tbody = document.getElementById('tc-rates-tbody');
+    const items = (d.rates || []).filter(x => x.is_active);
+    if (!items.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="adm-empty">Индивидуальные ставки не заданы (используется базовая ставка профиля)</td></tr>';
+      return;
+    }
+    tbody.innerHTML = items.map(rt => (
+      '<tr>'
+      + '<td><strong>' + esc(rt.teacher_name) + '</strong></td>'
+      + '<td>' + esc(rt.subject || 'Любой предмет') + '</td>'
+      + '<td>' + esc(rt.lesson_format === 'group' ? 'Групповой' : (rt.lesson_format === 'individual' ? 'Индивидуальный' : 'Любой')) + '</td>'
+      + '<td class="adm-tabular"><strong>' + rt.rate_rub + ' ₽</strong> / ' + (rt.rate_unit === 'hour' ? 'час' : 'урок') + '</td>'
+      + '<td class="adm-tabular">' + esc(rt.effective_from) + '</td>'
+      + '<td style="text-align:right;"><button type="button" class="adm-btn adm-btn-danger adm-btn-xs" data-del-rate="' + rt.id + '">Отключить</button></td>'
+      + '</tr>'
+    )).join('');
+    tbody.querySelectorAll('[data-del-rate]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const id = btn.getAttribute('data-del-rate');
+        const r2 = await fetch('/admin/api/teachers/rates/' + id, { method: 'DELETE', headers: csrfHeaders() });
+        const d2 = await r2.json();
+        if (d2.success) { showToast('Ставка отключена', 'success'); loadRates(); }
+      });
+    });
+  }
+
+  async function loadPayroll() {
+    const r = await fetch('/admin/api/teachers/payroll');
+    const d = await r.json();
+    const tbody = document.getElementById('tc-payroll-tbody');
+    const items = d.payouts || [];
+    if (!items.length) {
+      tbody.innerHTML = '<tr><td colspan="8" class="adm-empty">Ведомости ещё не сформированы</td></tr>';
+      return;
+    }
+    tbody.innerHTML = items.map(p => {
+      let actions = '<a class="adm-btn adm-btn-ghost adm-btn-xs" href="/admin/api/teachers/payroll/export.csv?payout_id=' + p.id + '">CSV</a>';
+      if (p.status === 'draft') {
+        actions = '<button type="button" class="adm-btn adm-btn-secondary adm-btn-xs" data-pay-status="' + p.id + '" data-next="approved">Утвердить</button> ' + actions;
+      } else if (p.status === 'approved') {
+        actions = '<button type="button" class="adm-btn adm-btn-primary adm-btn-xs" data-pay-status="' + p.id + '" data-next="paid">Выплачено</button> ' + actions;
+      }
+      return '<tr>'
+        + '<td><strong>' + esc(p.teacher_name) + '</strong></td>'
+        + '<td class="adm-tabular">' + esc(p.period_start) + ' — ' + esc(p.period_end) + '</td>'
+        + '<td class="adm-tabular">' + p.lessons_count + ' ур. / ' + p.minutes_total + ' мин</td>'
+        + '<td class="adm-tabular">' + p.base_amount_rub + ' ₽</td>'
+        + '<td class="adm-tabular">' + (p.adjustment_rub >= 0 ? '+' : '') + p.adjustment_rub + ' ₽</td>'
+        + '<td class="adm-tabular"><strong>' + p.total_amount_rub + ' ₽</strong></td>'
+        + '<td>' + payoutBadge(p.status) + '</td>'
+        + '<td style="text-align:right;">' + actions + '</td>'
+        + '</tr>';
+    }).join('');
+    tbody.querySelectorAll('[data-pay-status]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const id = btn.getAttribute('data-pay-status');
+        const next = btn.getAttribute('data-next');
+        const r2 = await fetch('/admin/api/teachers/payroll/' + id, {
+          method: 'PATCH',
+          headers: csrfHeaders(),
+          body: JSON.stringify({ status: next }),
+        });
+        const d2 = await r2.json();
+        if (d2.success) { showToast('Статус ведомости обновлён', 'success'); loadPayroll(); }
+        else showToast(d2.error || 'Ошибка', 'danger');
+      });
+    });
+  }
+
+  document.getElementById('tc-btn-add-rate').addEventListener('click', async () => {
+    const payload = {
+      teacher_id: Number(document.getElementById('tc-rate-teacher').value || 0),
+      subject: document.getElementById('tc-rate-subject').value.trim(),
+      rate_rub: Number(document.getElementById('tc-rate-rub').value || 0),
+      rate_unit: document.getElementById('tc-rate-unit').value,
+      lesson_format: document.getElementById('tc-rate-format').value,
+      effective_from: document.getElementById('tc-rate-from').value,
+    };
+    const r = await fetch('/admin/api/teachers/rates', { method: 'POST', headers: csrfHeaders(), body: JSON.stringify(payload) });
+    const d = await r.json();
+    if (d.success) { showToast('Ставка добавлена', 'success'); loadRates(); }
+    else showToast(d.error || 'Ошибка', 'danger');
+  });
+
+  document.getElementById('tc-btn-gen-payroll').addEventListener('click', async () => {
+    const payload = {
+      teacher_id: document.getElementById('tc-pay-teacher').value || null,
+      period_start: document.getElementById('tc-pay-start').value,
+      period_end: document.getElementById('tc-pay-end').value,
+      adjustment_rub: Number(document.getElementById('tc-pay-adj').value || 0),
+    };
+    const r = await fetch('/admin/api/teachers/payroll/generate', { method: 'POST', headers: csrfHeaders(), body: JSON.stringify(payload) });
+    const d = await r.json();
+    if (d.success) { showToast('Ведомость сформирована (' + (d.generated || []).length + ')', 'success'); loadPayroll(); }
+    else showToast(d.error || 'Ошибка расчёта', 'danger');
+  });
+
+  // Search & Filter listeners
+  document.getElementById('tc-team-search').addEventListener('input', renderTeamTable);
+  document.getElementById('tc-team-status-filter').addEventListener('change', renderTeamTable);
+  document.getElementById('tc-btn-refresh').addEventListener('click', () => { loadOverview(); loadKpi(); loadRates(); loadPayroll(); });
+
+  // Default dates
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const monthStartIso = todayIso.slice(0, 8) + '01';
+  document.getElementById('tc-rate-from').value = todayIso;
+  document.getElementById('tc-pay-start').value = monthStartIso;
+  document.getElementById('tc-pay-end').value = todayIso;
+  document.getElementById('tc-kpi-start').value = monthStartIso;
+  document.getElementById('tc-kpi-end').value = todayIso;
+
+  loadOverview();
+  loadKpi();
+})();
+</script>
+{% endblock %}

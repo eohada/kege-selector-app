@@ -1242,6 +1242,8 @@ class Lesson(db.Model):
     recurrence_key = db.Column(db.String(64), nullable=True, unique=True, index=True)
     is_rescheduled = db.Column(db.Boolean, default=False, nullable=False)
     slot_origin_date = db.Column(db.Date, nullable=True, index=True)
+    cancelled_by_role = db.Column(db.String(30), nullable=True, index=True)  # teacher|student|parent|admin|system
+    cancelled_by_user_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='SET NULL'), nullable=True, index=True)
     created_at = db.Column(db.DateTime(timezone=True), default=utc_now)
     updated_at = db.Column(db.DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 
@@ -2258,6 +2260,7 @@ class InviteLink(db.Model):
 
     created_by = db.relationship('User', foreign_keys=[created_by_user_id])
     teacher = db.relationship('User', foreign_keys=[teacher_id])
+
     used_by = db.relationship('User', foreign_keys=[used_by_user_id])
     student = db.relationship('Student', foreign_keys=[student_id])
 
@@ -3972,6 +3975,7 @@ class LibraryMaterial(db.Model):
 
     teacher = db.relationship('User', foreign_keys=[teacher_id])
 
+
     def to_dict(self):
         tags_list = [t.strip() for t in (self.tags or '').split(',') if t.strip()]
         return {
@@ -4007,6 +4011,8 @@ class TeacherProfile(db.Model):
     subjects_json = db.Column(db.Text, nullable=True)  # JSON-encoded list of subjects/courses taught
     payout_details = db.Column(db.Text, nullable=True)  # Реквизиты / условия оплаты для учеников и выплат
     default_rate_rub = db.Column(db.Integer, nullable=True)  # Базовая ставка за занятие (руб.)
+    employment_status = db.Column(db.String(30), nullable=False, default='active', server_default='active', index=True)  # active|onboarding|paused|archived
+    max_students_limit = db.Column(db.Integer, nullable=True)  # Лимит активных учеников (None = без лимита)
     tags = db.Column(db.Text, nullable=True)  # JSON-encoded list or comma-separated strings
     methodology_highlights = db.Column(db.Text, nullable=True)  # JSON-encoded list of dicts [{'title':..., 'description':..., 'icon':...}]
     created_at = db.Column(db.DateTime, default=moscow_now)
@@ -4154,6 +4160,7 @@ class GuestSession(db.Model):
     access_token_rotated_at = db.Column(db.DateTime(timezone=True), nullable=True)
     template_id = db.Column(db.Integer, db.ForeignKey('GuestTemplates.id'), nullable=True, index=True)
     teacher = db.relationship('User', foreign_keys=[teacher_id])
+
     template = db.relationship('GuestTemplate', back_populates='sessions')
     participants = db.relationship('GuestParticipant', back_populates='session', cascade='all, delete-orphan')
     tasks = db.relationship('GuestTask', back_populates='session', cascade='all, delete-orphan', order_by='GuestTask.position')
@@ -4799,6 +4806,7 @@ class TeacherStudentNote(db.Model):
     updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
 
     teacher = db.relationship('User', foreign_keys=[teacher_id])
+
     student = db.relationship('Student', foreign_keys=[student_id])
 
 
@@ -4815,5 +4823,54 @@ class TeacherTodo(db.Model):
     updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
 
     teacher = db.relationship('User', foreign_keys=[teacher_id])
+
+
+class TeacherRate(db.Model):
+    """Индивидуальная ставка преподавателя (по предмету/экзамену/формату)."""
+    __tablename__ = 'teacher_rates'
+
+    id = db.Column(db.Integer, primary_key=True)
+    teacher_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='CASCADE'), nullable=False, index=True)
+    subject = db.Column(db.String(100), nullable=True)
+    exam_type = db.Column(db.String(50), nullable=True)
+    lesson_format = db.Column(db.String(30), nullable=True)  # individual|group
+    rate_rub = db.Column(db.Integer, nullable=False)
+    rate_unit = db.Column(db.String(20), nullable=False, default='lesson', server_default='lesson')  # lesson|hour
+    effective_from = db.Column(db.Date, nullable=False)
+    is_active = db.Column(db.Boolean, nullable=False, default=True, server_default=db.text('true'))
+    notes = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+
+    teacher = db.relationship('User', foreign_keys=[teacher_id])
+
+
+class TeacherPayout(db.Model):
+    """Расчётная ведомость выплат преподавателю за период."""
+    __tablename__ = 'teacher_payouts'
+
+    id = db.Column(db.Integer, primary_key=True)
+    teacher_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='CASCADE'), nullable=False, index=True)
+    period_start = db.Column(db.Date, nullable=False)
+    period_end = db.Column(db.Date, nullable=False)
+    lessons_count = db.Column(db.Integer, nullable=False, default=0)
+    minutes_total = db.Column(db.Integer, nullable=False, default=0)
+    base_amount_rub = db.Column(db.Integer, nullable=False, default=0)
+    adjustment_rub = db.Column(db.Integer, nullable=False, default=0)
+    adjustment_note = db.Column(db.Text, nullable=True)
+    total_amount_rub = db.Column(db.Integer, nullable=False, default=0)
+    status = db.Column(db.String(20), nullable=False, default='draft', server_default='draft', index=True)  # draft|approved|paid
+    paid_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    created_by_user_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='SET NULL'), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+
+    teacher = db.relationship('User', foreign_keys=[teacher_id])
+    created_by = db.relationship('User', foreign_keys=[created_by_user_id])
+
+    __table_args__ = (
+        Index('ix_teacher_payouts_period', 'period_start', 'period_end'),
+    )
+
 
 

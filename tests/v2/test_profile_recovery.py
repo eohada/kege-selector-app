@@ -57,9 +57,13 @@ def test_profile_page_and_edit_across_roles(app):
 
         assert 'boostudy-interaction-canon.css' not in html
         assert 'function setModalScrollLock(' not in html
-        assert '_bsProfileScrollLock(' in html
-        assert 'id="timezone-search"' in html
-        assert 'openProfileEditModal()' in html
+        if role == 'tutor':
+            assert 'id="teacher-profile-form"' in html
+            assert 'id="teacher-subjects-picker"' in html
+        else:
+            assert '_bsProfileScrollLock(' in html
+            assert 'id="timezone-search"' in html
+            assert 'openProfileEditModal()' in html
 
         if expect_student_fields:
             assert 'id="edit-goal-text"' in html
