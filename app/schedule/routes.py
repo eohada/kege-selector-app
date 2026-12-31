@@ -3997,6 +3997,8 @@ def api_schedule_recurring_create():
 def api_schedule_recurring_list():
     """List all recurring series belonging to current user."""
     if not _can_manage_schedule():
+        if getattr(current_user, 'is_parent', lambda: False)() or getattr(current_user, 'is_student', lambda: False)():
+            return jsonify({'success': True, 'series': []}), 200
         return jsonify({'success': False, 'error': 'Доступ запрещен'}), 403
 
     q = RecurringLessonSlot.query.options(db.joinedload(RecurringLessonSlot.student))
