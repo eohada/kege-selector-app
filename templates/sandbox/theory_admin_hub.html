@@ -282,6 +282,7 @@
           <h2 class="text-lg font-black text-slate-800">Структура курсов и учебных модулей</h2>
           <p class="text-xs text-slate-500 font-semibold">Управление курсами, порядком модулей и тематическими блоками</p>
         </div>
+        {% if can_manage_global_theory %}
         <div class="flex items-center gap-2">
           <button type="button" id="btn-create-course" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 border-b-[3px] border-b-slate-300 bg-white hover:bg-slate-50 text-xs font-black text-slate-700 shadow-xs transition active:translate-y-0.5 cursor-pointer">
             <i class="ph-bold ph-folder-plus text-indigo-600"></i>
@@ -292,6 +293,7 @@
             <span>+ Добавить модуль</span>
           </button>
         </div>
+        {% endif %}
       </div>
 
       {% if selected_course %}

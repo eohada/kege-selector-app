@@ -3231,7 +3231,7 @@ def _can_manage_global_theory():
         or current_user.is_admin()
     ):
         return True
-    return bool(has_permission(current_user, 'theory.manage'))
+    return False
 
 
 def _can_access_theory_student(student_id: int) -> bool:
