@@ -21,7 +21,7 @@
       <div style="display:flex;flex-direction:column;gap:8px;" data-parent-profile-children>
         {% if parent_children is defined and parent_children %}
         {% for child in parent_children %}
-        <div class="pc-row">
+        <div class="pc-row pc-child-profile-row">
           <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">
             <img src="{{ child.avatar_url if child.avatar_url else url_for('static', filename='images/default-avatar.svg') }}"
                  style="width:40px;height:40px;border-radius:10px;object-fit:cover;border:1px solid #E2E8F0;background:#FFFFFF;flex-shrink:0;" alt="">
@@ -34,7 +34,7 @@
               </div>
             </div>
           </div>
-          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+          <div class="pc-child-profile-actions" style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
             <a href="{{ url_for('main.parents_dashboard', student_id=child.user_id) }}" class="pc-btn pc-btn-sm pc-btn-soft">Открыть обзор</a>
             {% if current_user.is_authenticated and current_user.id == target_user.id %}
             <button type="button" class="pc-btn pc-btn-sm pc-btn-danger-soft" onclick="confirmProfileUnlink({{ child.user_id }}, '{{ child.name|e }}')" title="Отвязать профиль" aria-label="Отвязать профиль">

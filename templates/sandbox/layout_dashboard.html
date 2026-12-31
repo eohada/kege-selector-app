@@ -98,17 +98,20 @@
     {% set dashboard_profile_name = dashboard_student_profile.name if dashboard_student_profile and dashboard_student_profile.name else (current_user.full_name or current_user.username) %}
     {% set dashboard_profile_meta = ('Родитель' if is_parent_shell else ((dashboard_student_profile.school_class ~ ' класс') if dashboard_student_profile and dashboard_student_profile.school_class and is_student_shell else ('Ученик' if is_student_shell else ('Создатель' if (current_user.role == 'creator' or (current_user.is_creator is defined and current_user.is_creator())) else ('Администратор' if dashboard_admin_shell else 'Преподаватель'))))) %}
     {% set is_mobile_home = request.path in ['/', '/dashboard', '/teacher/dashboard', '/parents/dashboard', '/parent/dashboard'] %}
-    {% set is_mobile_root_tab = request.path in ['/', '/dashboard', '/teacher/dashboard', '/parents/dashboard', '/parents/finances', '/parents/progress', '/parents/schedule', '/parents/faq', '/submissions', '/assignments', '/storage', '/schedule', '/teacher/students', '/students', '/library', '/teacher/library'] %}
+    {% set is_mobile_root_tab = request.path in ['/', '/dashboard', '/teacher/dashboard', '/parents/dashboard', '/parents/finances', '/parents/progress', '/parents/schedule', '/parents/assignments', '/parents/faq', '/submissions', '/assignments', '/storage', '/schedule', '/teacher/students', '/students', '/library', '/teacher/library'] %}
     {% set hide_mbar_search = is_parent_shell or request.path.startswith('/storage') or request.path.startswith('/library') or request.path.startswith('/teacher/library') or request.path.startswith('/assignments') or request.path.startswith('/submissions') or request.path.startswith('/students') or request.path.startswith('/teacher/students') or request.path == '/theory' or request.path == '/theory/' %}
     {% set mobile_page_title = (
       'Финансы' if request.path.startswith('/parents/finances') else
-      ('Прогресс и оценки' if request.path.startswith('/parents/progress') else
-      ('История уроков' if request.path in ['/parents/schedule', '/parent/schedule'] else
+      ('Успеваемость' if request.path.startswith('/parents/progress') else
+      ('Расписание и уроки' if request.path in ['/parents/schedule', '/parent/schedule'] else
+      ('Домашние задания' if request.path.startswith('/parents/assignments') else
       ('Комментарии' if request.path.startswith('/family/learning-comments') else
       ('Справка' if request.path in ['/parents/faq', '/parent/faq'] else
       ('Хранилище' if request.path.startswith('/storage') else
       ('Файлы' if request.path.startswith('/library') or request.path.startswith('/teacher/library') else
+      ('Домашние задания' if (is_parent_shell and (request.path.startswith('/submissions') or request.path.startswith('/assignments'))) else
       ('Задания' if request.path.startswith('/submissions') or request.path.startswith('/assignments') else
+      ('Расписание и уроки' if (is_parent_shell and request.path.startswith('/schedule')) else
       ('Расписание' if request.path.startswith('/schedule') else
       ('Ученики' if request.path.startswith('/teacher/students') or request.path == '/students' else
       ('Теория' if request.path.startswith('/theory') else
@@ -116,7 +119,7 @@
       ('Банк задач' if request.path.startswith('/task-generator') else
       ('Пространства' if request.path.startswith('/sandbox') else
       ('Профиль' if request.path.startswith('/workspace/profile') or request.path.startswith('/profile') else
-      ('Админ-панель' if dashboard_admin_shell else 'BooStudy')))))))))))))))
+      ('Админ-панель' if dashboard_admin_shell else 'BooStudy'))))))))))))))))))
     ) %}
     <!-- Sticky Frosted Glass Mobile App Bar (v3.26.2, hidden >= 1024px) -->
     <header class="boo-mbar" aria-label="Мобильная шапка">

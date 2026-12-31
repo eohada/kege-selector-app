@@ -562,9 +562,11 @@
   border-radius: 14px;
   padding: 10px;
   min-height: 180px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  overflow: hidden;
 }
 
 .pc-day-col.is-today {
@@ -599,6 +601,9 @@
   text-align: left;
   cursor: pointer;
   width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -624,6 +629,20 @@
   font-weight: 700;
   color: #92400E;
   text-decoration: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+@media (max-width: 640px) {
+  .pc-child-profile-row {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .pc-child-profile-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
 }
 
 /* Master-Detail (Parent Assignments) */
