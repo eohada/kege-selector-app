@@ -133,25 +133,31 @@ def get_user_scope(user):
         'role': user.role,
         'user_id': user.id,
         'can_see_all': False,
-        'student_ids': []
+        'student_ids': [],
+        'student_user_ids': [],
+        'student_pk_ids': [],
     }
     
     if is_creator_or_admin(user):
         scope['can_see_all'] = True
         return scope
     
-    student_ids = set()
+    student_user_ids = set()
     
     if user.is_tutor():
-        student_ids.update(get_student_user_ids_for_tutor(user.id))
+        student_user_ids.update(get_student_user_ids_for_tutor(user.id))
     
     if user.is_parent():
-        student_ids.update(get_confirmed_student_user_ids_for_parent(user.id))
+        student_user_ids.update(get_confirmed_student_user_ids_for_parent(user.id))
     
     if user.is_student():
-        student_ids.add(user.id)
+        student_user_ids.add(user.id)
     
-    scope['student_ids'] = list(student_ids)
+    from app.utils.relationship_scope import get_visible_student_pk_ids_for_user
+    sorted_user_ids = sorted(student_user_ids)
+    scope['student_ids'] = sorted_user_ids
+    scope['student_user_ids'] = sorted_user_ids
+    scope['student_pk_ids'] = get_visible_student_pk_ids_for_user(user)
     return scope
 
 

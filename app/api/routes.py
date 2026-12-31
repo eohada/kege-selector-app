@@ -364,8 +364,12 @@ def api_telemetry_batch():
 def api_update_lessons_remaining(user_id):
     """Изменение количества оставшихся уроков"""
     from app.auth.rbac_utils import has_permission
-    if not (current_user.is_creator() or current_user.is_tutor() or has_permission(current_user, 'tools.admin')):
+    from app.utils.relationship_scope import can_user_access_student, is_creator_or_admin
+    if not (current_user.is_creator() or current_user.is_admin() or current_user.is_tutor() or has_permission(current_user, 'tools.admin')):
         return jsonify({'success': False, 'error': 'Нет прав'}), 403
+    if not is_creator_or_admin(current_user) and not has_permission(current_user, 'tools.admin'):
+        if not can_user_access_student(current_user, student_user_id=user_id):
+            return jsonify({'success': False, 'error': 'Доступ к ученику запрещён'}), 403
         
     data = request.get_json() or {}
     delta = data.get('delta')
@@ -504,7 +508,14 @@ def api_student_create():
 def api_student_update(student_id):
     """API для обновления студента"""
     try:
+        from app.utils.relationship_scope import can_user_access_student, is_creator_or_admin
+        if current_user.is_student() or current_user.is_parent():
+            return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
         student = Student.query.get_or_404(student_id)
+        if not is_creator_or_admin(current_user) and not can_user_access_student(
+            current_user, student_user_id=student.user_id, student_platform_id=student.student_id
+        ):
+            return jsonify({'success': False, 'error': 'Доступ к ученику запрещён'}), 403
         data = request.get_json() if request.is_json else request.form.to_dict()
 
         if not data.get('name'):
@@ -530,7 +541,22 @@ def api_student_update(student_id):
         student.weaknesses = data.get('weaknesses')
         student.overall_rating = data.get('overall_rating')
         student.description = data.get('description')
-        student.notes = data.get('notes')
+        if is_creator_or_admin(current_user):
+            student.notes = data.get('notes')
+        elif 'notes' in data:
+            from app.models import TeacherStudentNote
+            note_row = TeacherStudentNote.query.filter_by(
+                teacher_id=current_user.id, student_id=student.student_id
+            ).first()
+            if not note_row:
+                note_row = TeacherStudentNote(
+                    teacher_id=current_user.id,
+                    student_id=student.student_id,
+                    notes=str(data.get('notes') or ''),
+                )
+                db.session.add(note_row)
+            else:
+                note_row.notes = str(data.get('notes') or '')
         student.category = data.get('category') if data.get('category') else None
         student.school_class = school_class_value
         student.goal_text = goal_text_value
@@ -556,12 +582,76 @@ def api_student_update(student_id):
         logger.error(f'Ошибка при обновлении студента через API: {e}')
         return jsonify({'success': False, 'error': 'Ошибка при обновлении студента'}), 500
 
+@api_bp.route('/api/student/<int:student_id>/private-notes', methods=['GET', 'POST'])
+@login_required
+def api_student_private_notes(student_id):
+    """Приватные заметки конкретного преподавателя по ученику (MT-008)."""
+    from app.models import TeacherStudentNote
+    from app.utils.relationship_scope import can_user_access_student, is_creator_or_admin
+
+    if current_user.is_student() or current_user.is_parent():
+        return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+
+    student = Student.query.get_or_404(student_id)
+    if not is_creator_or_admin(current_user) and not can_user_access_student(
+        current_user, student_user_id=student.user_id, student_platform_id=student.student_id
+    ):
+        return jsonify({'success': False, 'error': 'Доступ к ученику запрещён'}), 403
+
+    note_row = TeacherStudentNote.query.filter_by(
+        teacher_id=current_user.id,
+        student_id=student.student_id,
+    ).first()
+
+    if request.method == 'GET':
+        if note_row is not None:
+            notes_text = note_row.notes or ''
+        elif current_user.is_creator():
+            notes_text = student.notes or ''
+        else:
+            notes_text = ''
+        return jsonify({
+            'success': True,
+            'student_id': student.student_id,
+            'teacher_id': current_user.id,
+            'notes': notes_text,
+            'updated_at': note_row.updated_at.isoformat() if note_row and note_row.updated_at else None,
+        }), 200
+
+    data = request.get_json(silent=True) or request.form or {}
+    notes_text = str(data.get('notes') or '')
+    if note_row is None:
+        note_row = TeacherStudentNote(
+            teacher_id=current_user.id,
+            student_id=student.student_id,
+            notes=notes_text,
+        )
+        db.session.add(note_row)
+    else:
+        note_row.notes = notes_text
+    db.session.commit()
+    return jsonify({
+        'success': True,
+        'student_id': student.student_id,
+        'teacher_id': current_user.id,
+        'notes': note_row.notes,
+        'updated_at': note_row.updated_at.isoformat() if note_row.updated_at else None,
+    }), 200
+
+
 @api_bp.route('/api/student/<int:student_id>/delete', methods=['POST', 'DELETE'])
 @login_required
 def api_student_delete(student_id):
     """API для удаления студента"""
     try:
+        from app.utils.relationship_scope import can_user_access_student, is_creator_or_admin
+        if current_user.is_student() or current_user.is_parent():
+            return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
         student = Student.query.get_or_404(student_id)
+        if not is_creator_or_admin(current_user) and not can_user_access_student(
+            current_user, student_user_id=student.user_id, student_platform_id=student.student_id
+        ):
+            return jsonify({'success': False, 'error': 'Доступ к ученику запрещён'}), 403
         student_name = student.name
         db.session.delete(student)
         db.session.commit()
@@ -601,26 +691,28 @@ def api_global_search():
         search_pattern = f'%{query}%'
         scope = get_user_scope(current_user)
         can_see_all = bool(scope.get('can_see_all'))
-        scoped_student_ids = [int(value) for value in (scope.get('student_ids') or []) if str(value).isdigit()]
+        scoped_student_user_ids = [int(value) for value in (scope.get('student_user_ids') or scope.get('student_ids') or []) if str(value).isdigit()]
+        scoped_student_pk_ids = [int(value) for value in (scope.get('student_pk_ids') or []) if str(value).isdigit()]
+        scoped_student_ids = scoped_student_pk_ids
 
         def apply_student_scope(query_obj):
             if can_see_all:
                 return query_obj
             scope_filters = [Student.mentor_id == current_user.id]
-            if scoped_student_ids:
-                scope_filters.extend([
-                    Student.student_id.in_(scoped_student_ids),
-                    Student.user_id.in_(scoped_student_ids),
-                ])
+            if scoped_student_pk_ids:
+                scope_filters.append(Student.student_id.in_(scoped_student_pk_ids))
+            if scoped_student_user_ids:
+                scope_filters.append(Student.user_id.in_(scoped_student_user_ids))
             return query_obj.filter(or_(*scope_filters))
 
         def apply_lesson_scope(query_obj):
             if can_see_all:
                 return query_obj
-            scope_filters = [Lesson.student.has(Student.mentor_id == current_user.id)]
-            if scoped_student_ids:
-                scope_filters.append(Lesson.student_id.in_(scoped_student_ids))
-            return query_obj.filter(or_(*scope_filters))
+            if current_user.is_tutor():
+                return query_obj.filter(Lesson.teacher_id == current_user.id)
+            if scoped_student_pk_ids:
+                return query_obj.filter(Lesson.student_id.in_(scoped_student_pk_ids))
+            return query_obj.filter(False)
         filters = [
             Student.name.ilike(search_pattern),
             Student.category.ilike(search_pattern)
@@ -850,7 +942,8 @@ def generate_telegram_auth_code():
 @login_required
 def api_lesson_create():
     """API для создания урока"""
-    if current_user.is_student():
+    from app.utils.relationship_scope import can_user_access_student, is_creator_or_admin
+    if current_user.is_student() or current_user.is_parent():
         return jsonify({'success': False, 'error': 'Доступ запрещен'}), 403
         
     try:
@@ -867,6 +960,15 @@ def api_lesson_create():
             return jsonify({'success': False, 'error': 'ID студента обязателен'}), 400
         if not data.get('lesson_date'):
             return jsonify({'success': False, 'error': 'Дата урока обязательна'}), 400
+
+        target_student_id = int(data.get('student_id'))
+        target_student = Student.query.get(target_student_id)
+        if not target_student:
+            return jsonify({'success': False, 'error': 'Ученик не найден'}), 404
+        if not is_creator_or_admin(current_user) and not can_user_access_student(
+            current_user, student_user_id=target_student.user_id, student_platform_id=target_student.student_id
+        ):
+            return jsonify({'success': False, 'error': 'Доступ к ученику запрещён'}), 403
 
         try:
             if isinstance(data.get('lesson_date'), str):
@@ -887,7 +989,8 @@ def api_lesson_create():
             homework_status_value = 'not_assigned'
 
         lesson = Lesson(
-            student_id=int(data.get('student_id')),
+            student_id=target_student_id,
+            teacher_id=current_user.id,
             lesson_type=lesson_type,
             lesson_date=lesson_date,
             duration=int(data.get('duration', 60)),
@@ -942,11 +1045,16 @@ def api_templates():
     """API для получения списка шаблонов"""
     try:
         from app.models import TaskTemplate
+        from app.utils.relationship_scope import is_creator_or_admin
+        if current_user.is_student() or current_user.is_parent():
+            return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
         
         template_type = request.args.get('type', '')
         category = request.args.get('category', '')
         
         query = TaskTemplate.query.filter_by(is_active=True)
+        if not is_creator_or_admin(current_user):
+            query = query.filter(TaskTemplate.created_by == current_user.id)
         
         if template_type:
             query = query.filter_by(template_type=template_type)

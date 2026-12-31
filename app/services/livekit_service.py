@@ -82,11 +82,34 @@ class LiveKitService:
             return False
         if getattr(user, 'is_creator', lambda: False)() or getattr(user, 'is_admin', lambda: False)():
             return True
+        if getattr(user, 'is_tutor', lambda: False)() and getattr(user, 'is_active', False):
+            if lesson is None:
+                return True
+            from app.schedule.ownership_service import can_user_view_lesson
+            allowed, _reason = can_user_view_lesson(user, lesson)
+            return bool(allowed)
         pilot_ids = [s.strip() for s in os.environ.get('LIVEKIT_PILOT_USER_IDS', '').split(',') if s.strip()]
         user_id_str = str(getattr(user, 'id', ''))
         if user_id_str and user_id_str in pilot_ids:
-            return True
+            if lesson is None:
+                return True
+            from app.schedule.ownership_service import can_user_view_lesson
+            allowed, _reason = can_user_view_lesson(user, lesson)
+            return bool(allowed)
         if lesson:
+            from app.schedule.ownership_service import can_user_view_lesson
+            allowed, _reason = can_user_view_lesson(user, lesson)
+            if not allowed:
+                return False
+            lesson_teacher_id = getattr(lesson, 'teacher_id', None)
+            if lesson_teacher_id:
+                try:
+                    from app.models import User
+                    t_user = User.query.get(int(lesson_teacher_id))
+                    if t_user and getattr(t_user, 'is_active', False):
+                        return True
+                except Exception:
+                    pass
             student = getattr(lesson, 'student', None)
             teacher_id = getattr(student, 'teacher_id', None) if student else None
             if teacher_id and str(teacher_id) in pilot_ids:
@@ -94,7 +117,7 @@ class LiveKitService:
             teacher_user = getattr(student, 'teacher', None) if student else None
             if teacher_user:
                 u = getattr(teacher_user, 'user', None) or teacher_user
-                if getattr(u, 'is_creator', lambda: False)() or getattr(u, 'is_admin', lambda: False)():
+                if getattr(u, 'is_creator', lambda: False)() or getattr(u, 'is_admin', lambda: False)() or (getattr(u, 'is_tutor', lambda: False)() and getattr(u, 'is_active', False)):
                     return True
         return False
 

@@ -657,12 +657,15 @@ def dashboard():
     all_users_list = []
     student_tg_status = {}
     pagination = None
-    scope = {'can_see_all': True, 'student_ids': []}
+    scope = {'can_see_all': False, 'student_ids': [], 'student_user_ids': [], 'student_pk_ids': []}
     try:
         scope = get_user_scope(current_user)
     except Exception as e:
         logger.warning(f"Error in get_user_scope: {e}")
-        scope = {'can_see_all': True, 'student_ids': []}
+        scope = {'can_see_all': False, 'student_ids': [], 'student_user_ids': [], 'student_pk_ids': []}
+
+    if not scope.get('can_see_all'):
+        view_scope = 'my'
 
     try:
         if view_scope == 'users':
@@ -700,14 +703,18 @@ def dashboard():
             else:
                 query = Student.query.options(db.joinedload(Student.user)).outerjoin(User, Student.user_id == User.id).filter(Student.is_active == True)
 
-            if view_scope == 'my':
-                visible_student_ids = scope.get('student_ids') or []
-                query = query.filter(or_(
+            if view_scope == 'my' or not scope.get('can_see_all'):
+                visible_user_ids = scope.get('student_user_ids') or scope.get('student_ids') or []
+                visible_pk_ids = scope.get('student_pk_ids') or []
+                conds = [
                     Student.mentor_id == current_user.id,
                     Student.user_id == current_user.id,
-                    Student.user_id.in_(visible_student_ids),
-                    Student.student_id.in_(visible_student_ids),
-                ))
+                ]
+                if visible_user_ids:
+                    conds.append(Student.user_id.in_(visible_user_ids))
+                if visible_pk_ids:
+                    conds.append(Student.student_id.in_(visible_pk_ids))
+                query = query.filter(or_(*conds))
 
             if student_scope == 'test':
                 query = query.filter(User.is_qa_pool.is_(True))
@@ -3738,13 +3745,9 @@ def adaptive_learning_action(user_id: int):
 
 
 @main_bp.route('/workspace/people/<int:user_id>', methods=['GET'])
+@login_required
 def universal_profile_view(user_id=None):
     """Единый архитектурный стандарт публичных/приватных профилей V2 Sandbox."""
-    # /profile был старой точкой входа. Для собственного кабинета у него
-    # больше нет отдельного рендера: только /workspace/profile.
-    # Собственный профиль обслуживается отдельным V2-кабинетом, который
-    # учитывает все привилегированные роли (в том числе creator). Универсальный
-    # просмотр ниже остаётся только для публичных профилей по id / username.
     target_user = User.query.get_or_404(user_id)
 
     viewer = current_user if (current_user and current_user.is_authenticated) else None
@@ -3771,16 +3774,19 @@ def universal_profile_view(user_id=None):
     can_manage_student = bool(
         not is_owner and role == 'student' and is_staff_viewer
     )
-    if can_manage_student and viewer_role not in {'creator', 'admin', 'chief_admin'}:
+    if not is_owner and role == 'student' and viewer_role not in {'creator', 'admin', 'chief_admin'}:
         from app.utils.relationship_scope import can_user_access_student
         from core.db_models import Student
 
         managed_student = Student.query.filter_by(user_id=target_user.id).first()
-        can_manage_student = can_user_access_student(
+        has_student_access = can_user_access_student(
             viewer,
             student_user_id=target_user.id,
             student_platform_id=getattr(managed_student, 'student_id', None),
         )
+        if not has_student_access:
+            abort(403)
+        can_manage_student = bool(is_staff_viewer and has_student_access)
 
     # Проверка права оставлять отзыв: авторизован, не владелец профиля, у зрителя роль STUDENT, а цель — преподаватель
     can_leave_review = bool(

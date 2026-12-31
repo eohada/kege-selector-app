@@ -112,10 +112,16 @@ def invite_accept(token: str):
         flash('Ссылка приглашения недействительна.', 'danger')
         return render_template('invite_accept.html', invite=None), 404
 
+    if getattr(invite, 'revoked_at', None):
+        flash('Приглашение было отозвано администратором.', 'danger')
+        return render_template('invite_accept.html', invite=None), 410
+
     try:
-        if invite.expires_at and moscow_now().replace(tzinfo=None) > invite.expires_at:
-            flash('Срок действия приглашения истёк.', 'danger')
-            return render_template('invite_accept.html', invite=None), 410
+        if invite.expires_at:
+            exp = invite.expires_at.replace(tzinfo=None) if invite.expires_at.tzinfo else invite.expires_at
+            if moscow_now().replace(tzinfo=None) > exp:
+                flash('Срок действия приглашения истёк.', 'danger')
+                return render_template('invite_accept.html', invite=None), 410
     except Exception:
         pass
 
@@ -129,6 +135,12 @@ def invite_accept(token: str):
     password = (request.form.get('password') or '')
     password2 = (request.form.get('password2') or '')
     username = (request.form.get('username') or '').strip()
+    requested_tz = (request.form.get('timezone') or 'Europe/Moscow').strip() or 'Europe/Moscow'
+    try:
+        from zoneinfo import ZoneInfo
+        ZoneInfo(requested_tz)
+    except Exception:
+        requested_tz = 'Europe/Moscow'
 
     if len(password) < 8:
         flash('Пароль должен быть не короче 8 символов.', 'danger')
@@ -143,34 +155,30 @@ def invite_accept(token: str):
     if not username:
         username = f"user{secrets.randbelow(100000)}"
 
-    if User.query.filter_by(username=invite.email).first():
-        flash('Пользователь с этим логином уже существует. Войдите.', 'warning')
-        return redirect(url_for('auth.login'))
+    if User.query.filter_by(username=username).first():
+        flash('Пользователь с таким логином уже существует. Выберите другой логин или войдите.', 'warning')
+        return render_template('invite_accept.html', invite=invite, token=token), 400
 
-    base = username
-    suffix = 1
-    while User.query.filter_by(username=username).first():
-        suffix += 1
-        username = f"{base}{suffix}"
-        if len(username) > 80:
-            username = f"{base[:70]}{suffix}"
+    normalized_role = (invite.role or 'student').strip().lower()
+    if normalized_role == 'teacher':
+        normalized_role = 'tutor'
 
     user = User(
         username=username,
         email=None,
         password_hash=generate_password_hash(password),
-        role=invite.role,
+        role=normalized_role,
         is_active=True,
         created_at=moscow_now(),
     )
     db.session.add(user)
     db.session.flush()
 
-    try:
-        prof = UserProfile(user_id=user.id, timezone='Europe/Moscow')
-        db.session.add(prof)
-    except Exception:
-        pass
+    from app.models import UserRole, TeacherProfile
+    db.session.add(UserRole(user_id=user.id, role=normalized_role))
+    db.session.add(UserProfile(user_id=user.id, timezone=requested_tz))
+    if normalized_role in ('tutor', 'teacher'):
+        db.session.add(TeacherProfile(user_id=user.id))
 
     try:
         if invite.student_id and invite.role == 'student':

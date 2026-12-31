@@ -252,11 +252,11 @@ def _get_scoped_students_for_theory_manager():
     scope = get_user_scope(current_user)
     if scope.get('can_see_all'):
         return Student.query.order_by(Student.name).all()
-    visible_user_ids = [int(value) for value in (scope.get('student_ids') or [])]
-    if not visible_user_ids:
+    visible_pk_ids = [int(value) for value in (scope.get('student_pk_ids') or [])]
+    if not visible_pk_ids:
         return []
     return Student.query.filter(
-        or_(Student.user_id.in_(visible_user_ids), Student.student_id.in_(visible_user_ids))
+        Student.student_id.in_(visible_pk_ids)
     ).order_by(Student.name).all()
 
 
@@ -3220,14 +3220,45 @@ def theory_task_pdf(task_number):
 
 # --- Управление для тьютора/админа ---
 
+def _can_manage_global_theory():
+    """Право изменять/удалять глобальные курсы, модули и блоки теории платформы."""
+    if not current_user.is_authenticated:
+        return False
+    user_role = (getattr(current_user, 'role', '') or '').strip().lower()
+    if (
+        user_role in ('creator', 'admin', 'chief_admin', 'content_maker')
+        or current_user.is_creator()
+        or current_user.is_admin()
+    ):
+        return True
+    return bool(has_permission(current_user, 'theory.manage'))
+
+
+def _can_access_theory_student(student_id: int) -> bool:
+    """Проверяет, имеет ли текущий пользователь доступ к ученику (Students.student_id)."""
+    if not current_user.is_authenticated or not student_id:
+        return False
+    if current_user.is_creator() or current_user.is_admin():
+        return True
+    from app.utils.relationship_scope import can_user_access_student
+    student = Student.query.get(int(student_id))
+    if not student:
+        return False
+    return bool(
+        can_user_access_student(
+            current_user,
+            student_user_id=student.user_id,
+            student_platform_id=student.student_id,
+        )
+    )
+
+
 def _can_manage_theory():
     if not current_user.is_authenticated:
         return False
-    # Creator, teacher, tutor, admin must always have full access to theory workspace,
-    # even if granular RBAC mapping is missing for this permission.
     user_role = getattr(current_user, 'role', '')
     if (
-        user_role in ('creator', 'teacher', 'tutor', 'admin', 'chief_admin')
+        user_role in ('creator', 'teacher', 'tutor', 'admin', 'chief_admin', 'content_maker')
         or current_user.is_creator()
         or current_user.is_tutor()
         or current_user.is_admin()
@@ -3451,6 +3482,7 @@ def manage_list():
             final_test_attempts=[],
             avg_course_rating=None,
             can_manage=True,
+            can_manage_global_theory=_can_manage_global_theory(),
         )
 
     groups, blocks_by_group = _get_course_groups_with_metadata(course_id)
@@ -3911,6 +3943,7 @@ def manage_list():
         blocks_by_group=blocks_by_group_data,
         students=students_data,
         enrollments=active_enrollments,
+        can_manage_global_theory=_can_manage_global_theory(),
         locked_by_student=locked_by_student,
         feedbacks=feedbacks_list,
         final_test_attempts=final_test_attempts,
@@ -3923,7 +3956,7 @@ def manage_list():
 @theory_bp.route('/theory/api/manage/course/activation', methods=['POST'])
 @login_required
 def api_manage_course_activation():
-    if not _can_manage_theory():
+    if not _can_manage_global_theory():
         return jsonify({'success': False, 'error': 'Недостаточно прав'}), 403
 
     payload = request.get_json(silent=True) or {}
@@ -3979,7 +4012,7 @@ def api_manage_course_activation():
 @login_required
 def api_manage_course_save():
     """Сохранение (создание или редактирование) курса."""
-    if not _can_manage_theory():
+    if not _can_manage_global_theory():
         return jsonify({'success': False, 'error': 'Недостаточно прав'}), 403
     payload = request.get_json(silent=True) or {}
     course_id = payload.get('id')
@@ -4031,7 +4064,7 @@ def api_manage_course_save():
 @login_required
 def api_manage_group_save():
     """Сохранение (создание или редактирование) учебного модуля."""
-    if not _can_manage_theory():
+    if not _can_manage_global_theory():
         return jsonify({'success': False, 'error': 'Недостаточно прав'}), 403
     payload = request.get_json(silent=True) or {}
     group_id = payload.get('id')
@@ -4091,7 +4124,7 @@ def api_manage_group_save():
 @login_required
 def api_manage_group_delete():
     """Удаление учебного модуля с переносом тем в соседний модуль."""
-    if not _can_manage_theory():
+    if not _can_manage_global_theory():
         return jsonify({'success': False, 'error': 'Недостаточно прав'}), 403
     payload = request.get_json(silent=True) or {}
     group_id = payload.get('id')
@@ -4207,7 +4240,7 @@ def api_manage_block_get(block_id):
 @login_required
 def api_manage_block_save():
     """Сохранение темы из модального редактора."""
-    if not _can_manage_theory():
+    if not _can_manage_global_theory():
         return jsonify({'success': False, 'error': 'Недостаточно прав'}), 403
     payload = request.get_json(silent=True) or {}
     block_id = payload.get('id')
@@ -4292,7 +4325,7 @@ def api_manage_block_save():
 @login_required
 def api_manage_block_toggle_status():
     """Быстрое переключение статуса публикации (Черновик / Опубликовано)."""
-    if not _can_manage_theory():
+    if not _can_manage_global_theory():
         return jsonify({'success': False, 'error': 'Недостаточно прав'}), 403
     payload = request.get_json(silent=True) or {}
     block_id = payload.get('id')
@@ -4331,7 +4364,7 @@ def api_manage_block_toggle_status():
 @login_required
 def api_manage_block_delete():
     """Удаление темы из базы данных."""
-    if not _can_manage_theory():
+    if not _can_manage_global_theory():
         return jsonify({'success': False, 'error': 'Недостаточно прав'}), 403
     payload = request.get_json(silent=True) or {}
     block_id = payload.get('id')
@@ -4387,6 +4420,8 @@ def api_manage_student_course_status():
 
     student_id = int(student_id)
     course_id = int(course_id)
+    if not _can_access_theory_student(student_id):
+        return jsonify({'success': False, 'error': 'Доступ к ученику запрещён'}), 403
 
     if status != 'none':
         unavailable_reason = _course_assignment_unavailable_reason(Course.query.get(course_id))
@@ -4464,6 +4499,8 @@ def api_manage_student_theory_profile(student_id):
         return jsonify({'success': False, 'error': 'Forbidden'}), 403
 
     student = Student.query.get_or_404(student_id)
+    if not _can_access_theory_student(student.student_id):
+        return jsonify({'success': False, 'error': 'Forbidden'}), 403
     user = User.query.get(student.user_id) if student.user_id else None
 
     # Показываем активные курсы и неактивные курсы, в которых уже есть
@@ -4616,6 +4653,8 @@ def api_manage_student_enroll_toggle():
     is_active = bool(payload.get('is_active', True))
     if not student_id or not course_id:
         return jsonify({'success': False, 'error': 'Некорректные параметры'}), 400
+    if not _can_access_theory_student(int(student_id)):
+        return jsonify({'success': False, 'error': 'Доступ к ученику запрещён'}), 403
 
     unavailable_reason = _course_assignment_unavailable_reason(Course.query.get(int(course_id)))
     if unavailable_reason:
@@ -4674,6 +4713,8 @@ def api_manage_student_access_toggle():
 
     if not student_id or not course_id or task_number is None:
         return jsonify({'success': False, 'error': 'Некорректные параметры'}), 400
+    if not _can_access_theory_student(int(student_id)):
+        return jsonify({'success': False, 'error': 'Доступ к ученику запрещён'}), 403
 
     access = StudentTheoryAccess.query.filter_by(
         student_id=student_id,
@@ -4724,6 +4765,8 @@ def api_manage_student_access_batch():
 
     if not student_id or not course_id or action not in ('unlock_all', 'lock_all'):
         return jsonify({'success': False, 'error': 'Некорректные параметры'}), 400
+    if not _can_access_theory_student(int(student_id)):
+        return jsonify({'success': False, 'error': 'Доступ к ученику запрещён'}), 403
 
     all_tasks = [b.task_number for b in TheoryBlock.query.filter_by(course_id=course_id).all()]
 
@@ -5134,9 +5177,8 @@ def manage_new():
 @login_required
 def manage_edit(block_id):
     """Редактирование блока теории."""
-    if not _can_manage_theory():
-        flash('Недостаточно прав.', 'danger')
-        return redirect(url_for('main.dashboard'))
+    if not _can_manage_global_theory():
+        abort(403)
 
     block = TheoryBlock.query.get_or_404(block_id)
     course_id = block.course_id or _get_default_course_id()
@@ -5207,9 +5249,8 @@ def manage_edit(block_id):
 @login_required
 def manage_delete(block_id):
     """Удаление блока теории."""
-    if not _can_manage_theory():
-        flash('Недостаточно прав.', 'danger')
-        return redirect(url_for('main.dashboard'))
+    if not _can_manage_global_theory():
+        abort(403)
 
     block = TheoryBlock.query.get_or_404(block_id)
     num = block.task_number
@@ -5751,6 +5792,8 @@ def api_student_final_test_attempts(student_id):
         return jsonify({'success': False, 'error': 'Forbidden'}), 403
 
     student = Student.query.get_or_404(student_id)
+    if not _can_access_theory_student(student.student_id):
+        return jsonify({'success': False, 'error': 'Forbidden'}), 403
     course_id = request.args.get('course_id', type=int)
 
     attempts_query = TheoryFinalTestAttempt.query.filter(

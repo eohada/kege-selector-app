@@ -72,23 +72,17 @@ def _user_display_name(user: User | None) -> str:
 
 
 def _teacher_allowed_student_ids(user) -> tuple[bool, list[int]]:
-    """Возвращает (can_see_all, student_ids) с учётом mentor_id и scope['student_ids']."""
+    """Возвращает (can_see_all, student_pk_ids) строго из Students.student_id."""
     scope = get_user_scope(user)
     if scope.get('can_see_all'):
         return True, []
-    sids: set[int] = set()
-    for raw_sid in (scope.get('student_ids') or []):
+    pk_ids: set[int] = set()
+    for raw_sid in (scope.get('student_pk_ids') or []):
         try:
-            sids.add(int(raw_sid))
+            pk_ids.add(int(raw_sid))
         except (TypeError, ValueError):
             continue
-    try:
-        mentor_rows = db.session.query(Student.student_id).filter(Student.mentor_id == user.id).all()
-        for (sid,) in mentor_rows:
-            sids.add(int(sid))
-    except Exception:
-        pass
-    return False, sorted(sids)
+    return False, sorted(pk_ids)
 
 
 def _is_teacher_like(user) -> bool:
@@ -114,7 +108,10 @@ def count_open_requests_for_teacher(user) -> dict[str, int]:
         if not can_see_all:
             call_q = call_q.filter(CallRequest.student_id.in_(sids))
             call_open_q = call_open_q.filter(CallRequest.student_id.in_(sids))
-            resc_q = resc_q.filter(LessonRescheduleRequest.student_id.in_(sids))
+            resc_q = resc_q.join(Lesson, LessonRescheduleRequest.lesson_id == Lesson.lesson_id).filter(
+                LessonRescheduleRequest.student_id.in_(sids),
+                Lesson.teacher_id == user.id,
+            )
 
         call_new = call_q.count()
         call_open = call_open_q.count()

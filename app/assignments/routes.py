@@ -1706,7 +1706,18 @@ def _can_current_user_access_submission(submission: Submission | None) -> bool:
     if getattr(submission, 'student', None):
         student_user_id = getattr(submission.student, 'user_id', None)
         student_platform_id = getattr(submission.student, 'student_id', None)
-        return can_user_access_student(current_user, student_user_id=student_user_id, student_platform_id=student_platform_id)
+        if not can_user_access_student(current_user, student_user_id=student_user_id, student_platform_id=student_platform_id):
+            return False
+        if current_user and current_user.is_authenticated and getattr(current_user, 'is_tutor', lambda: False)() and not (current_user.is_admin() or current_user.is_creator()):
+            assignment = getattr(submission, 'assignment', None)
+            if assignment and assignment.created_by_id and assignment.created_by_id != current_user.id:
+                creator = User.query.get(assignment.created_by_id)
+                creator_role = (getattr(creator, 'role', '') or '').strip().lower()
+                if creator_role in {'tutor', 'teacher'}:
+                    lesson = getattr(assignment, 'lesson', None)
+                    if not (lesson and getattr(lesson, 'teacher_id', None) == current_user.id):
+                        return False
+        return True
     return False
 
 
@@ -3011,7 +3022,27 @@ def assignments_list():
         base_query = base_query.filter(Assignment.is_active.is_(True))
 
     if not scope.get('can_see_all'):
-        base_query = base_query.filter(Assignment.created_by_id == current_user.id)
+        student_pk_ids = scope.get('student_pk_ids') or []
+        from sqlalchemy import exists, and_, or_
+        from sqlalchemy.orm import aliased
+        other_tutor_alias = aliased(User)
+        is_other_tutor_creator = exists().where(
+            and_(
+                other_tutor_alias.id == Assignment.created_by_id,
+                other_tutor_alias.id != current_user.id,
+                func.lower(func.coalesce(other_tutor_alias.role, '')).in_(['tutor', 'teacher']),
+            )
+        )
+        ownership_clauses = [Assignment.created_by_id == current_user.id]
+        if student_pk_ids:
+            has_my_student_sub = exists().where(
+                and_(
+                    Submission.assignment_id == Assignment.assignment_id,
+                    Submission.student_id.in_(student_pk_ids),
+                )
+            )
+            ownership_clauses.append(and_(has_my_student_sub, ~is_other_tutor_creator))
+        base_query = base_query.filter(or_(*ownership_clauses))
 
     from app.utils.qa_visibility import apply_assignment_qa_filter
     base_query = apply_assignment_qa_filter(base_query, actor=current_user)

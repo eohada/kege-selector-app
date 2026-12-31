@@ -1262,11 +1262,15 @@ def register():
     invite_token = request.args.get('token') or request.args.get('code')
     if invite_token:
         inv = _find_invite_link_by_token(invite_token)
-        if inv and inv.is_valid:
-            if inv.role == 'parent':
-                return redirect(url_for('auth.register_parent_invite', token=invite_token))
-            elif inv.role == 'student':
-                return redirect(url_for('auth.register_student_invite', token=invite_token))
+        if not inv or not inv.is_valid:
+            flash('Ссылка приглашения недействительна, отозвана или истекла.', 'danger')
+            return render_template('invite_accept.html', invite=None), 410
+        if inv.role == 'parent':
+            return redirect(url_for('auth.register_parent_invite', token=invite_token))
+        elif inv.role == 'student':
+            return redirect(url_for('auth.register_student_invite', token=invite_token))
+        elif inv.role in ('tutor', 'teacher'):
+            return redirect(url_for('onboarding.invite_accept', token=invite_token))
 
     tutor_id_param = request.args.get('tutor_id', type=int) or request.form.get('tutor_id', type=int)
     invite_parent_to_param = request.args.get('invite_parent_to', type=int) or request.form.get('invite_parent_to', type=int)

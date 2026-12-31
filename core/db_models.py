@@ -4767,3 +4767,21 @@ class LessonRescheduleRequest(db.Model):
     requester = db.relationship('User', foreign_keys=[requested_by_user_id])
     resolver = db.relationship('User', foreign_keys=[resolved_by_user_id])
 
+
+class TeacherStudentNote(db.Model):
+    """Приватные заметки конкретного преподавателя по ученику (изоляция при общих учениках)."""
+    __tablename__ = 'teacher_student_notes'
+    __table_args__ = (
+        db.UniqueConstraint('teacher_id', 'student_id', name='uq_teacher_student_notes_pair'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    teacher_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='CASCADE'), nullable=False, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('Students.student_id', ondelete='CASCADE'), nullable=False, index=True)
+    notes = db.Column(db.Text, nullable=False, default='')
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+
+    teacher = db.relationship('User', foreign_keys=[teacher_id])
+    student = db.relationship('Student', foreign_keys=[student_id])
+
+

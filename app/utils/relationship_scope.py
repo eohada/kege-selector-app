@@ -156,13 +156,14 @@ def get_confirmed_family_ties_for_parent_area(parent_id: int, area: str) -> list
 
 
 def get_student_user_ids_for_tutor(tutor_id: int) -> list[int]:
-    visible = set()
+    """Возвращает строго Users.id учеников, привязанных к преподавателю."""
+    visible: set[int] = set()
     try:
         from app.models import Enrollment, Student, User, SchoolGroup, GroupStudent, TeacherStudent
         ts_links = TeacherStudent.query.filter_by(teacher_id=tutor_id).all()
         for ts in ts_links:
             if ts.student_id:
-                visible.add(ts.student_id)
+                visible.add(int(ts.student_id))
 
         enrollments = (
             Enrollment.query
@@ -171,14 +172,12 @@ def get_student_user_ids_for_tutor(tutor_id: int) -> list[int]:
         )
         for e in enrollments:
             if e.student_id:
-                visible.add(e.student_id)
+                visible.add(int(e.student_id))
 
         students_by_mentor = Student.query.filter(Student.mentor_id == tutor_id).all()
         for s in students_by_mentor:
             if s.user_id:
-                visible.add(s.user_id)
-            elif s.student_id:
-                visible.add(s.student_id)
+                visible.add(int(s.user_id))
 
         if hasattr(User, 'teacher_id'):
             users_by_teacher = User.query.filter(
@@ -186,7 +185,7 @@ def get_student_user_ids_for_tutor(tutor_id: int) -> list[int]:
                 getattr(User, 'teacher_id') == tutor_id
             ).all()
             for u in users_by_teacher:
-                visible.add(u.id)
+                visible.add(int(u.id))
 
         groups = SchoolGroup.query.filter(
             (SchoolGroup.owner_user_id == tutor_id) | (getattr(SchoolGroup, 'teacher_id', None) == tutor_id)
@@ -195,16 +194,47 @@ def get_student_user_ids_for_tutor(tutor_id: int) -> list[int]:
         if group_ids:
             group_students = GroupStudent.query.filter(GroupStudent.group_id.in_(group_ids)).all()
             for gs in group_students:
-                if gs.student:
-                    if gs.student.user_id:
-                        visible.add(gs.student.user_id)
-                    elif gs.student.student_id:
-                        visible.add(gs.student.student_id)
+                if gs.student and gs.student.user_id:
+                    visible.add(int(gs.student.user_id))
     except Exception as ex:
         import logging
         logging.getLogger('boostudy').warning(f"Error in get_student_user_ids_for_tutor({tutor_id}): {ex}")
 
-    return list(visible)
+    return sorted(visible)
+
+
+def get_student_pk_ids_for_tutor(tutor_id: int) -> list[int]:
+    """Возвращает строго Students.student_id (PK таблицы Students), привязанных к преподавателю."""
+    pk_ids: set[int] = set()
+    try:
+        from app.models import Student, SchoolGroup, GroupStudent
+        user_ids = get_student_user_ids_for_tutor(tutor_id)
+
+        if user_ids:
+            rows = db.session.query(Student.student_id).filter(Student.user_id.in_(user_ids)).all()
+            for (sid,) in rows:
+                if sid is not None:
+                    pk_ids.add(int(sid))
+
+        mentor_rows = db.session.query(Student.student_id).filter(Student.mentor_id == tutor_id).all()
+        for (sid,) in mentor_rows:
+            if sid is not None:
+                pk_ids.add(int(sid))
+
+        groups = SchoolGroup.query.filter(
+            (SchoolGroup.owner_user_id == tutor_id) | (getattr(SchoolGroup, 'teacher_id', None) == tutor_id)
+        ).all()
+        group_ids = [g.group_id for g in groups if hasattr(g, 'group_id')]
+        if group_ids:
+            gs_rows = db.session.query(GroupStudent.student_id).filter(GroupStudent.group_id.in_(group_ids)).all()
+            for (sid,) in gs_rows:
+                if sid is not None:
+                    pk_ids.add(int(sid))
+    except Exception as ex:
+        import logging
+        logging.getLogger('boostudy').warning(f"Error in get_student_pk_ids_for_tutor({tutor_id}): {ex}")
+
+    return sorted(pk_ids)
 
 
 def teacher_has_student(teacher_id: int, student_user_id: int) -> bool:
@@ -224,10 +254,9 @@ def parent_has_student(parent_id: int, student_user_id: int) -> bool:
 
 
 def get_visible_student_ids_for_user(user: User | None) -> list[int]:
+    """Возвращает строго Users.id видимых пользователю учеников."""
     user = _resolve_active_user(user)
     if not user:
-        return []
-    if is_creator_or_admin(user) or getattr(user, 'is_chief_tester', lambda: False)():
         return []
     if is_creator_or_admin(user) or getattr(user, 'is_chief_tester', lambda: False)():
         return []
@@ -239,14 +268,38 @@ def get_visible_student_ids_for_user(user: User | None) -> list[int]:
         visible.update(get_confirmed_student_user_ids_for_parent(int(user.id)))
     if getattr(user, 'is_student', lambda: False)():
         visible.add(int(user.id))
-        try:
-            from core.db_models import Student
-            stud = Student.query.filter_by(user_id=int(user.id)).first()
-            if stud:
-                visible.add(int(stud.student_id))
-        except Exception:
-            pass
     return sorted(visible)
+
+
+def get_visible_student_pk_ids_for_user(user: User | None) -> list[int]:
+    """Возвращает строго Students.student_id (PK) видимых пользователю учеников."""
+    user = _resolve_active_user(user)
+    if not user:
+        return []
+    if is_creator_or_admin(user) or getattr(user, 'is_chief_tester', lambda: False)():
+        return []
+
+    pk_ids: set[int] = set()
+    try:
+        from core.db_models import Student
+        if getattr(user, 'is_tutor', lambda: False)():
+            pk_ids.update(get_student_pk_ids_for_tutor(int(user.id)))
+        if getattr(user, 'is_parent', lambda: False)():
+            parent_uids = get_confirmed_student_user_ids_for_parent(int(user.id))
+            if parent_uids:
+                rows = db.session.query(Student.student_id).filter(Student.user_id.in_(parent_uids)).all()
+                for (sid,) in rows:
+                    if sid is not None:
+                        pk_ids.add(int(sid))
+        if getattr(user, 'is_student', lambda: False)():
+            rows = db.session.query(Student.student_id).filter(Student.user_id == int(user.id)).all()
+            for (sid,) in rows:
+                if sid is not None:
+                    pk_ids.add(int(sid))
+    except Exception as ex:
+        import logging
+        logging.getLogger('boostudy').warning(f"Error in get_visible_student_pk_ids_for_user: {ex}")
+    return sorted(pk_ids)
 
 
 def can_user_access_student(user: User | None, student_user_id: int | None = None, student_platform_id: int | str | None = None) -> bool:
@@ -255,22 +308,31 @@ def can_user_access_student(user: User | None, student_user_id: int | None = Non
         return False
     if is_creator_or_admin(user) or getattr(user, 'is_chief_tester', lambda: False)():
         return True
-    visible = set(get_visible_student_ids_for_user(user))
-    if student_user_id is not None and int(student_user_id) in visible:
+    visible_user_ids = set(get_visible_student_ids_for_user(user))
+    if student_user_id is not None and int(student_user_id) in visible_user_ids:
         return True
     if student_platform_id is not None:
+        visible_pk_ids = set(get_visible_student_pk_ids_for_user(user))
         try:
             sid = int(student_platform_id)
-            if sid in visible:
+            if sid in visible_pk_ids:
                 return True
         except Exception:
             pass
         try:
             from core.db_models import Student
-            st = Student.query.filter(
-                (Student.student_id == student_platform_id) | (Student.platform_id == str(student_platform_id))
-            ).first()
-            if st and ((st.user_id and int(st.user_id) in visible) or (st.student_id and int(st.student_id) in visible)):
+            st = None
+            try:
+                sid_int = int(student_platform_id)
+                st = Student.query.filter(
+                    (Student.student_id == sid_int) | (Student.platform_id == str(student_platform_id))
+                ).first()
+            except (TypeError, ValueError):
+                st = Student.query.filter(Student.platform_id == str(student_platform_id)).first()
+            if st and (
+                (st.user_id is not None and int(st.user_id) in visible_user_ids)
+                or (st.student_id is not None and int(st.student_id) in visible_pk_ids)
+            ):
                 return True
         except Exception:
             pass

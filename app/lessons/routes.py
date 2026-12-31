@@ -242,18 +242,16 @@ def _resolve_accessible_student_ids(scope: dict) -> list[int]:
     if not user_ids:
         return []
 
-    student_ids: list[int] = []
+    pk_ids = scope.get('student_pk_ids')
+    if pk_ids is not None:
+        return [int(sid) for sid in pk_ids if sid is not None]
 
+    student_ids: list[int] = []
     try:
         by_user_id = Student.query.filter(Student.user_id.in_(user_ids)).all()
         student_ids.extend([s.student_id for s in by_user_id if s])
     except Exception as e:
         logger.warning(f"Failed to map scope user_ids->student_ids via user_id: {e}")
-    try:
-        students_by_id = Student.query.filter(Student.student_id.in_(user_ids)).all()
-        student_ids.extend([s.student_id for s in students_by_id if s])
-    except Exception as e:
-        logger.warning(f"Failed to map scope user_ids->student_ids via id fallback: {e}")
 
     seen = set()
     out: list[int] = []
@@ -276,7 +274,9 @@ def lesson_edit(lesson_id):
         from flask import abort
         abort(403)
     if not current_user.is_admin() and not current_user.is_creator():
-        if not can_user_access_student(current_user, student_user_id=student.user_id):
+        from app.schedule.ownership_service import can_user_modify_lesson
+        allowed, _reason = can_user_modify_lesson(current_user, lesson)
+        if not allowed:
             from flask import abort
             abort(403)
     form = LessonForm(obj=lesson)
@@ -392,6 +392,12 @@ def lesson_delete(lesson_id):
         abort(403)
 
     lesson = Lesson.query.get_or_404(lesson_id)
+    if not (current_user.is_admin() or current_user.is_creator()):
+        from app.schedule.ownership_service import can_user_modify_lesson
+        allowed, _reason = can_user_modify_lesson(current_user, lesson)
+        if not allowed:
+            from flask import abort
+            abort(403)
     student_id = lesson.student_id
     student_name = lesson.student.name if lesson.student else None
     
@@ -428,15 +434,13 @@ def lesson_start(lesson_id):
     lesson = Lesson.query.get_or_404(lesson_id)
     is_json = request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.content_type == 'application/json' or request.args.get('format') == 'json'
 
-    # Проверяем права: только преподаватель/тьютор/админ/создатель может начать урок
+    # Проверяем права: только преподаватель-владелец урока или админ/создатель может начать урок
+    from app.schedule.ownership_service import can_user_modify_lesson
+    can_mod, _reason = can_user_modify_lesson(current_user, lesson)
     is_teacher = (
         current_user.is_admin()
         or current_user.is_creator()
-        or has_permission(current_user, 'lesson.manage')
-        or (lesson.student and getattr(lesson.student, 'tutor_id', None) == current_user.id)
-        or (lesson.student and getattr(lesson.student, 'mentor_id', None) == current_user.id)
-        or getattr(lesson, 'tutor_id', None) == current_user.id
-        or _lesson_studio_is_teacher()
+        or bool(can_mod)
     )
     if not is_teacher:
         if is_json:
@@ -777,10 +781,16 @@ def _lesson_studio_access(lesson: Lesson) -> None:
         if is_user_banned_from_lesson(lesson.lesson_id, current_user.id):
             abort(403)
     student = lesson.student
-    allowed = can_user_access_student(current_user, student_user_id=getattr(student, 'user_id', None), student_platform_id=getattr(student, 'platform_id', None))
-    if not allowed and current_user.is_student():
+    if current_user.is_admin() or current_user.is_creator():
+        return
+    if current_user.is_student():
         allowed = bool(_get_current_lesson_student(lesson))
-    if not allowed and not (current_user.is_admin() or current_user.is_creator()):
+    elif current_user.is_parent():
+        allowed = can_user_access_student(current_user, student_user_id=getattr(student, 'user_id', None), student_platform_id=getattr(student, 'student_id', None))
+    else:
+        from app.schedule.ownership_service import can_user_view_lesson
+        allowed, _reason = can_user_view_lesson(current_user, lesson)
+    if not allowed:
         abort(403)
 
 
@@ -2166,8 +2176,9 @@ def _whiteboard_access(lesson_id: int):
     else:
         scope = get_user_scope(current_user)
         if not scope.get('can_see_all'):
-            allowed = _resolve_accessible_student_ids(scope)
-            if lesson.student_id not in allowed:
+            from app.schedule.ownership_service import can_user_view_lesson
+            allowed, _reason = can_user_view_lesson(current_user, lesson)
+            if not allowed:
                 abort(403)
         role = 'teacher'
     return lesson, role

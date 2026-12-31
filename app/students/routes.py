@@ -138,7 +138,7 @@ def _can_access_student(student: Student) -> bool:
     scope = get_user_scope(current_user)
     if scope.get('can_see_all'):
         return True
-    return student.student_id in (scope.get('student_ids') or [])
+    return student.student_id in (scope.get('student_pk_ids') or [])
 
 
 def _guard_student_access(student_id: int) -> Student:
@@ -2627,6 +2627,8 @@ def update_statistics(student_id):
         logger.info(f"Получен запрос на обновление статистики для ученика {student_id}")
         
         student = Student.query.get_or_404(student_id)
+        if not _can_access_student(student):
+            return jsonify({'success': False, 'error': 'Доступ к ученику запрещён'}), 403
         data = request.get_json()
         
         logger.info(f"Данные запроса: {data}")
@@ -2753,6 +2755,8 @@ def reset_statistics(student_id):
     
     try:
         student = Student.query.get_or_404(student_id)
+        if not _can_access_student(student):
+            return jsonify({'success': False, 'error': 'Доступ к ученику запрещён'}), 403
         data = request.get_json()
         
         task_number = data.get('task_number')
@@ -3494,7 +3498,10 @@ def student_analytics(student_id):
 @login_required
 def student_edit(student_id):
     """Редактирование студента"""
-    student = Student.query.get_or_404(student_id)
+    if current_user.is_student() or current_user.is_parent():
+        from flask import abort
+        abort(403)
+    student = _guard_student_access(student_id)
     form = StudentForm(obj=student)
     form._student_id = student_id
     if request.method == 'GET':
@@ -4229,7 +4236,7 @@ def lesson_mode(student_id):
 @login_required
 def student_start_lesson(student_id):
     """Начало урока для студента"""
-    student = Student.query.get_or_404(student_id)
+    student = _guard_student_access(student_id)
     now = moscow_now()
 
     active_lesson = Lesson.query.filter_by(student_id=student_id, status='in_progress').first()

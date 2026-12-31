@@ -2,7 +2,7 @@
 Маршруты управления шаблонами
 """
 import logging  # Логирование ошибок и действий
-from flask import render_template, request, redirect, url_for, flash, jsonify, current_app  # current_app нужен для определения типа БД (Postgres)
+from flask import render_template, request, redirect, url_for, flash, jsonify, current_app, abort  # current_app нужен для определения типа БД (Postgres)
 from flask_login import login_required, current_user
 from sqlalchemy import text  # text нужен для setval(pg_get_serial_sequence(...)) при сбитых sequences
 
@@ -131,6 +131,8 @@ def templates_list():
     q_text = (request.args.get('q') or '').strip()
     
     query = TaskTemplate.query.filter_by(is_active=True)
+    if not (current_user.is_admin() or current_user.is_creator()):
+        query = query.filter(TaskTemplate.created_by == current_user.id)
     
     if template_type:
         query = query.filter_by(template_type=template_type)
@@ -176,6 +178,8 @@ def template_create_assignment(template_id: int):
     if not _can_manage_templates():
         return _deny_templates_access()
     template = TaskTemplate.query.get_or_404(template_id)
+    if not (current_user.is_admin() or current_user.is_creator()) and template.created_by != current_user.id:
+        abort(403)
     assignment_type = (template.template_type or 'homework').strip().lower()
     if assignment_type not in {'homework', 'classwork', 'exam'}:
         assignment_type = 'homework'
@@ -261,6 +265,8 @@ def template_view(template_id):
     template = TaskTemplate.query.options(
         db.joinedload(TaskTemplate.template_tasks).joinedload(TemplateTask.task)
     ).get_or_404(template_id)
+    if not (current_user.is_admin() or current_user.is_creator()) and template.created_by != current_user.id:
+        abort(403)
     
     template_tasks = sorted(template.template_tasks, key=lambda tt: tt.order)
     
@@ -277,6 +283,8 @@ def template_edit(template_id):
     template = TaskTemplate.query.options(
         db.joinedload(TaskTemplate.template_tasks).joinedload(TemplateTask.task)
     ).get_or_404(template_id)
+    if not (current_user.is_admin() or current_user.is_creator()) and template.created_by != current_user.id:
+        abort(403)
     
     if request.method == 'POST':
         try:
@@ -342,6 +350,8 @@ def template_delete(template_id):
     if not _can_manage_templates():
         return _deny_templates_access()
     template = TaskTemplate.query.get_or_404(template_id)
+    if not (current_user.is_admin() or current_user.is_creator()) and template.created_by != current_user.id:
+        abort(403)
     
     template.is_active = False
     template.updated_at = moscow_now()

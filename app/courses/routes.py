@@ -100,7 +100,7 @@ def _can_access_student(student: Student) -> bool:
         return True
 
     try:
-        return student.student_id in scope.get('student_ids', [])
+        return student.student_id in (scope.get('student_pk_ids') or [])
     except Exception:
         return False
 
@@ -117,6 +117,10 @@ def _guard_course(course_id: int) -> LearningTrajectory:
     if course.is_template or not course.student_id:
         if not _course_viewer_can_manage():
             abort(403)
+        if not (current_user.is_admin() or current_user.is_creator()):
+            owner_id = getattr(course, 'created_by_user_id', None) or getattr(course, 'owner_user_id', None)
+            if owner_id is not None and owner_id != current_user.id:
+                abort(403)
         return course
     student = Student.query.get_or_404(course.student_id)
     if not _can_access_student(student):

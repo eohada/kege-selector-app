@@ -104,36 +104,17 @@ def get_teacher_students(teacher_user: User) -> List[Student]:
             require_student_active=False,
         ).order_by(Student.name.asc()).all()
 
-    student_user_ids = get_student_user_ids_for_tutor(teacher_user.id)
-
-    conds = [Student.mentor_id == teacher_user.id]
-    if student_user_ids:
-        conds.append(Student.user_id.in_(student_user_ids))
-        conds.append(Student.student_id.in_(student_user_ids))
+    from app.utils.relationship_scope import get_student_pk_ids_for_tutor
+    student_pk_ids = get_student_pk_ids_for_tutor(teacher_user.id)
+    if not student_pk_ids:
+        return []
 
     students = apply_active_student_user_filter(
         apply_student_qa_filter(
-            Student.query.filter(or_(*conds)),
+            Student.query.filter(Student.student_id.in_(student_pk_ids)),
             actor=teacher_user,
         )
     ).order_by(Student.name.asc()).all()
-
-    # В режиме разработки/тестирования для нового тьютора без привязок показываем активных учеников
-    if not students and (current_app.config.get("TESTING") or current_app.config.get("DEBUG")):
-        students = apply_active_student_user_filter(
-            apply_student_qa_filter(
-                Student.query.filter(Student.is_active == True),
-                actor=teacher_user,
-            )
-        ).order_by(Student.name.asc()).limit(15).all()
-        if not students:
-            students = apply_active_student_user_filter(
-                apply_student_qa_filter(
-                    Student.query,
-                    actor=teacher_user,
-                ),
-                require_student_active=False,
-            ).order_by(Student.name.asc()).limit(15).all()
 
     return students
 

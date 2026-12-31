@@ -1077,10 +1077,14 @@ def api_teacher_reschedule_requests():
     if status_filter and status_filter != 'all':
         query = query.filter(LessonRescheduleRequest.status == status_filter)
     rows = query.order_by(LessonRescheduleRequest.created_at.desc()).limit(50).all()
+    from app.utils.relationship_scope import is_creator_or_admin
+    is_admin_viewer = is_creator_or_admin(current_user)
     visible = [
         _serialize_reschedule(r)
         for r in rows
-        if r.student and can_user_access_student(current_user, student_user_id=r.student.user_id, student_platform_id=r.student.student_id)
+        if r.student
+        and can_user_access_student(current_user, student_user_id=r.student.user_id, student_platform_id=r.student.student_id)
+        and (is_admin_viewer or (r.lesson and getattr(r.lesson, 'teacher_id', None) == current_user.id))
     ]
     return jsonify({'success': True, 'requests': visible}), 200
 
@@ -1097,6 +1101,10 @@ def api_teacher_resolve_reschedule(req_id: int):
     student = db.session.get(Student, req.student_id)
     if not student or not can_user_access_student(current_user, student_user_id=student.user_id, student_platform_id=student.student_id):
         abort(403)
+    from app.utils.relationship_scope import is_creator_or_admin
+    if not is_creator_or_admin(current_user):
+        if not req.lesson or getattr(req.lesson, 'teacher_id', None) != current_user.id:
+            abort(403)
     if req.status != 'pending':
         return jsonify({'success': False, 'error': 'Запрос уже обработан'}), 400
 

@@ -847,6 +847,8 @@ def create_app(config_name=None):
     app.register_blueprint(sandbox_bp)
     from app.realtime import live_bp, register_session_hooks
     app.register_blueprint(live_bp)
+    from app.onboarding import onboarding_bp
+    app.register_blueprint(onboarding_bp)
     register_session_hooks(db)
 
     try:
