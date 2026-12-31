@@ -14,7 +14,10 @@ import requests
 from bs4 import BeautifulSoup
 from flask.cli import with_appcontext
 from flask import current_app
-from playwright.async_api import async_playwright
+try:
+    from playwright.async_api import async_playwright
+except ImportError:  # pragma: no cover - optional dev/scraper dependency
+    async_playwright = None
 from werkzeug.datastructures import FileStorage
 from werkzeug.utils import secure_filename
 

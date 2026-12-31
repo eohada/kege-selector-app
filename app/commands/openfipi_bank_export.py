@@ -13,8 +13,12 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 import click
 from bs4 import BeautifulSoup
-from playwright.async_api import TimeoutError as PlaywrightTimeoutError
-from playwright.async_api import async_playwright
+try:
+    from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+    from playwright.async_api import async_playwright
+except ImportError:  # pragma: no cover - optional dev/scraper dependency
+    PlaywrightTimeoutError = TimeoutError
+    async_playwright = None
 from werkzeug.utils import secure_filename
 
 from app.commands.fipi_bank_import import _clean_fragment, _fingerprint
