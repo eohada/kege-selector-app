@@ -955,6 +955,94 @@ def render_telegram_notification(
         if isinstance(meta.get('reply_markup'), dict):
             button = meta['reply_markup']
 
+    elif kind_norm == 'parent_contact_request':
+        sender_role_label = _clean_user_text(meta.get('sender_role_label') or 'Родитель', max_len=40)
+        sender_name = _clean_user_text(meta.get('sender_name') or '', max_len=120)
+        student_name = _clean_user_text(meta.get('student_name') or '', max_len=120)
+        topic = _clean_user_text(meta.get('topic') or 'Общий вопрос', max_len=120)
+        preferred_dt = _meta_time('preferred_at')
+        msg_text = _clean_user_text(meta.get('message') or body or '', max_len=1000)
+
+        lines.append(f'<b>Новое обращение · {topic}</b>')
+        if sender_name:
+            lines.append(f'<b>{sender_role_label}:</b> {sender_name}')
+        if student_name:
+            lines.append(f'<b>Ученик:</b> {student_name}')
+        if preferred_dt:
+            lines.append(f'<b>Желаемое время:</b> {preferred_dt}')
+        if msg_text:
+            lines.append('')
+            lines.append(msg_text)
+        if link_url:
+            button = _make_button('Открыть обращение', link_url)
+
+    elif kind_norm == 'lesson_reschedule_requested':
+        sender_role_label = _clean_user_text(meta.get('sender_role_label') or 'Родитель', max_len=40)
+        sender_name = _clean_user_text(meta.get('sender_name') or '', max_len=120)
+        student_name = _clean_user_text(meta.get('student_name') or '', max_len=120)
+        lesson_topic = _clean_user_text(meta.get('lesson_topic') or '', max_len=160)
+        lesson_dt = _meta_time('lesson_date')
+        req_dt = _meta_time('requested_date')
+        comment_text = _clean_user_text(meta.get('comment') or body or '', max_len=1000)
+
+        lines.append('<b>Запрос на перенос урока</b>')
+        if sender_name:
+            lines.append(f'<b>{sender_role_label}:</b> {sender_name}')
+        if student_name:
+            lines.append(f'<b>Ученик:</b> {student_name}')
+        if lesson_topic:
+            lines.append(f'<b>Урок:</b> {lesson_topic}')
+        if lesson_dt:
+            lines.append(f'<b>Текущее время:</b> {lesson_dt}')
+        if req_dt:
+            lines.append(f'<b>Желаемое время:</b> {req_dt}')
+        if comment_text:
+            lines.append('')
+            lines.append(comment_text)
+        if link_url:
+            button = _make_button('Открыть запрос', link_url)
+
+    elif kind_norm == 'parent_contact_request_resolved':
+        status_label = _clean_user_text(meta.get('status_label') or 'Обновлено', max_len=60)
+        student_name = _clean_user_text(meta.get('student_name') or '', max_len=120)
+        topic = _clean_user_text(meta.get('topic') or '', max_len=120)
+        teacher_name = _clean_user_text(meta.get('teacher_name') or '', max_len=120)
+        response_text = _clean_user_text(meta.get('teacher_response') or body or '', max_len=1200)
+
+        lines.append(f'<b>Обращение: {status_label}</b>')
+        if topic:
+            lines.append(f'<b>Тема:</b> {topic}')
+        if student_name:
+            lines.append(f'<b>Ученик:</b> {student_name}')
+        if teacher_name:
+            lines.append(f'<b>Преподаватель:</b> {teacher_name}')
+        if response_text:
+            lines.append('')
+            lines.append(f'<b>Ответ преподавателя:</b> {response_text}')
+        if link_url:
+            button = _make_button('Открыть в кабинете', link_url)
+
+    elif kind_norm == 'lesson_reschedule_resolved':
+        decision = str(meta.get('decision') or '').lower()
+        status_label = 'Одобрено' if decision == 'approved' else ('Отклонено' if decision == 'declined' else 'Обновлено')
+        student_name = _clean_user_text(meta.get('student_name') or '', max_len=120)
+        lesson_topic = _clean_user_text(meta.get('lesson_topic') or '', max_len=160)
+        teacher_name = _clean_user_text(meta.get('teacher_name') or '', max_len=120)
+        response_text = _clean_user_text(meta.get('teacher_response') or body or '', max_len=1200)
+
+        lines.append(f'<b>Запрос на перенос: {status_label}</b>')
+        if student_name:
+            lines.append(f'<b>Ученик:</b> {student_name}')
+        if lesson_topic:
+            lines.append(f'<b>Урок:</b> {lesson_topic}')
+        if teacher_name:
+            lines.append(f'<b>Преподаватель:</b> {teacher_name}')
+        if response_text:
+            lines.append('')
+            lines.append(f'<b>Комментарий:</b> {response_text}')
+        if link_url:
+            button = _make_button('Открыть расписание', link_url)
+
     else:
         clean_title = _clean_user_text(title or 'Уведомление')
         lines.append(f'🔔 <b>{clean_title}</b>')

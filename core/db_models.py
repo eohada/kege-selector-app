@@ -2035,7 +2035,10 @@ class CallRequest(db.Model):
 
     preferred_at = db.Column(db.DateTime, nullable=True)
     message = db.Column(db.Text, nullable=True)
-    status = db.Column(db.String(30), default='new', nullable=False, index=True)  # new|seen|scheduled|closed
+    status = db.Column(db.String(30), default='new', nullable=False, index=True)  # new|in_progress|resolved|declined|seen|scheduled|closed
+    teacher_response = db.Column(db.Text, nullable=True)
+    resolved_by_user_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='SET NULL'), nullable=True)
+    resolved_at = db.Column(db.DateTime(timezone=True), nullable=True)
     is_demo = db.Column(db.Boolean, default=False, nullable=False, index=True)
     consent_given_at = db.Column(db.DateTime(timezone=True), nullable=True)
     source = db.Column(db.String(50), nullable=True, index=True)
@@ -2045,6 +2048,7 @@ class CallRequest(db.Model):
 
     student = db.relationship('Student', foreign_keys=[student_id])
     created_by = db.relationship('User', foreign_keys=[created_by_user_id])
+    resolver = db.relationship('User', foreign_keys=[resolved_by_user_id])
 
 
 class LessonWhiteboard(db.Model):

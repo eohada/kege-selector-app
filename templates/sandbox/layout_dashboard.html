@@ -87,6 +87,7 @@
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/theory') %}is-active{% endif %}" href="{{ url_for('theory.manage_list') if (current_user.is_authenticated and (current_user.is_creator() or current_user.is_tutor() or current_user.is_admin() or current_user.role in ['creator', 'teacher', 'tutor', 'admin', 'chief_admin'])) else url_for('theory.theory_index') }}"><i class="ph ph-notebook"></i><span>Теория</span></a>
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/analytics') or request.path.startswith('/teacher/analytics') %}is-active{% endif %}" href="{{ url_for('main.teacher_analytics_view') }}"><i class="ph ph-chart-line-up"></i><span>Аналитика</span></a>
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/schedule') %}is-active{% endif %}" href="{{ url_for('schedule.schedule') }}"><i class="ph ph-calendar-blank" aria-hidden="true"></i><span>Расписание</span></a>
+        <a class="bs-dashboard-nav-link {% if request.path.startswith('/requests') or request.path.startswith('/workspace/requests') %}is-active{% endif %}" href="/requests"><i class="ph ph-tray" aria-hidden="true"></i><span>Обращения</span><span data-sidebar-requests-badge style="margin-left:auto;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#fef3c7;color:#92400e;border:1px solid #fde68a;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums;" {% if not teacher_open_requests_count %}hidden{% endif %}>{{ teacher_open_requests_count or 0 }}</span></a>
         <a class="bs-dashboard-nav-link {% if request.path.startswith('/library') or request.path.startswith('/teacher/library') %}is-active{% endif %}" href="{{ url_for('main.library_hub_view') }}"><i class="ph ph-folder"></i><span>Файлы</span></a>
         {% if current_user.is_authenticated and (current_user.is_admin() or current_user.is_creator()) %}<a class="bs-dashboard-nav-link {% if request.path.startswith('/admin') %}is-active{% endif %}" href="/admin/users"><i class="ph ph-shield-check"></i><span>Админ-панель</span></a>{% endif %}
       {% endif %}
@@ -98,7 +99,7 @@
     {% set dashboard_profile_name = dashboard_student_profile.name if dashboard_student_profile and dashboard_student_profile.name else (current_user.full_name or current_user.username) %}
     {% set dashboard_profile_meta = ('Родитель' if is_parent_shell else ((dashboard_student_profile.school_class ~ ' класс') if dashboard_student_profile and dashboard_student_profile.school_class and is_student_shell else ('Ученик' if is_student_shell else ('Создатель' if (current_user.role == 'creator' or (current_user.is_creator is defined and current_user.is_creator())) else ('Администратор' if dashboard_admin_shell else 'Преподаватель'))))) %}
     {% set is_mobile_home = request.path in ['/', '/dashboard', '/teacher/dashboard', '/parents/dashboard', '/parent/dashboard'] %}
-    {% set is_mobile_root_tab = request.path in ['/', '/dashboard', '/teacher/dashboard', '/parents/dashboard', '/parents/finances', '/parents/progress', '/parents/schedule', '/parents/assignments', '/parents/faq', '/submissions', '/assignments', '/storage', '/schedule', '/teacher/students', '/students', '/library', '/teacher/library'] %}
+    {% set is_mobile_root_tab = request.path in ['/', '/dashboard', '/teacher/dashboard', '/parents/dashboard', '/parents/finances', '/parents/progress', '/parents/schedule', '/parents/assignments', '/parents/faq', '/submissions', '/assignments', '/storage', '/schedule', '/requests', '/workspace/requests', '/teacher/students', '/students', '/library', '/teacher/library'] %}
     {% set hide_mbar_search = is_parent_shell or request.path.startswith('/storage') or request.path.startswith('/library') or request.path.startswith('/teacher/library') or request.path.startswith('/assignments') or request.path.startswith('/submissions') or request.path.startswith('/students') or request.path.startswith('/teacher/students') or request.path == '/theory' or request.path == '/theory/' %}
     {% set mobile_page_title = (
       'Финансы' if request.path.startswith('/parents/finances') else
@@ -113,13 +114,14 @@
       ('Задания' if request.path.startswith('/submissions') or request.path.startswith('/assignments') else
       ('Расписание и уроки' if (is_parent_shell and request.path.startswith('/schedule')) else
       ('Расписание' if request.path.startswith('/schedule') else
+      ('Обращения' if request.path.startswith('/requests') or request.path.startswith('/workspace/requests') else
       ('Ученики' if request.path.startswith('/teacher/students') or request.path == '/students' else
       ('Теория' if request.path.startswith('/theory') else
       ('Аналитика' if 'analytics' in request.path else
       ('Банк задач' if request.path.startswith('/task-generator') else
       ('Пространства' if request.path.startswith('/sandbox') else
       ('Профиль' if request.path.startswith('/workspace/profile') or request.path.startswith('/profile') else
-      ('Админ-панель' if dashboard_admin_shell else 'BooStudy'))))))))))))))))))
+      ('Админ-панель' if dashboard_admin_shell else 'BooStudy')))))))))))))))))))
     ) %}
     <!-- Sticky Frosted Glass Mobile App Bar (v3.26.2, hidden >= 1024px) -->
     <header class="boo-mbar" aria-label="Мобильная шапка">

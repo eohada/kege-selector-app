@@ -5176,6 +5176,25 @@ def parents_dashboard():
             except Exception:
                 db.session.rollback()
 
+        try:
+            from core.db_models import CallRequest
+            from app.main.requests_inbox import serialize_call_request
+            parent_calls = (
+                CallRequest.query
+                .options(joinedload(CallRequest.student), joinedload(CallRequest.resolver))
+                .filter(
+                    CallRequest.student_id == st.student_id,
+                    CallRequest.created_by_user_id == current_user.id,
+                )
+                .order_by(CallRequest.created_at.desc(), CallRequest.id.desc())
+                .limit(5)
+                .all()
+            )
+            selected_data['call_requests'] = [serialize_call_request(r) for r in parent_calls]
+        except Exception:
+            selected_data['call_requests'] = []
+            db.session.rollback()
+
         if selected['can_learning']:
             try:
                 all_subs = (

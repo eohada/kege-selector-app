@@ -3026,8 +3026,9 @@ function buildAssignmentData() {
   const titleInput = document.getElementById('assignment-title')?.value?.trim();
   const title = titleInput || (pageData.isEditMode ? 'Без названия' : `${presetType === 'exam' ? 'Пробник' : presetType === 'test' ? 'Контрольная работа' : presetType === 'classwork' ? 'Классная работа' : 'Домашняя работа'} — ${new Intl.DateTimeFormat('ru-RU').format(new Date())}`);
 
-  const deadline = assignmentDeadlineValue();
-  if (deadline === null) return null;
+  const noDeadlineChecked = Boolean(document.getElementById('assignment-no-deadline')?.checked);
+  const deadline = noDeadlineChecked ? '' : assignmentDeadlineValue();
+  if (!noDeadlineChecked && deadline === null) return null;
 
   return {
     draft_id: pageData.assignmentId,
@@ -3039,9 +3040,11 @@ function buildAssignmentData() {
     description: document.getElementById('assignment-description')?.value || '',
     type: presetType,
     assignment_type: presetType,
+    no_deadline: noDeadlineChecked,
+    clear_deadline: noDeadlineChecked,
     deadline,
     time_limit_minutes: document.getElementById('assignment-time-limit')?.value || '',
-    hard_deadline: Boolean(document.getElementById('assignment-hard-deadline')?.checked),
+    hard_deadline: noDeadlineChecked ? false : Boolean(document.getElementById('assignment-hard-deadline')?.checked),
     hide_before_start: Boolean(document.getElementById('assignment-hide-before-start')?.checked),
     allow_separate_submission: false,
     grading_mode: selectedGradingMode(),
@@ -3372,13 +3375,15 @@ document.addEventListener('DOMContentLoaded', () => {
     if (ea.deadline) {
       deadlineInput.value = ea.deadline;
       noDeadline.checked = false;
+      if (ea.hard_deadline !== undefined) document.getElementById('assignment-hard-deadline').checked = !!ea.hard_deadline;
     } else {
+      deadlineInput.value = '';
       noDeadline.checked = true;
+      document.getElementById('assignment-hard-deadline').checked = false;
     }
     if (ea.time_limit_minutes !== undefined && ea.time_limit_minutes !== null && ea.time_limit_minutes !== '') {
       document.getElementById('assignment-time-limit').value = ea.time_limit_minutes;
     }
-    if (ea.hard_deadline !== undefined) document.getElementById('assignment-hard-deadline').checked = !!ea.hard_deadline;
     if (ea.hide_before_start !== undefined) document.getElementById('assignment-hide-before-start').checked = !!ea.hide_before_start;
     if (ea.course_id) document.getElementById('assignment-course').value = String(ea.course_id);
 

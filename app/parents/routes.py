@@ -891,16 +891,35 @@ def api_parent_contact_request():
     if mentor_id:
         try:
             from app.notifications.service import notify_user
+            parent_name = (getattr(current_user, 'full_name', None) or getattr(current_user, 'username', None) or 'Родитель').strip()
+            student_name = (sel.get('name') or getattr(sel['student'], 'name', None) or f"Ученик #{sel['student'].student_id}").strip()
+            body_lines = [f'Родитель: {parent_name}', f'Ученик: {student_name}']
+            if preferred_at:
+                body_lines.append(f"Желаемое время: {preferred_at.strftime('%d.%m.%Y %H:%M')}")
+            body_lines.append(message)
             notify_user(
                 int(mentor_id),
                 kind='parent_contact_request',
-                title=f'Обращение родителя ({sel["name"]}): {topic}',
-                body=message,
-                link_url=f'/student/{sel["student"].student_id}/dashboard',
-                meta={'student_id': sel['student'].student_id, 'call_request_id': req.id, 'topic': topic},
+                title=f'Обращение от родителя ({parent_name}) · {topic}',
+                body='\n'.join(body_lines),
+                link_url=f'/requests?highlight=call_{req.id}',
+                meta={
+                    'student_id': sel['student'].student_id,
+                    'student_name': student_name,
+                    'call_request_id': req.id,
+                    'topic': topic,
+                    'sender_name': parent_name,
+                    'sender_role': 'parent',
+                    'sender_role_label': 'Родитель',
+                    'message': message,
+                    'preferred_at': preferred_at.isoformat() if preferred_at else None,
+                    'actor_user_id': current_user.id,
+                    'actor_role': 'parent',
+                },
             )
+            db.session.commit()
         except Exception:
-            pass
+            db.session.rollback()
 
     return jsonify({'success': True, 'id': req.id, 'message': 'Обращение отправлено преподавателю'}), 201
 
@@ -994,16 +1013,38 @@ def api_parent_reschedule_requests():
     if teacher_id:
         try:
             from app.notifications.service import notify_user
+            parent_name = (getattr(current_user, 'full_name', None) or getattr(current_user, 'username', None) or 'Родитель').strip()
+            student_name = (student.name or f'Ученик #{student.student_id}').strip()
+            lesson_topic = (lesson.topic or f'Урок #{lesson.lesson_id}').strip()
+            body_lines = [f'Родитель: {parent_name}', f'Ученик: {student_name}', f'Урок: {lesson_topic}']
+            if requested_date:
+                body_lines.append(f"Желаемая дата: {requested_date.strftime('%d.%m.%Y %H:%M')}")
+            body_lines.append(comment)
             notify_user(
                 int(teacher_id),
                 kind='lesson_reschedule_requested',
-                title=f'Запрос переноса урока ({student.name})',
-                body=comment,
-                link_url='/schedule',
-                meta={'lesson_id': lesson.lesson_id, 'student_id': student.student_id, 'reschedule_request_id': req.id},
+                title=f'Запрос переноса от родителя ({parent_name})',
+                body='\n'.join(body_lines),
+                link_url=f'/requests?tab=reschedule&highlight=reschedule_{req.id}',
+                meta={
+                    'lesson_id': lesson.lesson_id,
+                    'lesson_topic': lesson_topic,
+                    'lesson_date': lesson.lesson_date.isoformat() if lesson.lesson_date else None,
+                    'requested_date': requested_date.isoformat() if requested_date else None,
+                    'student_id': student.student_id,
+                    'student_name': student_name,
+                    'reschedule_request_id': req.id,
+                    'sender_name': parent_name,
+                    'sender_role': 'parent',
+                    'sender_role_label': 'Родитель',
+                    'comment': comment,
+                    'actor_user_id': current_user.id,
+                    'actor_role': 'parent',
+                },
             )
+            db.session.commit()
         except Exception:
-            pass
+            db.session.rollback()
 
     return jsonify({'success': True, 'request': _serialize_reschedule(req)}), 201
 
@@ -1078,16 +1119,29 @@ def api_teacher_resolve_reschedule(req_id: int):
     try:
         from app.notifications.service import notify_user
         label = 'одобрен' if decision == 'approved' else 'отклонён'
+        teacher_name = (getattr(current_user, 'full_name', None) or getattr(current_user, 'username', None) or 'Преподаватель').strip()
+        lesson_topic = (req.lesson.topic if req.lesson and req.lesson.topic else f'Урок #{req.lesson_id}')
         notify_user(
             req.requested_by_user_id,
             kind='lesson_reschedule_resolved',
             title=f'Запрос переноса урока {label}',
             body=teacher_response or f'Статус запроса: {label}.',
             link_url='/parents/schedule',
-            meta={'lesson_id': req.lesson_id, 'student_id': req.student_id, 'reschedule_request_id': req.id, 'decision': decision},
+            meta={
+                'lesson_id': req.lesson_id,
+                'lesson_topic': lesson_topic,
+                'student_id': req.student_id,
+                'student_name': student.name if student else '',
+                'reschedule_request_id': req.id,
+                'decision': decision,
+                'teacher_name': teacher_name,
+                'teacher_response': teacher_response or '',
+                'recipient_role': 'parent',
+            },
         )
+        db.session.commit()
     except Exception:
-        pass
+        db.session.rollback()
 
     return jsonify({'success': True, 'request': _serialize_reschedule(req)}), 200
 

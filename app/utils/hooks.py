@@ -833,6 +833,26 @@ def register_hooks(app):
                 pass
             return dict(subscription_access=None)
 
+    @app.context_processor
+    def inject_teacher_open_requests_count():
+        """Счётчик открытых обращений и запросов переноса для бейджа в сайдбаре преподавателя."""
+        count = 0
+        try:
+            if (
+                getattr(current_user, 'is_authenticated', False)
+                and not current_user.is_student()
+                and not current_user.is_parent()
+            ):
+                from app.main.requests_inbox import count_open_requests_for_teacher
+                count = int(count_open_requests_for_teacher(current_user).get('total') or 0)
+        except Exception:
+            try:
+                db.session.rollback()
+            except Exception:
+                pass
+            count = 0
+        return dict(teacher_open_requests_count=count)
+
     @app.before_request
     def identify_tester():
         """Идентификация тестировщика (только для неавторизованных пользователей)"""

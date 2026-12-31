@@ -1654,6 +1654,43 @@ def student_call_request(student_id: int):
             )
             db.session.add(req_row)
             db.session.commit()
+            mentor_id = getattr(student, 'mentor_id', None) or getattr(student, 'tutor_id', None) or getattr(student, 'teacher_id', None)
+            if mentor_id and int(mentor_id) != int(current_user.id):
+                try:
+                    from app.notifications.service import notify_user
+                    sender_role = 'parent' if current_user.is_parent() else 'student'
+                    sender_role_label = 'Родитель' if sender_role == 'parent' else 'Ученик'
+                    sender_name = (getattr(current_user, 'full_name', None) or getattr(current_user, 'username', None) or sender_role_label).strip()
+                    student_name = (getattr(student, 'name', None) or f'Ученик #{student.student_id}').strip()
+                    body_lines = [f'{sender_role_label}: {sender_name}', f'Ученик: {student_name}']
+                    if preferred_at:
+                        body_lines.append(f"Желаемое время: {preferred_at.strftime('%d.%m.%Y %H:%M')}")
+                    if message:
+                        body_lines.append(message)
+                    notify_user(
+                        int(mentor_id),
+                        kind='parent_contact_request',
+                        title=f'Запрос на созвон ({sender_role_label}: {sender_name})',
+                        body='\n'.join(body_lines),
+                        link_url=f'/requests?highlight=call_{req_row.id}',
+                        meta={
+                            'student_id': student.student_id,
+                            'student_name': student_name,
+                            'call_request_id': req_row.id,
+                            'topic': 'Запрос на созвон',
+                            'sender_name': sender_name,
+                            'sender_role': sender_role,
+                            'sender_role_label': sender_role_label,
+                            'message': message,
+                            'preferred_at': preferred_at.isoformat() if preferred_at else None,
+                            'actor_user_id': current_user.id,
+                            'actor_role': sender_role,
+                        },
+                    )
+                    db.session.commit()
+                except Exception:
+                    db.session.rollback()
+                    logger.warning("CallRequest notification failed", exc_info=True)
             flash('Заявка отправлена. Наставник увидит её и предложит время.', 'success')
         except Exception as e:
             db.session.rollback()

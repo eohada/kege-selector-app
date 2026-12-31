@@ -1,0 +1,790 @@
+{% extends "sandbox/layout_dashboard.html" %}
+{% block title %}Обращения и запросы · BooStudy{% endblock %}
+{% set active_page = 'requests' %}
+
+{% block extra_head %}
+<style>
+  .ri-page {
+    max-width: 1400px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding-bottom: 40px;
+  }
+  .ri-hero {
+    background: linear-gradient(135deg, #ffffff 0%, #f8fafc 60%, #eef2ff 100%);
+    border: 2px solid #e2e8f0;
+    border-radius: 26px;
+    padding: 24px 28px;
+    box-shadow: 0 4px 0 #dbe3ee;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+  }
+  .ri-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #eef2ff;
+    border: 1px solid #c7d2fe;
+    color: #4338ca;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+  }
+  .ri-title {
+    margin: 8px 0 4px;
+    font-size: clamp(22px, 2.8vw, 30px);
+    font-weight: 900;
+    color: #0f172a;
+    line-height: 1.12;
+  }
+  .ri-subtitle {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #64748b;
+    max-width: 640px;
+  }
+  .ri-kpi-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(112px, 1fr));
+    gap: 10px;
+  }
+  .ri-kpi {
+    background: #ffffff;
+    border: 1.5px solid #e2e8f0;
+    border-radius: 16px;
+    padding: 12px 14px;
+    box-shadow: 0 2px 0 #e2e8f0;
+    min-width: 0;
+  }
+  .ri-kpi-label {
+    display: block;
+    font-size: 11px;
+    font-weight: 700;
+    color: #64748b;
+    white-space: nowrap;
+  }
+  .ri-kpi-val {
+    display: block;
+    margin-top: 2px;
+    font-size: 22px;
+    font-weight: 900;
+    color: #0f172a;
+    font-variant-numeric: tabular-nums;
+  }
+  .ri-kpi.is-amber .ri-kpi-val { color: #b45309; }
+  .ri-kpi.is-indigo .ri-kpi-val { color: #4338ca; }
+
+  .ri-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .ri-tabs {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 5px;
+    border-radius: 16px;
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+  }
+  .ri-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 9px 14px;
+    border-radius: 12px;
+    border: 0;
+    background: transparent;
+    color: #475569;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+    text-decoration: none;
+    transition: background .15s ease, color .15s ease, box-shadow .15s ease;
+  }
+  .ri-tab:hover { color: #0f172a; }
+  .ri-tab.is-active {
+    background: #ffffff;
+    color: #0f172a;
+    box-shadow: 0 2px 0 #cbd5e1;
+  }
+  .ri-tab-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    background: #e2e8f0;
+    color: #334155;
+    font-variant-numeric: tabular-nums;
+  }
+  .ri-tab.is-active .ri-tab-badge.is-alert {
+    background: #fef3c7;
+    color: #92400e;
+  }
+  .ri-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .ri-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-radius: 999px;
+    background: #ffffff;
+    border: 1.5px solid #e2e8f0;
+    color: #475569;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+    transition: border-color .15s ease, color .15s ease, background .15s ease;
+  }
+  .ri-pill:hover { border-color: #94a3b8; color: #0f172a; }
+  .ri-pill.is-active {
+    background: #4f46e5;
+    border-color: #4338ca;
+    color: #ffffff;
+    box-shadow: 0 2px 0 #3730a3;
+  }
+
+  .ri-list {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .ri-card {
+    background: #ffffff;
+    border: 2px solid #e2e8f0;
+    border-radius: 22px;
+    padding: 20px 22px;
+    box-shadow: 0 4px 0 #e2e8f0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    transition: border-color .2s ease, box-shadow .2s ease;
+  }
+  .ri-card.is-highlighted {
+    border-color: #4f46e5;
+    box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.16), 0 4px 0 #c7d2fe;
+    animation: riPulse 1.8s ease-out 1;
+  }
+  @keyframes riPulse {
+    0% { box-shadow: 0 0 0 8px rgba(79, 70, 229, 0.28), 0 4px 0 #c7d2fe; }
+    100% { box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.16), 0 4px 0 #c7d2fe; }
+  }
+  .ri-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .ri-card-title-wrap {
+    min-width: 0;
+    flex: 1;
+  }
+  .ri-card-topic {
+    margin: 0;
+    font-size: 16.5px;
+    font-weight: 800;
+    color: #0f172a;
+    line-height: 1.3;
+    word-break: break-word;
+  }
+  .ri-meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    margin-top: 8px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #475569;
+  }
+  .ri-meta-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+  .ri-meta-chip strong {
+    color: #0f172a;
+    font-weight: 700;
+  }
+  .ri-student-link {
+    color: #4338ca;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .ri-student-link:hover { text-decoration: underline; }
+  .ri-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 800;
+    white-space: nowrap;
+    border: 1px solid transparent;
+  }
+  .ri-badge.is-amber { background: #fef3c7; border-color: #fde68a; color: #92400e; }
+  .ri-badge.is-indigo { background: #eef2ff; border-color: #c7d2fe; color: #3730a3; }
+  .ri-badge.is-emerald { background: #dcfce7; border-color: #bbf7d0; color: #166534; }
+  .ri-badge.is-rose { background: #ffe4e6; border-color: #fecdd3; color: #9f1239; }
+  .ri-badge.is-slate { background: #f1f5f9; border-color: #e2e8f0; color: #475569; }
+
+  .ri-msg-box {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    padding: 12px 14px;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: #1e293b;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .ri-time-banner {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: 10px;
+    background: #eef2ff;
+    border: 1px solid #c7d2fe;
+    color: #3730a3;
+    font-size: 12px;
+    font-weight: 700;
+    width: fit-content;
+  }
+  .ri-reply-preview {
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    border-radius: 14px;
+    padding: 10px 13px;
+    font-size: 13px;
+    color: #065f46;
+    line-height: 1.45;
+  }
+  .ri-reply-preview strong { display: block; font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 3px; color: #047857; }
+  .ri-reply-preview.is-declined {
+    background: #fff1f2;
+    border-color: #fecdd3;
+    color: #881337;
+  }
+  .ri-reply-preview.is-declined strong { color: #9f1239; }
+
+  .ri-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 10px;
+    border-top: 1px solid #f1f5f9;
+  }
+  .ri-textarea {
+    width: 100%;
+    min-height: 66px;
+    resize: vertical;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1.5px solid #cbd5e1;
+    background: #ffffff;
+    color: #0f172a;
+    font-size: 13px;
+    font-family: inherit;
+    outline: none;
+    transition: border-color .15s ease, box-shadow .15s ease;
+  }
+  .ri-textarea:focus {
+    border-color: #4f46e5;
+    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14);
+  }
+  .ri-btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .ri-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: 12px;
+    font-size: 12.5px;
+    font-weight: 800;
+    cursor: pointer;
+    border: 1.5px solid #cbd5e1;
+    background: #ffffff;
+    color: #1e293b;
+    box-shadow: 0 2px 0 #cbd5e1;
+    transition: transform .08s ease, box-shadow .08s ease, background .15s ease;
+  }
+  .ri-btn:hover:not(:disabled) { background: #f8fafc; }
+  .ri-btn:active:not(:disabled) { transform: translateY(1px); box-shadow: 0 1px 0 #cbd5e1; }
+  .ri-btn:disabled { opacity: .6; cursor: not-allowed; }
+  .ri-btn-primary {
+    background: #4f46e5;
+    border-color: #4338ca;
+    color: #ffffff;
+    box-shadow: 0 3px 0 #3730a3;
+  }
+  .ri-btn-primary:hover:not(:disabled) { background: #4338ca; }
+  .ri-btn-success {
+    background: #059669;
+    border-color: #047857;
+    color: #ffffff;
+    box-shadow: 0 3px 0 #065f46;
+  }
+  .ri-btn-success:hover:not(:disabled) { background: #047857; }
+  .ri-btn-danger {
+    background: #ffffff;
+    border-color: #fda4af;
+    color: #be123c;
+    box-shadow: 0 2px 0 #fecdd3;
+  }
+  .ri-btn-danger:hover:not(:disabled) { background: #fff1f2; }
+
+  .ri-empty {
+    background: #ffffff;
+    border: 2px dashed #cbd5e1;
+    border-radius: 22px;
+    padding: 44px 20px;
+    text-align: center;
+    color: #64748b;
+  }
+  .ri-empty-icon {
+    width: 52px;
+    height: 52px;
+    border-radius: 16px;
+    background: #f1f5f9;
+    color: #475569;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    margin-bottom: 10px;
+  }
+  .ri-toast {
+    position: fixed;
+    right: 20px;
+    bottom: 24px;
+    z-index: 9999;
+    padding: 12px 16px;
+    border-radius: 14px;
+    font-size: 13px;
+    font-weight: 700;
+    color: #ffffff;
+    background: #0f172a;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.25);
+    max-width: min(360px, calc(100vw - 32px));
+  }
+  .ri-toast.is-success { background: #059669; }
+  .ri-toast.is-error { background: #be123c; }
+  .ri-filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: #eef2ff;
+    border: 1px solid #c7d2fe;
+    color: #3730a3;
+    font-size: 12px;
+    font-weight: 700;
+    width: fit-content;
+  }
+  .ri-filter-chip a { color: #312e81; text-decoration: none; display: inline-flex; }
+  @media (max-width: 760px) {
+    .ri-hero { padding: 18px; border-radius: 20px; }
+    .ri-kpi-row { width: 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .ri-card { padding: 16px; border-radius: 18px; }
+    .ri-btn-row .ri-btn { flex: 1 1 auto; }
+  }
+</style>
+{% endblock %}
+
+{% block sandbox_content %}
+<main class="ri-page" data-requests-inbox-root>
+  <section class="ri-hero">
+    <div style="min-width:0;flex:1 1 320px;">
+      <span class="ri-eyebrow"><i class="ph-bold ph-tray" aria-hidden="true"></i> Центр обращений</span>
+      <h1 class="ri-title">Обращения и запросы семей</h1>
+      <p class="ri-subtitle">Все вопросы родителей, заявки на созвон и запросы на перенос уроков по вашим ученикам в одном месте.</p>
+      {% if filter_student %}
+      <div class="ri-filter-chip" style="margin-top:10px;">
+        <i class="ph-bold ph-funnel" aria-hidden="true"></i>
+        <span>Ученик: {{ filter_student.name or ('#' ~ filter_student.student_id) }}</span>
+        <a href="{{ url_for('main.teacher_requests_inbox', tab=tab) }}" aria-label="Сбросить фильтр"><i class="ph-bold ph-x"></i></a>
+      </div>
+      {% endif %}
+    </div>
+    <div class="ri-kpi-row" aria-label="Счётчики обращений">
+      <div class="ri-kpi is-amber">
+        <span class="ri-kpi-label">Новые обращения</span>
+        <span class="ri-kpi-val" id="ri-kpi-call-new">{{ counts.call_new }}</span>
+      </div>
+      <div class="ri-kpi is-indigo">
+        <span class="ri-kpi-label">Переносы ждут</span>
+        <span class="ri-kpi-val" id="ri-kpi-resc-pending">{{ counts.reschedule_pending }}</span>
+      </div>
+      <div class="ri-kpi">
+        <span class="ri-kpi-label">Всего открыто</span>
+        <span class="ri-kpi-val" id="ri-kpi-total">{{ counts.total }}</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="ri-toolbar">
+    <div class="ri-tabs" role="tablist" aria-label="Разделы обращений">
+      <a href="{{ url_for('main.teacher_requests_inbox', tab='calls', student_id=(filter_student.student_id if filter_student else None)) }}"
+         class="ri-tab {% if tab == 'calls' %}is-active{% endif %}"
+         role="tab"
+         aria-selected="{{ 'true' if tab == 'calls' else 'false' }}">
+        <i class="ph-bold ph-chat-circle-dots" aria-hidden="true"></i>
+        <span>Обращения и созвоны</span>
+        <span class="ri-tab-badge {% if counts.call_new > 0 %}is-alert{% endif %}" id="ri-tab-calls-badge">{{ counts.call_open }}</span>
+      </a>
+      <a href="{{ url_for('main.teacher_requests_inbox', tab='reschedule', student_id=(filter_student.student_id if filter_student else None)) }}"
+         class="ri-tab {% if tab == 'reschedule' %}is-active{% endif %}"
+         role="tab"
+         aria-selected="{{ 'true' if tab == 'reschedule' else 'false' }}">
+        <i class="ph-bold ph-calendar-switch" aria-hidden="true"></i>
+        <span>Запросы на перенос</span>
+        <span class="ri-tab-badge {% if counts.reschedule_pending > 0 %}is-alert{% endif %}" id="ri-tab-resc-badge">{{ counts.reschedule_pending }}</span>
+      </a>
+    </div>
+
+    {% if tab == 'calls' %}
+    <div class="ri-filters" role="group" aria-label="Фильтр по статусу обращений">
+      {% for st_key, st_label in [('all', 'Все'), ('new', 'Новые'), ('in_progress', 'В работе'), ('closed', 'Закрытые')] %}
+      <a href="{{ url_for('main.teacher_requests_inbox', tab='calls', status=st_key, student_id=(filter_student.student_id if filter_student else None)) }}"
+         class="ri-pill {% if call_status == st_key %}is-active{% endif %}">{{ st_label }}</a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="ri-filters" role="group" aria-label="Фильтр по статусу переносов">
+      {% for st_key, st_label in [('all', 'Все'), ('pending', 'Ожидают'), ('approved', 'Одобрены'), ('declined', 'Отклонены')] %}
+      <a href="{{ url_for('main.teacher_requests_inbox', tab='reschedule', resc_status=st_key, student_id=(filter_student.student_id if filter_student else None)) }}"
+         class="ri-pill {% if resc_status == st_key %}is-active{% endif %}">{{ st_label }}</a>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </section>
+
+  {% if tab == 'calls' %}
+  <section class="ri-list" aria-label="Список обращений и запросов на созвон">
+    {% if call_items %}
+      {% for item in call_items %}
+      <article class="ri-card {% if highlight == ('call_' ~ item.id) %}is-highlighted{% endif %}"
+               id="call_{{ item.id }}"
+               data-call-card="{{ item.id }}">
+        <div class="ri-card-head">
+          <div class="ri-card-title-wrap">
+            <h2 class="ri-card-topic">{{ item.topic }}</h2>
+            <div class="ri-meta-row">
+              <span class="ri-meta-chip">
+                <i class="ph-bold ph-user" aria-hidden="true"></i>
+                <span>{{ item.sender_role_label }}: <strong>{{ item.sender_name }}</strong></span>
+              </span>
+              <span class="ri-meta-chip">
+                <i class="ph-bold ph-graduation-cap" aria-hidden="true"></i>
+                <span>Ученик: <a class="ri-student-link" href="/student/{{ item.student_id }}/dashboard">{{ item.student_name }}</a></span>
+              </span>
+              {% if item.created_at %}
+              <span class="ri-meta-chip">
+                <i class="ph-bold ph-clock" aria-hidden="true"></i>
+                <span>{{ item.created_at[:16].replace('T', ' ') }}</span>
+              </span>
+              {% endif %}
+            </div>
+          </div>
+          <span class="ri-badge is-{{ item.status_tone }}" data-call-status-badge="{{ item.id }}">{{ item.status_label }}</span>
+        </div>
+
+        {% if item.preferred_at %}
+        <div class="ri-time-banner">
+          <i class="ph-bold ph-calendar-blank" aria-hidden="true"></i>
+          <span>Желаемое время: {{ item.preferred_at[:16].replace('T', ' ') }}</span>
+        </div>
+        {% endif %}
+
+        {% if item.message %}
+        <div class="ri-msg-box">{{ item.message }}</div>
+        {% endif %}
+
+        <div class="ri-reply-preview {% if item.status == 'declined' %}is-declined{% endif %}"
+             data-call-reply-preview="{{ item.id }}"
+             {% if not item.teacher_response %}hidden{% endif %}>
+          <strong>Ответ преподавателя</strong>
+          <span data-call-reply-text="{{ item.id }}">{{ item.teacher_response }}</span>
+        </div>
+
+        <div class="ri-actions">
+          <textarea class="ri-textarea"
+                    data-call-note="{{ item.id }}"
+                    maxlength="2000"
+                    placeholder="Напишите ответ родителю или ученику (необязательно для смены статуса)...">{{ item.teacher_response }}</textarea>
+          <div class="ri-btn-row">
+            <button type="button" class="ri-btn" data-call-action="in_progress" data-req-id="{{ item.id }}">
+              <i class="ph-bold ph-hourglass-medium" aria-hidden="true"></i>
+              <span>В работе</span>
+            </button>
+            <button type="button" class="ri-btn ri-btn-success" data-call-action="resolved" data-req-id="{{ item.id }}">
+              <i class="ph-bold ph-check-circle" aria-hidden="true"></i>
+              <span>Решено</span>
+            </button>
+            <button type="button" class="ri-btn ri-btn-danger" data-call-action="declined" data-req-id="{{ item.id }}">
+              <i class="ph-bold ph-x-circle" aria-hidden="true"></i>
+              <span>Отклонить</span>
+            </button>
+            <button type="button" class="ri-btn ri-btn-primary" data-call-action="reply_only" data-req-id="{{ item.id }}">
+              <i class="ph-bold ph-paper-plane-right" aria-hidden="true"></i>
+              <span>Сохранить ответ</span>
+            </button>
+          </div>
+        </div>
+      </article>
+      {% endfor %}
+    {% else %}
+      <div class="ri-empty">
+        <div class="ri-empty-icon"><i class="ph-bold ph-tray" aria-hidden="true"></i></div>
+        <div style="font-size:15px;font-weight:800;color:#0f172a;">Обращений по выбранному фильтру пока нет</div>
+        <p style="margin:6px 0 0;font-size:13px;font-weight:600;">Когда родители или ученики отправят вопрос или заявку на созвон, они появятся здесь.</p>
+      </div>
+    {% endif %}
+  </section>
+  {% else %}
+  <section class="ri-list" aria-label="Список запросов на перенос уроков">
+    {% if resc_items %}
+      {% for item in resc_items %}
+      <article class="ri-card {% if highlight == ('reschedule_' ~ item.id) %}is-highlighted{% endif %}"
+               id="reschedule_{{ item.id }}"
+               data-resc-card="{{ item.id }}">
+        <div class="ri-card-head">
+          <div class="ri-card-title-wrap">
+            <h2 class="ri-card-topic">Перенос: {{ item.lesson_topic }}</h2>
+            <div class="ri-meta-row">
+              <span class="ri-meta-chip">
+                <i class="ph-bold ph-user" aria-hidden="true"></i>
+                <span>{{ item.sender_role_label }}: <strong>{{ item.sender_name }}</strong></span>
+              </span>
+              <span class="ri-meta-chip">
+                <i class="ph-bold ph-graduation-cap" aria-hidden="true"></i>
+                <span>Ученик: <a class="ri-student-link" href="/student/{{ item.student_id }}/dashboard">{{ item.student_name }}</a></span>
+              </span>
+              {% if item.lesson_date %}
+              <span class="ri-meta-chip">
+                <i class="ph-bold ph-calendar-blank" aria-hidden="true"></i>
+                <span>Текущий урок: {{ item.lesson_date[:16].replace('T', ' ') }}</span>
+              </span>
+              {% endif %}
+            </div>
+          </div>
+          <span class="ri-badge is-{{ item.status_tone }}" data-resc-status-badge="{{ item.id }}">{{ item.status_label }}</span>
+        </div>
+
+        {% if item.requested_date %}
+        <div class="ri-time-banner">
+          <i class="ph-bold ph-arrow-right" aria-hidden="true"></i>
+          <span>Желаемое время: {{ item.requested_date[:16].replace('T', ' ') }}</span>
+        </div>
+        {% endif %}
+
+        {% if item.comment %}
+        <div class="ri-msg-box">{{ item.comment }}</div>
+        {% endif %}
+
+        <div class="ri-reply-preview {% if item.status == 'declined' %}is-declined{% endif %}"
+             data-resc-reply-preview="{{ item.id }}"
+             {% if not item.teacher_response %}hidden{% endif %}>
+          <strong>Комментарий преподавателя</strong>
+          <span data-resc-reply-text="{{ item.id }}">{{ item.teacher_response }}</span>
+        </div>
+
+        {% if item.status == 'pending' %}
+        <div class="ri-actions" data-resc-actions="{{ item.id }}">
+          <textarea class="ri-textarea"
+                    data-resc-note="{{ item.id }}"
+                    maxlength="1000"
+                    placeholder="Комментарий к решению (например: подтвердил новое время или предложил альтернативу)..."></textarea>
+          <div class="ri-btn-row">
+            <button type="button" class="ri-btn ri-btn-success" data-resc-action="approved" data-req-id="{{ item.id }}">
+              <i class="ph-bold ph-check-circle" aria-hidden="true"></i>
+              <span>Одобрить перенос</span>
+            </button>
+            <button type="button" class="ri-btn ri-btn-danger" data-resc-action="declined" data-req-id="{{ item.id }}">
+              <i class="ph-bold ph-x-circle" aria-hidden="true"></i>
+              <span>Отклонить</span>
+            </button>
+          </div>
+        </div>
+        {% endif %}
+      </article>
+      {% endfor %}
+    {% else %}
+      <div class="ri-empty">
+        <div class="ri-empty-icon"><i class="ph-bold ph-calendar-check" aria-hidden="true"></i></div>
+        <div style="font-size:15px;font-weight:800;color:#0f172a;">Запросов на перенос пока нет</div>
+        <p style="margin:6px 0 0;font-size:13px;font-weight:600;">Когда семья запросит перенос занятия, карточка появится здесь для одобрения или отклонения.</p>
+      </div>
+    {% endif %}
+  </section>
+  {% endif %}
+</main>
+
+<div id="ri-toast" class="ri-toast" hidden role="status" aria-live="polite"></div>
+
+<script>
+(function() {
+  const highlightId = {{ highlight|tojson }};
+  function csrf() {
+    const m = document.querySelector('meta[name="csrf-token"]');
+    return m ? m.getAttribute('content') : '';
+  }
+  let toastTimer = null;
+  function showToast(text, tone) {
+    const el = document.getElementById('ri-toast');
+    if (!el) return;
+    el.textContent = text;
+    el.className = 'ri-toast' + (tone ? ' is-' + tone : '');
+    el.hidden = false;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, 3200);
+  }
+  function updateCounters(counts) {
+    if (!counts) return;
+    const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = String(val ?? 0); };
+    set('ri-kpi-call-new', counts.call_new);
+    set('ri-kpi-resc-pending', counts.reschedule_pending);
+    set('ri-kpi-total', counts.total);
+    set('ri-tab-calls-badge', counts.call_open);
+    set('ri-tab-resc-badge', counts.reschedule_pending);
+    const navBadge = document.querySelector('[data-sidebar-requests-badge]');
+    if (navBadge) {
+      const total = Number(counts.total || 0);
+      navBadge.textContent = String(total);
+      navBadge.hidden = total <= 0;
+    }
+  }
+
+  document.addEventListener('click', async (ev) => {
+    const callBtn = ev.target.closest('[data-call-action]');
+    if (callBtn) {
+      const id = callBtn.dataset.reqId;
+      const action = callBtn.dataset.callAction;
+      const noteEl = document.querySelector(`[data-call-note="${id}"]`);
+      const payload = { teacher_response: noteEl ? noteEl.value.trim() : '' };
+      if (action !== 'reply_only') payload.status = action;
+      callBtn.disabled = true;
+      try {
+        const res = await fetch(`/api/teacher/call-requests/${id}/update`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+          showToast(data.error || 'Не удалось обновить обращение', 'error');
+          return;
+        }
+        const req = data.request;
+        const badge = document.querySelector(`[data-call-status-badge="${id}"]`);
+        if (badge && req) {
+          badge.textContent = req.status_label;
+          badge.className = `ri-badge is-${req.status_tone}`;
+        }
+        const preview = document.querySelector(`[data-call-reply-preview="${id}"]`);
+        const previewText = document.querySelector(`[data-call-reply-text="${id}"]`);
+        if (preview && previewText && req) {
+          previewText.textContent = req.teacher_response || '';
+          preview.hidden = !req.teacher_response;
+          preview.classList.toggle('is-declined', req.status === 'declined');
+        }
+        updateCounters(data.counts);
+        showToast(action === 'reply_only' ? 'Ответ сохранён и отправлен' : `Статус: ${req.status_label}`, 'success');
+      } catch (_) {
+        showToast('Ошибка соединения с сервером', 'error');
+      } finally {
+        callBtn.disabled = false;
+      }
+      return;
+    }
+
+    const rescBtn = ev.target.closest('[data-resc-action]');
+    if (rescBtn) {
+      const id = rescBtn.dataset.reqId;
+      const decision = rescBtn.dataset.rescAction;
+      const noteEl = document.querySelector(`[data-resc-note="${id}"]`);
+      const teacherResponse = noteEl ? noteEl.value.trim() : '';
+      rescBtn.disabled = true;
+      try {
+        const res = await fetch(`/parents/api/teacher/reschedule-requests/${id}/resolve`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+          body: JSON.stringify({ decision, teacher_response: teacherResponse }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+          showToast(data.error || 'Не удалось обработать запрос переноса', 'error');
+          return;
+        }
+        const badge = document.querySelector(`[data-resc-status-badge="${id}"]`);
+        if (badge) {
+          badge.textContent = decision === 'approved' ? 'Одобрено' : 'Отклонено';
+          badge.className = `ri-badge is-${decision === 'approved' ? 'emerald' : 'rose'}`;
+        }
+        const preview = document.querySelector(`[data-resc-reply-preview="${id}"]`);
+        const previewText = document.querySelector(`[data-resc-reply-text="${id}"]`);
+        if (preview && previewText) {
+          previewText.textContent = teacherResponse;
+          preview.hidden = !teacherResponse;
+          preview.classList.toggle('is-declined', decision === 'declined');
+        }
+        const actions = document.querySelector(`[data-resc-actions="${id}"]`);
+        if (actions) actions.hidden = true;
+        const cntRes = await fetch('/api/teacher/call-requests', { credentials: 'same-origin' });
+        if (cntRes.ok) {
+          const cntData = await cntRes.json().catch(() => ({}));
+          if (cntData.counts) updateCounters(cntData.counts);
+        }
+        showToast(decision === 'approved' ? 'Запрос на перенос одобрен' : 'Запрос на перенос отклонён', 'success');
+      } catch (_) {
+        showToast('Ошибка соединения с сервером', 'error');
+      } finally {
+        rescBtn.disabled = false;
+      }
+    }
+  });
+
+  if (highlightId) {
+    const target = document.getElementById(highlightId);
+    if (target) {
+      setTimeout(() => target.scrollIntoView({ behavior: 'smooth', block: 'center' }), 120);
+    }
+  }
+})();
+</script>
+{% endblock %}

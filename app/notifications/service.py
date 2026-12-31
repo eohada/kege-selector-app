@@ -121,8 +121,29 @@ def notify_user(user_id: int, *, kind: str, title: str, body: str | None = None,
         if parent_event_area(kind) or kind == 'lesson_comment':
             meta = {**(meta or {}), 'recipient_role': 'parent'}
     if meta and meta.get('recipient_role') == 'parent':
-        from app.telegram.family_access import FAMILY_EVENTS, parent_recipient_allowed, parent_student_name
-        if kind not in FAMILY_EVENTS:
+        from app.telegram.family_access import (
+            DIRECT_REQUEST_REPLY_EVENTS,
+            FAMILY_EVENTS,
+            parent_recipient_allowed,
+            parent_student_name,
+        )
+        direct_reply_allowed = False
+        if kind in DIRECT_REQUEST_REPLY_EVENTS:
+            from core.db_models import CallRequest, LessonRescheduleRequest
+            try:
+                call_req_id = meta.get('call_request_id')
+                resc_req_id = meta.get('reschedule_request_id')
+                if call_req_id:
+                    cr = db.session.get(CallRequest, int(call_req_id))
+                    direct_reply_allowed = bool(cr and int(cr.created_by_user_id) == int(user_id))
+                elif resc_req_id:
+                    rr = db.session.get(LessonRescheduleRequest, int(resc_req_id))
+                    direct_reply_allowed = bool(rr and int(rr.requested_by_user_id) == int(user_id))
+            except (TypeError, ValueError):
+                direct_reply_allowed = False
+            if not direct_reply_allowed:
+                return
+        elif kind not in FAMILY_EVENTS:
             if not parent_recipient_allowed(user_id, kind, meta):
                 return
             # A parent receives an event notice, never a private teacher comment or chat text.

@@ -368,6 +368,37 @@
           {% endif %}
         </div>
       </section>
+
+      {% if selected_data.call_requests %}
+      <section class="pc-card" data-parent-call-requests>
+        <div class="pc-card-head">
+          <h3 class="pc-card-title">
+            <span class="pc-card-title-icon"><i class="ph-bold ph-chat-circle-dots" aria-hidden="true"></i></span>
+            <span>Мои обращения</span>
+          </h3>
+          <button type="button" class="pc-btn pc-btn-sm" onclick="window.ParentModals.openContact('Другой вопрос', {{ selected_child.user_id }})">Новое</button>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          {% for req in selected_data.call_requests %}
+          <div class="pc-row" style="flex-direction:column;align-items:stretch;gap:6px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong style="font-size:13px;font-weight:700;color:#0F172A;">{{ req.topic }}</strong>
+              <span class="pc-badge {% if req.status_tone == 'emerald' %}pc-badge-success{% elif req.status_tone == 'rose' %}pc-badge-danger{% elif req.status_tone == 'amber' %}pc-badge-warning{% else %}pc-badge-info{% endif %}">{{ req.status_label }}</span>
+            </div>
+            {% if req.message %}
+            <p style="margin:0;font-size:12.5px;color:#475569;line-height:1.45;">{{ req.message }}</p>
+            {% endif %}
+            {% if req.teacher_response %}
+            <div style="padding:8px 10px;border-radius:10px;background:#ECFDF5;border:1px solid #A7F3D0;color:#065F46;font-size:12.5px;line-height:1.45;">
+              <strong style="display:block;font-size:11px;text-transform:uppercase;letter-spacing:.03em;margin-bottom:2px;color:#047857;">Ответ преподавателя</strong>
+              {{ req.teacher_response }}
+            </div>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+      </section>
+      {% endif %}
     </div>
   </div>
   {% endif %}

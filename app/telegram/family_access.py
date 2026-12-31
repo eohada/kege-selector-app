@@ -23,6 +23,7 @@ _EVENT_AREAS = {
 }
 FAMILY_EVENTS = frozenset(('family_link_created', 'family_link_confirmed', 'family_link_updated',
                            'family_link_revoked', 'family_link_removed'))
+DIRECT_REQUEST_REPLY_EVENTS = frozenset(('parent_contact_request_resolved', 'lesson_reschedule_resolved'))
 
 
 def parent_event_area(kind):

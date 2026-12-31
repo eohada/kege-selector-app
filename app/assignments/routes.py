@@ -4035,6 +4035,7 @@ def assignment_edit(assignment_id: int):
         'type': assignment.assignment_type or 'homework',
         'course_id': assignment.exam_course_id,
         'deadline': _datetime_local_value_for_user(assignment.deadline),
+        'no_deadline': assignment.deadline is None,
         'time_limit_minutes': assignment.time_limit_minutes,
         'time_limit_strict': bool(assignment.time_limit_strict),
         'max_attempts_default': assignment.max_attempts_default or 1,
@@ -4156,13 +4157,21 @@ def assignment_update(assignment_id: int):
                 assignment.assignment_type = _normalize_assignment_type(raw_type) or raw_type
 
         deadline_str = data.get('deadline')
-        if deadline_str:
+        no_deadline_flag = bool(data.get('no_deadline')) or bool(data.get('clear_deadline'))
+        deadline_key_present = 'deadline' in data
+        raw_deadline_empty = deadline_key_present and not str(deadline_str or '').strip()
+        if no_deadline_flag or raw_deadline_empty:
+            assignment.deadline = None
+            assignment.hard_deadline = False
+        elif deadline_key_present and deadline_str:
             try:
                 assignment.deadline = _deadline_payload_to_utc(deadline_str)
-            except Exception:
-                pass
+            except Exception as e:
+                return jsonify({'success': False, 'error': f'Некорректный формат дедлайна: {e}'}), 400
         if 'hard_deadline' in data:
-            assignment.hard_deadline = bool(data.get('hard_deadline'))
+            assignment.hard_deadline = bool(data.get('hard_deadline')) and assignment.deadline is not None
+        elif assignment.deadline is None:
+            assignment.hard_deadline = False
         if 'hide_before_start' in data:
             assignment.hide_before_start = bool(data.get('hide_before_start'))
         if 'allow_separate_submission' in data:
@@ -4553,7 +4562,7 @@ def assignment_duplicate(assignment_id: int):
     if attempts_per_task:
         allow_separate_submission = True
 
-    hard_deadline = _to_bool(requested_hard_deadline, bool(src.hard_deadline))
+    hard_deadline = _to_bool(requested_hard_deadline, bool(src.hard_deadline)) and new_deadline is not None
     hide_before_start = _to_bool(requested_hide_before_start, bool(getattr(src, 'hide_before_start', True)))
     time_limit_strict = _to_bool(requested_time_limit_strict, bool(getattr(src, 'time_limit_strict', False)))
     assignment_type = requested_assignment_type or _normalize_assignment_type(getattr(src, 'assignment_type', None))
