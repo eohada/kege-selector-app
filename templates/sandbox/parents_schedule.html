@@ -233,24 +233,6 @@
   {% endif %}
 </div>
 
-<!-- RIGHT SLIDE-OVER LESSON DRAWER (440px, z-index 9999) -->
-<div id="pc-lesson-drawer-backdrop" class="pc-drawer-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="pc-drawer-title" onclick="if(event.target===this) closeLessonDrawer()">
-  <div class="pc-drawer">
-    <div class="pc-drawer-head">
-      <div style="min-width:0;">
-        <div id="pc-drawer-badge-slot" style="margin-bottom:6px;"></div>
-        <h3 id="pc-drawer-title" style="margin:0;font-size:18px;font-weight:700;color:#0F172A;line-height:1.25;">Урок</h3>
-        <div id="pc-drawer-meta" class="pc-card-sub pc-tabular" style="margin-top:4px;"></div>
-      </div>
-      <button type="button" class="pc-modal-close" style="position:static;flex-shrink:0;" onclick="closeLessonDrawer()" aria-label="Закрыть">
-        <i class="ph-bold ph-x"></i>
-      </button>
-    </div>
-    <div class="pc-drawer-body" id="pc-drawer-body"></div>
-    <div class="pc-drawer-foot" id="pc-drawer-foot"></div>
-  </div>
-</div>
-
 <script>
 (function() {
   const lessonsMap = {{ lessons_detail_json|safe }};
@@ -350,4 +332,25 @@
   };
 })();
 </script>
+{% endblock %}
+
+{% block shell_overlays %}
+{{ super() }}
+<!-- RIGHT SLIDE-OVER LESSON DRAWER (rendered in shell_overlays above topbar & sidebar) -->
+<div id="pc-lesson-drawer-backdrop" class="pc-drawer-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="pc-drawer-title" onclick="if(event.target===this) closeLessonDrawer()">
+  <div class="pc-drawer">
+    <div class="pc-drawer-head">
+      <div style="min-width:0;">
+        <div id="pc-drawer-badge-slot" style="margin-bottom:6px;"></div>
+        <h3 id="pc-drawer-title" style="margin:0;font-size:18px;font-weight:700;color:#0F172A;line-height:1.25;">Урок</h3>
+        <div id="pc-drawer-meta" class="pc-card-sub pc-tabular" style="margin-top:4px;"></div>
+      </div>
+      <button type="button" class="pc-modal-close" style="position:static;flex-shrink:0;" onclick="closeLessonDrawer()" aria-label="Закрыть">
+        <i class="ph-bold ph-x"></i>
+      </button>
+    </div>
+    <div class="pc-drawer-body" id="pc-drawer-body"></div>
+    <div class="pc-drawer-foot" id="pc-drawer-foot"></div>
+  </div>
+</div>
 {% endblock %}

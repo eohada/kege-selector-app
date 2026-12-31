@@ -282,6 +282,8 @@
   font-size: 13px;
   font-weight: 500;
   color: var(--pc-text-secondary);
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .pc-hero-right {
@@ -1129,7 +1131,7 @@ button.pc-row:hover {
 .pc-drawer-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 9999;
+  z-index: 99999;
   background: rgba(15, 23, 42, 0.36);
   backdrop-filter: blur(3px);
   display: flex;
