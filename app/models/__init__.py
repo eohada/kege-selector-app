@@ -295,12 +295,13 @@ from app.timespace.reminder_models import (
     ReminderOutbox,
 )
 
-from core.db_models import BalanceTransaction, LessonRescheduleRequest, TeacherStudentNote
+from core.db_models import BalanceTransaction, LessonRescheduleRequest, TeacherStudentNote, TeacherTodo
 
 __all__ += [
     'BalanceTransaction',
     'LessonRescheduleRequest',
     'TeacherStudentNote',
+    'TeacherTodo',
     'PersonalCalendar',
     'PersonalEvent',
     'PersonalEventSeries',

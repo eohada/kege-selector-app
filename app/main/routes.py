@@ -3347,23 +3347,29 @@ def analytics_view():
     else:
         active_group_ids = [g.group_id for g in groups]
 
-    if active_group_ids:
-        group_students = GroupStudent.query.filter(GroupStudent.group_id.in_(active_group_ids)).all()
-        candidate_student_ids = list(set([gs.student_id for gs in group_students]))
-        if candidate_student_ids:
-            visible_students = apply_student_qa_filter(
-                Student.query.filter(Student.student_id.in_(candidate_student_ids)),
-                actor=current_user,
-            ).all()
-            student_ids = [s.student_id for s in visible_students]
+    group_students = GroupStudent.query.filter(GroupStudent.group_id.in_(active_group_ids)).all() if active_group_ids else []
+    candidate_student_ids = {int(gs.student_id) for gs in group_students if gs.student_id}
+
+    if selected_group_id == 'all':
+        if active_role in ['admin', 'creator']:
+            all_st = apply_student_qa_filter(Student.query.filter(Student.is_active == True), actor=current_user).all()
+            candidate_student_ids.update(int(s.student_id) for s in all_st)
         else:
-            student_ids = []
+            from app.utils.relationship_scope import get_student_pk_ids_for_tutor
+            candidate_student_ids.update(get_student_pk_ids_for_tutor(current_user.id))
+
+    if candidate_student_ids:
+        visible_students = apply_student_qa_filter(
+            Student.query.filter(Student.student_id.in_(list(candidate_student_ids))),
+            actor=current_user,
+        ).all()
+        student_ids = [s.student_id for s in visible_students]
     else:
         student_ids = []
 
     group_titles_by_id = {group.group_id: group.title for group in groups}
     student_group_names = {}
-    for link in group_students if active_group_ids else []:
+    for link in group_students:
         student_group_names.setdefault(link.student_id, group_titles_by_id.get(link.group_id, 'Группа'))
 
     attempts = []
@@ -3373,15 +3379,48 @@ def analytics_view():
         except Exception as e:
             logging.error(f"Error fetching attempts: {e}")
 
-    if attempts:
+    from core.db_models import Assignment, Submission
+
+    submissions_by_student = {}
+    overdue_by_student = {}
+    all_student_submissions = []
+    if student_ids:
+        now = datetime.utcnow()
+        sub_q = Submission.query.join(Assignment).filter(Submission.student_id.in_(student_ids))
+        if active_role not in ['admin', 'creator']:
+            from sqlalchemy import or_, and_, exists
+            from sqlalchemy.orm import aliased
+            other_t = aliased(User)
+            is_other_t = exists().where(and_(
+                other_t.id == Assignment.created_by_id,
+                other_t.id != current_user.id,
+                func.lower(func.coalesce(other_t.role, '')).in_(['tutor', 'teacher']),
+            ))
+            sub_q = sub_q.filter(or_(Assignment.created_by_id == current_user.id, ~is_other_t))
+        all_student_submissions = sub_q.all()
+        for submission in all_student_submissions:
+            submissions_by_student.setdefault(submission.student_id, []).append(submission)
+            assignment = submission.assignment
+            deadline = getattr(assignment, 'deadline', None)
+            if deadline and deadline.replace(tzinfo=None) < now and submission.status in {'ASSIGNED', 'IN_PROGRESS', 'RETURNED'}:
+                overdue_by_student[submission.student_id] = overdue_by_student.get(submission.student_id, 0) + 1
+
+    graded_subs = [s for s in all_student_submissions if s.status == 'GRADED' and s.percentage is not None]
+    submitted_subs = [s for s in all_student_submissions if s.status in {'GRADED', 'SUBMITTED', 'NEEDS_MANUAL_REVIEW'}]
+    if graded_subs:
+        avg_ege_score = round(sum(float(s.percentage) for s in graded_subs) / len(graded_subs), 1)
+    elif attempts:
         total_correct = sum(1 for a in attempts if getattr(a, 'is_correct', False))
-        avg_pct = round((total_correct / len(attempts)) * 100, 1)
-        avg_ege_score = round(avg_pct * 0.85 + 10, 1)
-        total_hw = len(attempts)
-        on_time_hw = sum(1 for a in attempts if getattr(a, 'is_correct', False))
-        hw_on_time_pct = round((on_time_hw / total_hw) * 100, 1) if total_hw > 0 else 0.0
+        avg_ege_score = round((total_correct / len(attempts)) * 100, 1)
     else:
         avg_ege_score = 0.0
+
+    if submitted_subs:
+        on_time_cnt = sum(1 for s in submitted_subs if not getattr(s, 'is_late', False))
+        hw_on_time_pct = round((on_time_cnt / len(submitted_subs)) * 100, 1)
+    elif all_student_submissions:
+        hw_on_time_pct = 0.0
+    else:
         hw_on_time_pct = 0.0
 
     task_stats = {}
@@ -3416,29 +3455,20 @@ def analytics_view():
                     'title': st['title'] or f"Задание №{num}",
                     'pct': pct,
                     'is_critical': pct < 35,
-                    'recommendation': 'Рекомендуется разобрать на вебинаре в среду' if pct < 35 else 'Обратить внимание на практику'
+                    'recommendation': 'Рекомендуется разобрать тему на ближайшем занятии' if pct < 35 else 'Обратить внимание на практику'
                 })
         problem_topics.sort(key=lambda x: x['pct'])
 
-    from core.db_models import Assignment, Submission
-
-    submissions_by_student = {}
-    overdue_by_student = {}
-    if student_ids:
-        now = datetime.utcnow()
-        student_submissions = Submission.query.join(Assignment).filter(
-            Submission.student_id.in_(student_ids),
-        ).all()
-        for submission in student_submissions:
-            submissions_by_student.setdefault(submission.student_id, []).append(submission)
-            assignment = submission.assignment
-            deadline = getattr(assignment, 'deadline', None)
-            if deadline and deadline.replace(tzinfo=None) < now and submission.status in {'ASSIGNED', 'IN_PROGRESS', 'RETURNED'}:
-                overdue_by_student[submission.student_id] = overdue_by_student.get(submission.student_id, 0) + 1
-
-    lessons = Lesson.query.filter(Lesson.student_id.in_(student_ids)).all() if student_ids else []
-    attended_lessons = sum(1 for lesson in lessons if (lesson.status or '').lower() == 'completed')
-    attendance_pct = round((attended_lessons / len(lessons)) * 100, 1) if lessons else 0.0
+    lessons_q = Lesson.query.filter(Lesson.student_id.in_(student_ids)) if student_ids else Lesson.query.filter(False)
+    if active_role not in ['admin', 'creator']:
+        lessons_q = lessons_q.filter(Lesson.teacher_id == current_user.id)
+    lessons = lessons_q.all()
+    completed_lessons_count = sum(1 for lesson in lessons if (lesson.status or '').lower() == 'completed')
+    planned_lessons_count = sum(1 for lesson in lessons if (lesson.status or '').lower() in ('planned', 'scheduled', 'in_progress'))
+    cancelled_lessons_count = sum(1 for lesson in lessons if (lesson.status or '').lower() == 'cancelled')
+    attended_lessons = completed_lessons_count
+    finished_total = completed_lessons_count + cancelled_lessons_count
+    attendance_pct = round((completed_lessons_count / finished_total) * 100, 1) if finished_total else (round((completed_lessons_count / len(lessons)) * 100, 1) if lessons else 0.0)
 
     # Pure database values without hardcode
     groups_stats = []
@@ -3495,8 +3525,103 @@ def analytics_view():
         attendance_pct=attendance_pct,
         groups_stats=groups_stats,
         problem_topics=problem_topics,
-        debtors=debtors
+        debtors=debtors,
+        active_students_count=len(student_ids),
+        completed_lessons_count=completed_lessons_count,
+        planned_lessons_count=planned_lessons_count,
+        cancelled_lessons_count=cancelled_lessons_count,
     )
+
+
+@main_bp.route('/api/teacher/todos', methods=['GET', 'POST'])
+@login_required
+def api_teacher_todos_collection():
+    """CRUD API персональных задач преподавателя (TeacherTodos в БД, v3.46.0)."""
+    from core.db_models import TeacherTodo
+    if current_user.is_student() or current_user.is_parent():
+        return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+
+    if request.method == 'GET':
+        rows = (
+            TeacherTodo.query.filter_by(teacher_id=current_user.id)
+            .order_by(TeacherTodo.is_done.asc(), TeacherTodo.id.desc())
+            .all()
+        )
+        return jsonify({
+            'success': True,
+            'todos': [
+                {
+                    'id': r.id,
+                    'title': r.title,
+                    'text': r.title,
+                    'is_done': bool(r.is_done),
+                    'done': bool(r.is_done),
+                    'due_at': r.due_at.isoformat() if r.due_at else None,
+                }
+                for r in rows
+            ],
+        }), 200
+
+    data = request.get_json(silent=True) or request.form or {}
+    title = str(data.get('title') or data.get('text') or '').strip()[:300]
+    if not title:
+        return jsonify({'success': False, 'error': 'Укажите текст задачи'}), 400
+    due_at = None
+    if data.get('due_at'):
+        try:
+            due_at = datetime.fromisoformat(str(data.get('due_at')).replace('Z', '+00:00'))
+        except Exception:
+            due_at = None
+    todo = TeacherTodo(teacher_id=current_user.id, title=title, is_done=bool(data.get('is_done', False)), due_at=due_at)
+    db.session.add(todo)
+    db.session.commit()
+    return jsonify({
+        'success': True,
+        'todo': {
+            'id': todo.id,
+            'title': todo.title,
+            'text': todo.title,
+            'is_done': bool(todo.is_done),
+            'done': bool(todo.is_done),
+            'due_at': todo.due_at.isoformat() if todo.due_at else None,
+        },
+    }), 201
+
+
+@main_bp.route('/api/teacher/todos/<int:todo_id>', methods=['PATCH', 'POST', 'DELETE'])
+@login_required
+def api_teacher_todo_item(todo_id: int):
+    """Обновление или удаление персональной задачи преподавателя (строгий скоуп по teacher_id)."""
+    from core.db_models import TeacherTodo
+    if current_user.is_student() or current_user.is_parent():
+        return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+    todo = TeacherTodo.query.get_or_404(todo_id)
+    if todo.teacher_id != current_user.id:
+        return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+
+    if request.method == 'DELETE':
+        db.session.delete(todo)
+        db.session.commit()
+        return jsonify({'success': True, 'deleted_id': todo_id}), 200
+
+    data = request.get_json(silent=True) or request.form or {}
+    if 'title' in data or 'text' in data:
+        new_title = str(data.get('title') if 'title' in data else data.get('text') or '').strip()[:300]
+        if new_title:
+            todo.title = new_title
+    if 'is_done' in data or 'done' in data:
+        todo.is_done = bool(data.get('is_done') if 'is_done' in data else data.get('done'))
+    db.session.commit()
+    return jsonify({
+        'success': True,
+        'todo': {
+            'id': todo.id,
+            'title': todo.title,
+            'text': todo.title,
+            'is_done': bool(todo.is_done),
+            'done': bool(todo.is_done),
+        },
+    }), 200
 
 
 @main_bp.route('/api/teacher/students/<int:student_id>/remind', methods=['POST'], endpoint='remind_student_hw_api')
@@ -4540,6 +4665,76 @@ def universal_profile_view(user_id=None):
         context['tg_bot_username'] = tg_bot_username
         return render_template('sandbox/profile_parent.html', **context)
 
+    if is_owner and role in ('tutor', 'teacher'):
+        from core.db_models import Course as ExamCourse, Subject as ExamSubject, UserProfile as _TeacherUserProfile
+        from app.utils.datetime_utc import effective_timezone_name as _eff_tz
+        t_prof = TeacherProfile.query.filter_by(user_id=target_user.id).first()
+        u_prof = _TeacherUserProfile.query.filter_by(user_id=target_user.id).first()
+        avail_subjects = []
+        try:
+            for c in ExamCourse.query.order_by(ExamCourse.id.asc()).all():
+                if c.title and c.title not in avail_subjects:
+                    avail_subjects.append(c.title)
+            for s in ExamSubject.query.order_by(ExamSubject.id.asc()).all():
+                if s.name and s.name not in avail_subjects:
+                    avail_subjects.append(s.name)
+        except Exception:
+            pass
+        for fallback_s in ('ЕГЭ Информатика', 'ОГЭ Информатика', 'ЕГЭ Математика (профиль)', 'ЕГЭ Математика (база)', 'ОГЭ Математика', 'ЕГЭ Физика'):
+            if fallback_s not in avail_subjects:
+                avail_subjects.append(fallback_s)
+
+        selected_subjects = t_prof.get_subjects_list() if t_prof else []
+        current_tz = _eff_tz(target_user)
+        tz_choices = [
+            ('Europe/Kaliningrad', 'Калининград (UTC+2)'),
+            ('Europe/Moscow', 'Москва (UTC+3)'),
+            ('Europe/Samara', 'Самара (UTC+4)'),
+            ('Asia/Yekaterinburg', 'Екатеринбург (UTC+5)'),
+            ('Asia/Omsk', 'Омск (UTC+6)'),
+            ('Asia/Novosibirsk', 'Новосибирск (UTC+7)'),
+            ('Asia/Tomsk', 'Томск (UTC+7)'),
+            ('Asia/Krasnoyarsk', 'Красноярск (UTC+7)'),
+            ('Asia/Irkutsk', 'Иркутск (UTC+8)'),
+            ('Asia/Yakutsk', 'Якутск (UTC+9)'),
+            ('Asia/Vladivostok', 'Владивосток (UTC+10)'),
+        ]
+        if current_tz and all(tz_v != current_tz for tz_v, _ in tz_choices):
+            tz_choices.insert(0, (current_tz, current_tz))
+
+        import os as _os
+        tg_bot_username = (
+            _os.environ.get('TELEGRAM_BOT_USERNAME')
+            or current_app.config.get('TELEGRAM_BOT_USERNAME')
+            or ''
+        ).strip().lstrip('@')
+        teacher_notif_prefs = {
+            'tg_notify_homework_submitted': bool(getattr(u_prof, 'tg_notify_homework_submitted', True)) if u_prof else True,
+            'tg_notify_lesson_reminder': bool(getattr(u_prof, 'tg_notify_lesson_reminder', True)) if u_prof else True,
+            'tg_notify_parent_requests': bool(getattr(u_prof, 'tg_notify_parent_requests', True)) if u_prof else True,
+            'tg_notify_daily_digest': bool(getattr(u_prof, 'tg_notify_daily_digest', True)) if u_prof else True,
+        }
+        def _fmt_qh(val):
+            if val is None or val == '':
+                return ''
+            try:
+                return f"{int(val):02d}:00"
+            except (TypeError, ValueError):
+                return str(val)
+        context.update({
+            'teacher_profile': t_prof,
+            'available_subjects': avail_subjects,
+            'selected_subjects': selected_subjects,
+            'current_timezone': current_tz,
+            'timezone_choices': tz_choices,
+            'tg_connected': bool(u_prof and u_prof.telegram_chat_id),
+            'tg_bot_username': tg_bot_username,
+            'teacher_notif_prefs': teacher_notif_prefs,
+            'quiet_hours_start': _fmt_qh(u_prof.tg_quiet_hours_start if u_prof else None),
+            'quiet_hours_end': _fmt_qh(u_prof.tg_quiet_hours_end if u_prof else None),
+        })
+        return render_template('sandbox/profile_teacher.html', **context)
+
     return render_template('sandbox/profile.html', **context)
 
 
@@ -4622,6 +4817,61 @@ def api_update_teacher_profile():
             pass
     if 'specialization' in data:
         prof.specialization = (data.get('specialization') or '').strip()
+    if 'subjects' in data:
+        raw_subjs = data.get('subjects')
+        if isinstance(raw_subjs, list):
+            clean_subjs = [str(x).strip() for x in raw_subjs if str(x).strip()]
+            prof.subjects_json = json.dumps(clean_subjs, ensure_ascii=False)
+        elif isinstance(raw_subjs, str):
+            clean_subjs = [s.strip() for s in raw_subjs.split(',') if s.strip()]
+            prof.subjects_json = json.dumps(clean_subjs, ensure_ascii=False)
+    if 'payout_details' in data:
+        prof.payout_details = (data.get('payout_details') or '').strip() or None
+    if 'default_rate_rub' in data:
+        raw_rate = data.get('default_rate_rub')
+        if raw_rate in (None, ''):
+            prof.default_rate_rub = None
+        else:
+            try:
+                prof.default_rate_rub = max(0, int(raw_rate))
+            except (ValueError, TypeError):
+                pass
+    if 'full_name' in data and hasattr(current_user, 'full_name'):
+        new_fn = (data.get('full_name') or '').strip()[:120]
+        if new_fn:
+            current_user.full_name = new_fn
+    if 'timezone' in data or 'quiet_hours_start' in data or 'quiet_hours_end' in data or 'notification_prefs' in data:
+        u_prof = UserProfile.query.filter_by(user_id=current_user.id).first()
+        if not u_prof:
+            u_prof = UserProfile(user_id=current_user.id)
+            db.session.add(u_prof)
+        if 'timezone' in data:
+            tz_cand = (data.get('timezone') or '').strip()
+            if tz_cand:
+                try:
+                    from zoneinfo import ZoneInfo
+                    ZoneInfo(tz_cand)
+                    u_prof.timezone = tz_cand
+                except Exception:
+                    pass
+        if 'quiet_hours_start' in data:
+            raw_qs = (data.get('quiet_hours_start') or '').strip()
+            if raw_qs and ':' in raw_qs:
+                try:
+                    u_prof.tg_quiet_hours_start = int(raw_qs.split(':')[0])
+                except (ValueError, TypeError):
+                    pass
+        if 'quiet_hours_end' in data:
+            raw_qe = (data.get('quiet_hours_end') or '').strip()
+            if raw_qe and ':' in raw_qe:
+                try:
+                    u_prof.tg_quiet_hours_end = int(raw_qe.split(':')[0])
+                except (ValueError, TypeError):
+                    pass
+        if isinstance(data.get('notification_prefs'), dict):
+            for k, v in data['notification_prefs'].items():
+                if k in {'tg_notify_homework_submitted', 'tg_notify_lesson_reminder', 'tg_notify_parent_requests', 'tg_notify_daily_digest'} and hasattr(u_prof, k):
+                    setattr(u_prof, k, bool(v))
     if 'tags' in data:
         tags_input = data.get('tags')
         if isinstance(tags_input, list):

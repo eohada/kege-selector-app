@@ -141,10 +141,18 @@ def _get_review(task_id: int):
     return TaskReview.query.filter_by(task_id=task_id).first()
 
 
+def _require_task_formator_admin():
+    from flask import abort
+    role = (getattr(current_user, 'role', '') or '').strip().lower()
+    if not (current_user.is_creator() or current_user.is_admin() or role in ('content_maker', 'chief_tester')):
+        abort(403)
+
+
 @admin_bp.route('/admin/task-formator/legacy')
 @login_required
 @check_access('task.manage')
 def admin_task_formator():
+    _require_task_formator_admin()
     q = (request.args.get('q') or '').strip()
     task_number = request.args.get('task_number', type=int)
     review_status = (request.args.get('review_status') or 'all').strip().lower()
@@ -228,6 +236,7 @@ def admin_task_formator():
 @login_required
 @check_access('task.manage')
 def admin_task_formator_task(task_id: int):
+    _require_task_formator_admin()
     task = Tasks.query.get_or_404(task_id)
     review = _get_review(task_id)
     checks = _run_quick_checks(task)
@@ -257,6 +266,7 @@ def admin_task_formator_task(task_id: int):
 @login_required
 @check_access('task.manage')
 def admin_task_formator_save_review(task_id: int):
+    _require_task_formator_admin()
     payload = request.get_json(silent=True) or {}
     status = (payload.get('status') or 'new').strip().lower()
     notes = (payload.get('notes') or '').strip()

@@ -238,9 +238,11 @@ class Course(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     title = db.Column(db.String(200), nullable=False)
     slug = db.Column(db.String(50), unique=True, nullable=False, index=True)
+    subject_id = db.Column(db.Integer, db.ForeignKey('subjects.id', ondelete='SET NULL'), nullable=True, index=True)
     is_active = db.Column(db.Boolean, default=True, nullable=False)
     created_at = db.Column(db.DateTime, default=moscow_now)
 
+    subject = db.relationship('Subject', foreign_keys=[subject_id])
     task_templates = db.relationship('CourseTaskTemplate', back_populates='course', lazy=True,
                                      order_by='CourseTaskTemplate.task_number')
     grading_scales = db.relationship('GradingScale', back_populates='course', lazy=True)
@@ -2240,6 +2242,7 @@ class InviteLink(db.Model):
 
     email = db.Column(db.String(200), nullable=True, default='', index=True)
     role = db.Column(db.String(50), nullable=False, index=True)  # student|parent|tutor|...
+    subject = db.Column(db.String(120), nullable=True)
     note = db.Column(db.Text, nullable=True)
 
     teacher_id = db.Column(db.Integer, db.ForeignKey('Users.id'), nullable=True, index=True)
@@ -4001,12 +4004,26 @@ class TeacherProfile(db.Model):
     university = db.Column(db.String(200), nullable=True)
     experience_years = db.Column(db.Integer, default=0, nullable=True)
     specialization = db.Column(db.String(200), nullable=True)
+    subjects_json = db.Column(db.Text, nullable=True)  # JSON-encoded list of subjects/courses taught
+    payout_details = db.Column(db.Text, nullable=True)  # Реквизиты / условия оплаты для учеников и выплат
+    default_rate_rub = db.Column(db.Integer, nullable=True)  # Базовая ставка за занятие (руб.)
     tags = db.Column(db.Text, nullable=True)  # JSON-encoded list or comma-separated strings
     methodology_highlights = db.Column(db.Text, nullable=True)  # JSON-encoded list of dicts [{'title':..., 'description':..., 'icon':...}]
     created_at = db.Column(db.DateTime, default=moscow_now)
     updated_at = db.Column(db.DateTime, default=moscow_now, onupdate=moscow_now)
 
     user = db.relationship('User', foreign_keys=[user_id], backref=db.backref('teacher_profile', uselist=False))
+
+    def get_subjects_list(self):
+        if not self.subjects_json:
+            return []
+        try:
+            val = json.loads(self.subjects_json)
+            if isinstance(val, list):
+                return [str(x).strip() for x in val if str(x).strip()]
+        except Exception:
+            pass
+        return [s.strip() for s in str(self.subjects_json).split(',') if s.strip()]
 
     def get_tags_list(self):
         if not self.tags:
@@ -4783,5 +4800,20 @@ class TeacherStudentNote(db.Model):
 
     teacher = db.relationship('User', foreign_keys=[teacher_id])
     student = db.relationship('Student', foreign_keys=[student_id])
+
+
+class TeacherTodo(db.Model):
+    """Персональный список задач преподавателя в БД (вместо локального JSON-файла)."""
+    __tablename__ = 'teacher_todos'
+
+    id = db.Column(db.Integer, primary_key=True)
+    teacher_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='CASCADE'), nullable=False, index=True)
+    title = db.Column(db.String(300), nullable=False)
+    is_done = db.Column(db.Boolean, nullable=False, default=False)
+    due_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+
+    teacher = db.relationship('User', foreign_keys=[teacher_id])
 
 

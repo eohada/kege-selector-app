@@ -55,34 +55,59 @@ def to_naive(dt: Any) -> Any:
     return dt
 
 
-def _get_todo_filepath(user_id: int) -> str:
-    instance_path = getattr(current_app, "instance_path", "/tmp")
-    os.makedirs(instance_path, exist_ok=True)
-    return os.path.join(instance_path, f"teacher_todo_{user_id}.json")
-
-
 def load_teacher_todos(user_id: int) -> List[Dict[str, Any]]:
-    path = _get_todo_filepath(user_id)
-    if not os.path.exists(path):
-        return [
-            {"id": 1, "text": "Проверить поступившие ДЗ", "done": False},
-            {"id": 2, "text": "Подготовиться к ближайшему уроку", "done": False},
-            {"id": 3, "text": "Составить план на следующую неделю", "done": False},
-        ]
+    from core.db_models import TeacherTodo
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
+        rows = (
+            TeacherTodo.query.filter_by(teacher_id=int(user_id))
+            .order_by(TeacherTodo.is_done.asc(), TeacherTodo.id.desc())
+            .all()
+        )
+        return [
+            {
+                "id": r.id,
+                "text": r.title,
+                "title": r.title,
+                "done": bool(r.is_done),
+                "is_done": bool(r.is_done),
+                "due_at": r.due_at.isoformat() if r.due_at else None,
+            }
+            for r in rows
+        ]
+    except Exception as e:
+        current_app.logger.warning(f"Failed to load teacher todos from DB: {e}")
         return []
 
 
 def save_teacher_todos(user_id: int, todos: List[Dict[str, Any]]) -> None:
-    path = _get_todo_filepath(user_id)
+    from core.db_models import TeacherTodo
     try:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(todos, f, ensure_ascii=False, indent=2)
+        existing = {
+            r.id: r
+            for r in TeacherTodo.query.filter_by(teacher_id=int(user_id)).all()
+        }
+        keep_ids = set()
+        for item in (todos or []):
+            title = str(item.get("text") or item.get("title") or "").strip()[:300]
+            if not title:
+                continue
+            done = bool(item.get("done") if "done" in item else item.get("is_done", False))
+            tid = item.get("id")
+            if isinstance(tid, int) and tid in existing:
+                row = existing[tid]
+                row.title = title
+                row.is_done = done
+                keep_ids.add(tid)
+            else:
+                row = TeacherTodo(teacher_id=int(user_id), title=title, is_done=done)
+                db.session.add(row)
+        for old_id, old_row in existing.items():
+            if old_id not in keep_ids:
+                db.session.delete(old_row)
+        db.session.commit()
     except Exception as e:
-        current_app.logger.warning(f"Failed to save teacher todos: {e}")
+        db.session.rollback()
+        current_app.logger.warning(f"Failed to save teacher todos to DB: {e}")
 
 
 def get_teacher_students(teacher_user: User) -> List[Student]:
@@ -275,12 +300,24 @@ def get_teacher_dashboard_data(teacher_user: User) -> Dict[str, Any]:
     start_of_week = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now.weekday())
     end_of_week = start_of_week + timedelta(days=7)
 
+    from app.utils.datetime_utc import effective_timezone_name
+    from app.utils.lesson_time import lesson_storage_to_local
+    user_tz = effective_timezone_name(teacher_user)
+
+    def _to_teacher_local(dt_val):
+        if not dt_val:
+            return None
+        try:
+            loc = lesson_storage_to_local(dt_val, user_tz)
+            return loc.replace(tzinfo=None) if loc else to_naive(dt_val)
+        except Exception:
+            return to_naive(dt_val)
+
+    now_local = _to_teacher_local(now) or now
+
     q_lessons = apply_lesson_qa_filter(Lesson.query, actor=teacher_user)
     if not is_creator_or_admin(teacher_user):
-        if student_ids:
-            q_lessons = q_lessons.filter(Lesson.student_id.in_(student_ids))
-        else:
-            q_lessons = q_lessons.filter(False)
+        q_lessons = q_lessons.filter(Lesson.teacher_id == teacher_user.id)
 
     lessons_this_week_list = (
         q_lessons.filter(
@@ -302,15 +339,15 @@ def get_teacher_dashboard_data(teacher_user: User) -> Dict[str, Any]:
         .first()
     )
     if next_lesson and next_lesson.lesson_date:
-        ld = next_lesson.lesson_date
-        if ld.date() == now.date():
+        ld = _to_teacher_local(next_lesson.lesson_date) or next_lesson.lesson_date
+        if ld.date() == now_local.date():
             next_lesson_subtext = f"следующий сегодня в {ld.strftime('%H:%M')}"
-        elif ld.date() == (now + timedelta(days=1)).date():
+        elif ld.date() == (now_local + timedelta(days=1)).date():
             next_lesson_subtext = f"следующий завтра в {ld.strftime('%H:%M')}"
         else:
             next_lesson_subtext = f"следующий {ld.strftime('%d.%m в %H:%M')}"
     else:
-        next_lesson_subtext = "нет запланированных уроков"
+        next_lesson_subtext = "уроков на неделе" if lessons_this_week > 0 else "нет запланированных уроков"
 
     # KPI dictionary
     kpi = {
@@ -342,7 +379,7 @@ def get_teacher_dashboard_data(teacher_user: User) -> Dict[str, Any]:
 
     past_lessons = [l for l in lessons_this_week_list if l.lesson_date and to_naive(l.lesson_date) < now]
     attended = [l for l in past_lessons if l.status == "completed" or (l.status == "in_progress" and not getattr(l, "student_late", False))]
-    attendance_pct = round((len(attended) / len(past_lessons)) * 100) if past_lessons else 100
+    attendance_pct = round((len(attended) / len(past_lessons)) * 100) if past_lessons else 0
 
     # Students with improved recent performance
     improved_count = 0
@@ -354,11 +391,11 @@ def get_teacher_dashboard_data(teacher_user: User) -> Dict[str, Any]:
                 improved_count += 1
 
     hero_card = {
-        "badge": "Неделя идёт хорошо! ✨" if completed_works > 0 or lessons_this_week > 0 else "Продуктивной недели! 🚀",
+        "badge": "Неделя идёт по плану" if completed_works > 0 or lessons_this_week > 0 else "Готовы к новым занятиям",
         "completed_works": completed_works,
         "completed_works_delta": completed_works_delta,
         "attendance_pct": attendance_pct,
-        "attendance_delta": "+100%" if past_lessons and attendance_pct == 100 else f"{attendance_pct}%",
+        "attendance_delta": f"{attendance_pct}%" if past_lessons else "нет уроков",
         "improved_students": improved_count,
     }
 
@@ -456,7 +493,8 @@ def get_teacher_dashboard_data(teacher_user: User) -> Dict[str, Any]:
         })
     elif next_lesson and next_lesson.lesson_date:
         st_name = next_lesson.student.name if next_lesson.student else "Ученик"
-        time_str = next_lesson.lesson_date.strftime("%d.%m в %H:%M")
+        ld_next = _to_teacher_local(next_lesson.lesson_date) or next_lesson.lesson_date
+        time_str = ld_next.strftime("%d.%m в %H:%M")
         focus_items.append({
             "id": f"next_lesson_{next_lesson.lesson_id}",
             "type": "lesson",
@@ -497,12 +535,12 @@ def get_teacher_dashboard_data(teacher_user: User) -> Dict[str, Any]:
             "type": "milestone",
             "icon": "ph-bold ph-sparkle",
             "title": "Банк задач BooStudy",
-            "subtitle": "Свежие прототипы КЕГЭ и ОГЭ готовы к добавлению в работы",
+            "subtitle": "Задания и материалы платформы готовы к добавлению в работы",
             "action_text": "Открыть банк →",
             "action_url": "/tasks",
         })
 
-    # 8. Today's Timeline
+    # 8. Today's Timeline (converted to teacher timezone)
     today_lessons = (
         q_lessons.filter(
             Lesson.lesson_date >= today_start,
@@ -515,7 +553,8 @@ def get_teacher_dashboard_data(teacher_user: User) -> Dict[str, Any]:
     today_timeline = []
     for l in today_lessons:
         st_name = l.student.name if l.student else "Ученик"
-        t_str = l.lesson_date.strftime("%H:%M") if l.lesson_date else "12:00"
+        l_local = _to_teacher_local(l.lesson_date)
+        t_str = l_local.strftime("%H:%M") if l_local else "12:00"
         today_timeline.append({
             "id": l.lesson_id,
             "time": t_str,
@@ -646,39 +685,31 @@ def get_teacher_dashboard_data(teacher_user: User) -> Dict[str, Any]:
     gaining_momentum = gaining_momentum[:4]
     needs_help = needs_help[:4]
 
-    # 13. Topic Mastery Map
+    # 13. Topic Mastery Map (only real data; never fabricate fake Python topics)
     topics_map = []
-    core_topics = [
-        "Переменные и типы данных",
-        "Условные конструкции",
-        "Циклы for и while",
-        "Строки и срезы",
-    ]
-    total_st_pool = max(1, active_students_count)
-    for i, top_name in enumerate(core_topics):
-        if graded_subs:
-            m_cnt = sum(1 for st in students if any(float(s.percentage or 0) >= 75 for s in graded_subs if s.student_id == st.student_id))
-            p_cnt = sum(1 for st in students if any(float(s.percentage or 0) < 50 for s in graded_subs if s.student_id == st.student_id))
-            w_cnt = max(0, total_st_pool - m_cnt - p_cnt)
-        else:
-            m_cnt = int(round(total_st_pool * (0.6 - i * 0.05)))
-            w_cnt = int(round(total_st_pool * 0.3))
-            p_cnt = max(0, total_st_pool - m_cnt - w_cnt)
-
-        pct_m = int(round((m_cnt / total_st_pool) * 100))
-        pct_w = int(round((w_cnt / total_st_pool) * 100))
-        pct_p = max(0, 100 - pct_m - pct_w)
-
-        topics_map.append({
-            "name": top_name,
-            "mastered": m_cnt,
-            "in_progress": w_cnt,
-            "problem": p_cnt,
-            "total": total_st_pool,
-            "pct_mastered": pct_m,
-            "pct_in_progress": pct_w,
-            "pct_problem": pct_p,
-        })
+    if graded_subs and active_students_count > 0:
+        by_title: Dict[str, List[Submission]] = {}
+        for s in graded_subs:
+            label = (getattr(getattr(s, "assignment", None), "title", None) or "Работа").strip()[:60]
+            by_title.setdefault(label, []).append(s)
+        for label, subs_grp in list(by_title.items())[:4]:
+            total_grp = len(subs_grp)
+            m_cnt = sum(1 for s in subs_grp if float(s.percentage or 0) >= 75)
+            p_cnt = sum(1 for s in subs_grp if float(s.percentage or 0) < 50)
+            w_cnt = max(0, total_grp - m_cnt - p_cnt)
+            pct_m = int(round((m_cnt / total_grp) * 100))
+            pct_w = int(round((w_cnt / total_grp) * 100))
+            pct_p = max(0, 100 - pct_m - pct_w)
+            topics_map.append({
+                "name": label,
+                "mastered": m_cnt,
+                "in_progress": w_cnt,
+                "problem": p_cnt,
+                "total": total_grp,
+                "pct_mastered": pct_m,
+                "pct_in_progress": pct_w,
+                "pct_problem": pct_p,
+            })
 
     # 14. Recent Live Activity
     recent_activity = []
@@ -749,6 +780,36 @@ def get_teacher_dashboard_data(teacher_user: User) -> Dict[str, Any]:
 
     recent_activity = recent_activity[:6]
 
+    # 15. Zero-State Onboarding Checklist (4 live steps)
+    onboarding_steps = []
+    try:
+        from core.db_models import TeacherProfile, UserProfile, TeacherWeeklyAvailability
+        t_prof = TeacherProfile.query.filter_by(user_id=teacher_user.id).first()
+        u_prof = UserProfile.query.filter_by(user_id=teacher_user.id).first()
+        step1_done = bool(t_prof and (t_prof.specialization or t_prof.get_subjects_list()) and (u_prof and u_prof.timezone))
+        step2_done = bool(u_prof and u_prof.telegram_chat_id)
+        try:
+            step3_done = TeacherWeeklyAvailability.query.filter_by(teacher_id=teacher_user.id).count() > 0
+        except Exception:
+            step3_done = False
+        step4_done = active_students_count > 0
+        onboarding_steps = [
+            {"id": "profile", "title": "Заполните профиль, предметы и часовой пояс", "done": step1_done, "url": "/workspace/profile", "cta": "Настроить профиль"},
+            {"id": "telegram", "title": "Подключите Telegram-уведомления", "done": step2_done, "url": "/workspace/profile#telegram", "cta": "Подключить Telegram"},
+            {"id": "availability", "title": "Настройте рабочие слоты доступности", "done": step3_done, "url": "/schedule", "cta": "Открыть расписание"},
+            {"id": "first_student", "title": "Пригласите или добавьте первого ученика", "done": step4_done, "url": "/students", "cta": "Добавить ученика"},
+        ]
+    except Exception:
+        onboarding_steps = []
+    completed_steps_count = sum(1 for stp in onboarding_steps if stp["done"])
+    onboarding_checklist = {
+        "steps": onboarding_steps,
+        "completed": completed_steps_count,
+        "total": len(onboarding_steps),
+        "all_done": bool(onboarding_steps and completed_steps_count == len(onboarding_steps)),
+        "show": bool(onboarding_steps and (active_students_count == 0 or completed_steps_count < len(onboarding_steps))),
+    }
+
     return {
         "teacher_name": user_name,
         "greeting_word": greeting_word,
@@ -761,6 +822,7 @@ def get_teacher_dashboard_data(teacher_user: User) -> Dict[str, Any]:
         "today_timeline": today_timeline,
         "quick_actions": quick_actions,
         "todos": todos,
+        "onboarding_checklist": onboarding_checklist,
         "chart_data_7d": chart_data_7d,
         "chart_data_30d": chart_data_30d,
         "chart_data_all": chart_data_all,

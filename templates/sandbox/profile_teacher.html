@@ -1,0 +1,391 @@
+{% extends 'sandbox/layout_teacher.html' %}
+
+{% block title %}Профиль преподавателя | BooStudy{% endblock %}
+{% block header_title %}Профиль преподавателя{% endblock %}
+
+{% block sandbox_content %}
+<div class="max-w-[1280px] mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+  <!-- Header Bento Card -->
+  <section class="rounded-[28px] border-2 border-slate-200/90 bg-white p-5 sm:p-7 shadow-[0_6px_0_#E2E8F0]">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div class="flex items-center gap-4 min-w-0">
+        <div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-indigo-600 text-white text-2xl font-black shadow-[0_4px_0_#3730A3]">
+          {{ (target_user.full_name or target_user.username or 'П')[0]|upper }}
+        </div>
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-xl sm:text-2xl font-black text-slate-900 truncate">{{ target_user.full_name or target_user.username }}</h1>
+            <span class="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-extrabold text-indigo-700">
+              <i class="ph-bold ph-chalkboard-teacher"></i> Преподаватель
+            </span>
+          </div>
+          <div class="mt-1.5 flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-500">
+            <span class="rounded-lg bg-slate-100 px-2 py-0.5 text-slate-700">@{{ target_user.username }}</span>
+            {% if target_user.email %}
+            <span class="rounded-lg bg-slate-100 px-2 py-0.5 text-slate-700 break-all">{{ target_user.email }}</span>
+            {% endif %}
+            <span class="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-0.5 text-slate-700">
+              <i class="ph-bold ph-globe"></i> {{ current_timezone }}
+            </span>
+            <span class="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 {{ 'bg-emerald-50 text-emerald-700 border border-emerald-200' if tg_connected else 'bg-amber-50 text-amber-800 border border-amber-200' }}">
+              <i class="ph-bold ph-paper-plane-tilt"></i> {{ 'Telegram подключён' if tg_connected else 'Telegram не подключён' }}
+            </span>
+          </div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <a href="/schedule" class="inline-flex items-center gap-1.5 rounded-xl border-2 border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 hover:bg-slate-50 shadow-[0_3px_0_#E2E8F0] transition">
+          <i class="ph-bold ph-calendar-blank text-indigo-600"></i> Расписание
+        </a>
+        <a href="{{ url_for('auth.logout') }}" class="inline-flex items-center gap-1.5 rounded-xl border-2 border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-extrabold text-rose-700 hover:bg-rose-100 transition">
+          <i class="ph-bold ph-sign-out"></i> Выйти
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <div id="teacher-profile-toast" class="hidden rounded-2xl border-2 px-4 py-3 text-sm font-bold"></div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+    <!-- Left 2 cols: Profile, Subjects, Timezone & Payout Details -->
+    <form id="teacher-profile-form" class="lg:col-span-2 rounded-[28px] border-2 border-slate-200/90 bg-white p-5 sm:p-7 shadow-[0_6px_0_#E2E8F0] space-y-5">
+      <div class="flex items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-black text-slate-900">Профессиональный профиль и предметы</h2>
+          <p class="text-xs font-semibold text-slate-500">Эти данные используются в приглашениях учеников, расписании и карточке преподавателя.</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <label class="block text-xs font-extrabold text-slate-700">
+          ФИО / Отображаемое имя
+          <input type="text" name="full_name" value="{{ target_user.full_name or '' }}" maxlength="120"
+                 placeholder="Например: Анна Морозова"
+                 class="mt-1.5 w-full rounded-xl border-2 border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none">
+        </label>
+        <label class="block text-xs font-extrabold text-slate-700">
+          Специализация
+          <input type="text" name="specialization" value="{{ teacher_profile.specialization or '' if teacher_profile else '' }}" maxlength="180"
+                 placeholder="Например: ЕГЭ и ОГЭ по математике / информатике"
+                 class="mt-1.5 w-full rounded-xl border-2 border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none">
+        </label>
+      </div>
+
+      <div>
+        <div class="text-xs font-extrabold text-slate-700 mb-2">Преподаваемые предметы и экзамены</div>
+        <div class="flex flex-wrap gap-2" id="teacher-subjects-picker">
+          {% for subj in available_subjects %}
+          {% set is_checked = subj in selected_subjects %}
+          <label class="cursor-pointer select-none">
+            <input type="checkbox" name="subjects" value="{{ subj }}" class="sr-only peer" {% if is_checked %}checked{% endif %}>
+            <span class="inline-flex items-center gap-1.5 rounded-xl border-2 px-3 py-1.5 text-xs font-extrabold transition
+                         border-slate-200 bg-slate-50 text-slate-700
+                         peer-checked:border-indigo-500 peer-checked:bg-indigo-50 peer-checked:text-indigo-700">
+              <i class="ph-bold ph-book-open"></i> {{ subj }}
+            </span>
+          </label>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <label class="block text-xs font-extrabold text-slate-700">
+          Часовой пояс
+          <select name="timezone" class="mt-1.5 w-full rounded-xl border-2 border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none">
+            {% for tz_val, tz_label in timezone_choices %}
+            <option value="{{ tz_val }}" {% if tz_val == current_timezone %}selected{% endif %}>{{ tz_label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="block text-xs font-extrabold text-slate-700">
+          Опыт преподавания (лет)
+          <input type="number" name="experience_years" min="0" max="60" value="{{ teacher_profile.experience_years or 0 if teacher_profile else 0 }}"
+                 class="mt-1.5 w-full rounded-xl border-2 border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none">
+        </label>
+        <label class="block text-xs font-extrabold text-slate-700">
+          Базовая ставка (₽ / занятие)
+          <input type="number" name="default_rate_rub" min="0" max="100000" value="{{ teacher_profile.default_rate_rub if teacher_profile and teacher_profile.default_rate_rub is not none else '' }}"
+                 placeholder="Например: 2000"
+                 class="mt-1.5 w-full rounded-xl border-2 border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none">
+        </label>
+      </div>
+
+      <label class="block text-xs font-extrabold text-slate-700">
+        Образование / ВУЗ
+        <input type="text" name="university" value="{{ teacher_profile.university or '' if teacher_profile else '' }}" maxlength="180"
+               placeholder="Например: МГУ / НГУ / ТГУ"
+               class="mt-1.5 w-full rounded-xl border-2 border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none">
+      </label>
+
+      <label class="block text-xs font-extrabold text-slate-700">
+        О себе (для учеников и родителей)
+        <textarea name="bio" rows="3" maxlength="1500"
+                  placeholder="Расскажите о подходе к подготовке и результатах учеников..."
+                  class="mt-1.5 w-full rounded-xl border-2 border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none">{{ teacher_profile.bio or '' if teacher_profile else '' }}</textarea>
+      </label>
+
+      <label class="block text-xs font-extrabold text-slate-700">
+        Реквизиты и условия оплаты
+        <textarea name="payout_details" rows="2" maxlength="1000"
+                  placeholder="Например: СБП по номеру / реквизиты или правила переноса занятий"
+                  class="mt-1.5 w-full rounded-xl border-2 border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none">{{ teacher_profile.payout_details or '' if teacher_profile else '' }}</textarea>
+      </label>
+
+      <div class="pt-1 flex justify-end">
+        <button type="submit" id="btn-save-teacher-profile"
+                class="inline-flex items-center gap-2 rounded-xl border-b-4 border-indigo-800 bg-indigo-600 px-5 py-2.5 text-sm font-black text-white hover:bg-indigo-500 active:translate-y-0.5 transition cursor-pointer">
+          <i class="ph-bold ph-floppy-disk"></i> Сохранить профиль
+        </button>
+      </div>
+    </form>
+
+    <!-- Right col: Telegram + Notifications + Quick Student Invite -->
+    <div class="space-y-6">
+
+      <!-- Telegram & Notifications -->
+      <section id="telegram" class="rounded-[28px] border-2 border-slate-200/90 bg-white p-5 sm:p-6 shadow-[0_6px_0_#E2E8F0] space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-base font-black text-slate-900">Telegram и уведомления</h2>
+          <span class="rounded-full px-2.5 py-0.5 text-[11px] font-extrabold {{ 'bg-emerald-50 text-emerald-700 border border-emerald-200' if tg_connected else 'bg-slate-100 text-slate-600' }}">
+            {{ 'Подключён' if tg_connected else 'Не подключён' }}
+          </span>
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          {% if not tg_connected %}
+          <button type="button" id="btn-tg-gen-code" onclick="generateTeacherTgCode()"
+                  class="inline-flex items-center gap-1.5 rounded-xl border-b-[3px] border-indigo-800 bg-indigo-600 px-3.5 py-2 text-xs font-black text-white hover:bg-indigo-500 transition cursor-pointer">
+            <i class="ph-bold ph-link"></i> Подключить Telegram
+          </button>
+          {% else %}
+          <button type="button" id="btn-tg-gen-code" onclick="generateTeacherTgCode()"
+                  class="inline-flex items-center gap-1.5 rounded-xl border-2 border-slate-200 bg-white px-3 py-1.5 text-xs font-extrabold text-slate-700 hover:bg-slate-50 transition cursor-pointer">
+            <i class="ph-bold ph-arrows-clockwise"></i> Переподключить
+          </button>
+          <button type="button" onclick="unlinkTeacherTg()"
+                  class="inline-flex items-center gap-1.5 rounded-xl border-2 border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-extrabold text-rose-700 hover:bg-rose-100 transition cursor-pointer">
+            <i class="ph-bold ph-link-break"></i> Отвязать
+          </button>
+          {% endif %}
+        </div>
+
+        <div id="tg-code-box" class="hidden rounded-2xl border-2 border-sky-200 bg-sky-50 p-3.5 space-y-2">
+          <div class="text-xs font-bold text-sky-900">Отправьте этот код боту {% if tg_bot_username %}@{{ tg_bot_username }}{% else %}BooStudy{% endif %}:</div>
+          <div class="flex items-center justify-between gap-2">
+            <code id="tg-code-val" class="rounded-lg bg-white border border-sky-200 px-3 py-1 font-mono text-base font-black tracking-widest text-sky-700 select-all"></code>
+            <a id="tg-deep-link" href="#" target="_blank" rel="noopener" class="hidden rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-black text-white hover:bg-sky-500">Открыть бота</a>
+          </div>
+        </div>
+
+        <!-- Tactile iOS Notification Switches -->
+        <div class="space-y-3 pt-2 border-t border-slate-100">
+          {% set notif_items = [
+            ('tg_notify_homework_submitted', 'Сдача ДЗ учениками', teacher_notif_prefs.get('tg_notify_homework_submitted', True)),
+            ('tg_notify_lesson_reminder', 'Напоминания о ближайших уроках', teacher_notif_prefs.get('tg_notify_lesson_reminder', True)),
+            ('tg_notify_parent_requests', 'Обращения родителей и переносы', teacher_notif_prefs.get('tg_notify_parent_requests', True)),
+            ('tg_notify_daily_digest', 'Утренний дайджест расписания', teacher_notif_prefs.get('tg_notify_daily_digest', True)),
+          ] %}
+          {% for key, label, enabled in notif_items %}
+          <label class="flex items-center justify-between gap-3 cursor-pointer">
+            <span class="text-xs font-bold text-slate-700">{{ label }}</span>
+            <span class="relative inline-flex items-center">
+              <input type="checkbox" class="sr-only peer teacher-notif-switch" data-pref-key="{{ key }}" {% if enabled %}checked{% endif %}>
+              <span class="h-6 w-11 rounded-full bg-slate-200 peer-checked:bg-indigo-600 transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow-sm after:transition-transform peer-checked:after:translate-x-5"></span>
+            </span>
+          </label>
+          {% endfor %}
+        </div>
+
+        <div class="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+          <label class="block text-[11px] font-extrabold text-slate-600">
+            Тихие часы с
+            <input type="time" id="teacher-quiet-start" value="{{ quiet_hours_start or '22:00' }}"
+                   class="mt-1 w-full rounded-xl border-2 border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-800">
+          </label>
+          <label class="block text-[11px] font-extrabold text-slate-600">
+            Тихие часы до
+            <input type="time" id="teacher-quiet-end" value="{{ quiet_hours_end or '08:00' }}"
+                   class="mt-1 w-full rounded-xl border-2 border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-800">
+          </label>
+        </div>
+
+        <button type="button" onclick="saveTeacherNotifPrefs()"
+                class="w-full rounded-xl border-2 border-slate-200 bg-slate-50 py-2 text-xs font-extrabold text-slate-700 hover:bg-slate-100 transition cursor-pointer">
+          Сохранить настройки уведомлений
+        </button>
+      </section>
+
+      <!-- Quick Student Invite Card -->
+      <section class="rounded-[28px] border-2 border-slate-200/90 bg-white p-5 sm:p-6 shadow-[0_6px_0_#E2E8F0] space-y-3.5">
+        <div>
+          <h2 class="text-base font-black text-slate-900">Пригласить ученика</h2>
+          <p class="text-xs font-semibold text-slate-500">Сгенерируйте персональную ссылку — ученик автоматически привяжется к вам и выбранному предмету.</p>
+        </div>
+        <label class="block text-xs font-extrabold text-slate-700">
+          Предмет / курс
+          <select id="profile-invite-subject" class="mt-1 w-full rounded-xl border-2 border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900">
+            {% for subj in available_subjects %}
+            <option value="{{ subj }}" {% if selected_subjects and subj == selected_subjects[0] %}selected{% endif %}>{{ subj }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <button type="button" onclick="generateProfileStudentInvite()"
+                class="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border-b-[3px] border-emerald-700 bg-emerald-600 py-2.5 text-xs font-black text-white hover:bg-emerald-500 transition cursor-pointer">
+          <i class="ph-bold ph-user-plus"></i> Создать ссылку-приглашение
+        </button>
+        <div id="profile-invite-result" class="hidden space-y-2">
+          <input id="profile-invite-url" type="text" readonly class="w-full rounded-xl border-2 border-slate-200 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-800 select-all">
+          <button type="button" onclick="copyProfileInviteUrl()" class="w-full rounded-xl border-2 border-indigo-200 bg-indigo-50 py-1.5 text-xs font-extrabold text-indigo-700 hover:bg-indigo-100 cursor-pointer">
+            Скопировать ссылку
+          </button>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  function csrfHeaders() {
+    const token = document.querySelector('meta[name="csrf-token"]')?.content || '';
+    return { 'Content-Type': 'application/json', 'X-CSRFToken': token };
+  }
+  function showToast(msg, ok) {
+    const el = document.getElementById('teacher-profile-toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.className = 'rounded-2xl border-2 px-4 py-3 text-sm font-bold ' + (ok
+      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+      : 'border-rose-200 bg-rose-50 text-rose-800');
+    el.classList.remove('hidden');
+    setTimeout(() => el.classList.add('hidden'), 4500);
+  }
+
+  const form = document.getElementById('teacher-profile-form');
+  if (form) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(form);
+      const subjects = fd.getAll('subjects');
+      const payload = {
+        full_name: fd.get('full_name') || '',
+        specialization: fd.get('specialization') || '',
+        timezone: fd.get('timezone') || 'Europe/Moscow',
+        experience_years: fd.get('experience_years') || 0,
+        default_rate_rub: fd.get('default_rate_rub') || null,
+        university: fd.get('university') || '',
+        bio: fd.get('bio') || '',
+        payout_details: fd.get('payout_details') || '',
+        subjects: subjects,
+      };
+      try {
+        const resp = await fetch('/api/teacher/profile/update', {
+          method: 'POST',
+          headers: csrfHeaders(),
+          body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        if (resp.ok && (data.status === 'success' || data.success)) {
+          showToast('Профиль преподавателя сохранён.', true);
+        } else {
+          showToast(data.message || data.error || 'Не удалось сохранить профиль.', false);
+        }
+      } catch (err) {
+        showToast('Ошибка сети при сохранении профиля.', false);
+      }
+    });
+  }
+
+  window.generateTeacherTgCode = async function() {
+    try {
+      const resp = await fetch('/api/telegram/link-code', { method: 'POST', headers: csrfHeaders() });
+      const data = await resp.json();
+      if (resp.ok && (data.code || data.link_code)) {
+        document.getElementById('tg-code-val').textContent = data.code || data.link_code;
+        const dl = document.getElementById('tg-deep-link');
+        if (data.deep_link && dl) {
+          dl.href = data.deep_link;
+          dl.classList.remove('hidden');
+        }
+        document.getElementById('tg-code-box').classList.remove('hidden');
+      } else {
+        showToast(data.error || data.message || 'Не удалось получить код Telegram.', false);
+      }
+    } catch (e) {
+      showToast('Ошибка соединения при генерации кода Telegram.', false);
+    }
+  };
+
+  window.unlinkTeacherTg = async function() {
+    try {
+      const resp = await fetch('/api/telegram/unlink', { method: 'POST', headers: csrfHeaders() });
+      if (resp.ok) {
+        showToast('Telegram отвязан. Обновите страницу при необходимости.', true);
+      } else {
+        showToast('Не удалось отвязать Telegram.', false);
+      }
+    } catch (e) {
+      showToast('Ошибка сети при отвязке Telegram.', false);
+    }
+  };
+
+  window.saveTeacherNotifPrefs = async function() {
+    const prefs = {};
+    document.querySelectorAll('.teacher-notif-switch').forEach((el) => {
+      prefs[el.dataset.prefKey] = !!el.checked;
+    });
+    const payload = {
+      notification_prefs: prefs,
+      quiet_hours_start: document.getElementById('teacher-quiet-start')?.value || '',
+      quiet_hours_end: document.getElementById('teacher-quiet-end')?.value || '',
+    };
+    try {
+      const resp = await fetch('/api/teacher/profile/update', {
+        method: 'POST',
+        headers: csrfHeaders(),
+        body: JSON.stringify(payload),
+      });
+      if (resp.ok) {
+        showToast('Настройки уведомлений сохранены.', true);
+      } else {
+        showToast('Не удалось сохранить настройки уведомлений.', false);
+      }
+    } catch (e) {
+      showToast('Ошибка сети при сохранении уведомлений.', false);
+    }
+  };
+
+  window.generateProfileStudentInvite = async function() {
+    const subject = document.getElementById('profile-invite-subject')?.value || '';
+    try {
+      const resp = await fetch('/api/teacher/invites/generate', {
+        method: 'POST',
+        headers: csrfHeaders(),
+        body: JSON.stringify({ subject }),
+      });
+      const data = await resp.json();
+      if (resp.ok && data.invite_url) {
+        document.getElementById('profile-invite-url').value = data.invite_url;
+        document.getElementById('profile-invite-result').classList.remove('hidden');
+        showToast('Ссылка-приглашение создана.', true);
+      } else {
+        showToast(data.message || data.error || 'Не удалось создать ссылку.', false);
+      }
+    } catch (e) {
+      showToast('Ошибка сети при создании ссылки.', false);
+    }
+  };
+
+  window.copyProfileInviteUrl = function() {
+    const inp = document.getElementById('profile-invite-url');
+    if (inp && inp.value) {
+      navigator.clipboard.writeText(inp.value);
+      showToast('Ссылка скопирована в буфер обмена.', true);
+    }
+  };
+})();
+</script>
+{% endblock %}

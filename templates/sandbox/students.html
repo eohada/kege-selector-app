@@ -500,8 +500,18 @@
     async function fetchInviteUrl() {
         const input = document.getElementById('invite-url-input');
         if (!input) return;
+        const subjectEl = document.getElementById('invite-subject-select');
+        const subject = subjectEl ? subjectEl.value : '';
         try {
-            const resp = await fetch('/api/teacher/invites/generate', { method: 'POST' });
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
+            const resp = await fetch('/api/teacher/invites/generate', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': csrfToken
+                },
+                body: JSON.stringify({ subject })
+            });
             if (resp.ok) {
                 const data = await resp.json();
                 if (data.invite_url) {

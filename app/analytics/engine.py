@@ -515,9 +515,21 @@ class AnalyticsEngine:
         course = Course.query.get(course_id)
         if not course:
             return None
+        if getattr(course, 'subject_id', None):
+            subj = Subject.query.get(course.subject_id)
+            if subj:
+                return subj
+        slug = (course.slug or '').strip().lower()
+        exact = Subject.query.filter_by(slug=slug).first()
+        if exact:
+            return exact
         slug_map = {'ege_informatics': 'kege', 'oge_informatics': 'oge'}
-        subject_slug = slug_map.get((course.slug or '').strip(), 'kege')
-        return Subject.query.filter_by(slug=subject_slug).first()
+        mapped_slug = slug_map.get(slug)
+        if mapped_slug:
+            subj = Subject.query.filter_by(slug=mapped_slug).first()
+            if subj:
+                return subj
+        return Subject.query.filter_by(slug='kege').first()
 
     @classmethod
     def predict_exam_score(cls, user_id: int, subject_id: int | None = None, course_id: int | None = None) -> float:

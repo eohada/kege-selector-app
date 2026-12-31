@@ -1525,12 +1525,22 @@ def register_student_invite(token: str):
             db.session.add(profile)
 
             teacher_id = teacher.id if teacher else None
+            resolved_subject = (getattr(invite, 'subject', None) or '').strip()
+            if not resolved_subject and teacher:
+                tp = getattr(teacher, 'teacher_profile', None)
+                if tp and hasattr(tp, 'get_subjects_list') and tp.get_subjects_list():
+                    resolved_subject = tp.get_subjects_list()[0]
+                elif tp and getattr(tp, 'specialization', None):
+                    resolved_subject = str(tp.specialization).strip()
+            resolved_subject = (resolved_subject or 'Информатика')[:120]
+
             student_profile = Student(
                 name=full_name or username,
                 user_id=new_user.id,
                 is_active=True,
                 email=email if email else None,
-                mentor_id=teacher_id
+                mentor_id=teacher_id,
+                category=resolved_subject,
             )
             db.session.add(student_profile)
             db.session.flush()
@@ -1540,7 +1550,7 @@ def register_student_invite(token: str):
                 if not existing_ts:
                     ts = TeacherStudent(teacher_id=teacher_id, student_id=new_user.id, status='active')
                     db.session.add(ts)
-                enrollment = Enrollment(tutor_id=teacher_id, student_id=new_user.id, subject='Информатика', status='active')
+                enrollment = Enrollment(tutor_id=teacher_id, student_id=new_user.id, subject=resolved_subject, status='active')
                 db.session.add(enrollment)
 
             _record_registration_consents(new_user.id, agree_analytics=agree_analytics)

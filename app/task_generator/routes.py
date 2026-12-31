@@ -942,7 +942,7 @@ def _task_to_payload(task: Tasks, target_user_id: int | None = None):
         'difficulty_level': task.difficulty_level,
         'solution': getattr(TaskSolution.query.filter_by(task_id=task.task_id).first(), 'solution_text', None),
         'course_id': task.course_id,
-        'can_edit': bool(getattr(task, 'bank_category', 'exam') == 'python_practice' or (task.bank_origin == 'manual' and task.created_by_id == getattr(current_user, 'id', None)) or getattr(current_user, 'is_admin', lambda: False)()),
+        'can_edit': bool((task.bank_origin == 'manual' and task.created_by_id == getattr(current_user, 'id', None)) or getattr(current_user, 'is_creator', lambda: False)() or getattr(current_user, 'is_admin', lambda: False)()),
     }
     from app.utils.kege_triple import is_kege_triple_task, parse_triple_answer
     if is_kege_triple_task(task):
@@ -1253,6 +1253,14 @@ def task_generator_bank_picker_list():
         bq = bq.filter(or_(Tasks.content_html.ilike(f'%{search_query}%'), Tasks.source_prototype.in_(matched_keys)))
     if only_my:
         bq = bq.filter(Tasks.bank_origin == 'manual', Tasks.created_by_id == current_user.id)
+    elif not (getattr(current_user, 'is_creator', lambda: False)() or getattr(current_user, 'is_admin', lambda: False)()):
+        bq = bq.filter(
+            or_(
+                Tasks.bank_origin != 'manual',
+                Tasks.bank_origin.is_(None),
+                Tasks.created_by_id == current_user.id,
+            )
+        )
     only_bookmarked = str(data.get('only_bookmarked') or '').lower() in ('true', '1', 'yes')
     if only_bookmarked:
         bq = bq.join(TaskBookmark, TaskBookmark.task_id == Tasks.task_id).filter(TaskBookmark.user_id == current_user.id)
@@ -1405,7 +1413,7 @@ def task_generator_bank_picker_list():
             'title': thematic.get(t.source_prototype, {}).get('title') or (f"Задание №{t.task_number}" if t.task_number else 'Номер не размечен'),
             'attached_files': normalize_task_attachments(getattr(t, 'attached_files', None)),
             'can_manage': bool(getattr(current_user, 'is_creator', lambda: False)() or getattr(current_user, 'is_admin', lambda: False)()),
-            'can_edit': bool(getattr(t, 'bank_category', 'exam') == 'python_practice' or (getattr(t, 'bank_origin', None) == 'manual' and getattr(t, 'created_by_id', None) == current_user.id) or getattr(current_user, 'is_admin', lambda: False)()),
+            'can_edit': bool((getattr(t, 'bank_origin', None) == 'manual' and getattr(t, 'created_by_id', None) == current_user.id) or getattr(current_user, 'is_creator', lambda: False)() or getattr(current_user, 'is_admin', lambda: False)()),
             'student_task_mmr': None if getattr(t, 'bank_category', 'exam') == 'python_practice' else _get_user_task_mmr(target_user_id, getattr(t, 'task_number', None)),
             'content_html': prepare_task_content_html(normalize_task_content_assets(getattr(t, 'content_html', '') or '', getattr(t, 'attached_files', None), getattr(t, 'source_url', None))),
             'already_added': fully,

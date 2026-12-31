@@ -706,6 +706,17 @@ def generate_student_invite_api():
     ensure_invitelinks_schema()
 
     try:
+        payload = request.get_json(silent=True) or request.form or {}
+        req_subject = (payload.get('subject') or '').strip()[:120]
+        if not req_subject:
+            tp = getattr(current_user, 'teacher_profile', None)
+            if tp and hasattr(tp, 'get_subjects_list'):
+                subj_list = tp.get_subjects_list()
+                if subj_list:
+                    req_subject = subj_list[0][:120]
+            if not req_subject and tp and getattr(tp, 'specialization', None):
+                req_subject = str(tp.specialization).strip()[:120]
+
         raw_token = secrets.token_urlsafe(32)
         token_hash = hashlib.sha256(raw_token.encode('utf-8')).hexdigest()
         expires_at = moscow_now() + timedelta(days=7)
@@ -716,7 +727,8 @@ def generate_student_invite_api():
             role='student',
             teacher_id=current_user.id,
             created_by_user_id=current_user.id,
-            expires_at=expires_at
+            expires_at=expires_at,
+            subject=req_subject or None,
         )
         db.session.add(invite)
         db.session.commit()
@@ -730,6 +742,7 @@ def generate_student_invite_api():
             'token': raw_token,
             'invite_code': raw_token,
             'invite_url': invite_url,
+            'subject': invite.subject or '',
             'expires_at': expires_at.strftime('%d.%m.%Y %H:%M'),
             'message': 'Ссылка-приглашение для ученика успешно создана'
         }), 200

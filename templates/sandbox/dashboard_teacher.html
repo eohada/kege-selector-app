@@ -98,6 +98,33 @@
     </aside>
   </div>
 
+  {% if onboarding_checklist and onboarding_checklist.show %}
+  <section class="rounded-[24px] border-2 border-indigo-200/80 bg-white p-5 shadow-[0_5px_0_#E0E7FF] mb-5" id="teacherOnboardingChecklist" aria-label="Чек-лист быстрого старта">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+      <div>
+        <h2 class="text-base sm:text-lg font-black text-slate-900">Чек-лист быстрого старта</h2>
+        <p class="text-xs font-semibold text-slate-500">Выполнено {{ onboarding_checklist.completed }} из {{ onboarding_checklist.total }} шагов для комфортного старта работы.</p>
+      </div>
+      <span class="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 border border-indigo-200 px-3 py-1 text-xs font-extrabold text-indigo-700 self-start sm:self-auto">
+        {{ onboarding_checklist.completed }}/{{ onboarding_checklist.total }}
+      </span>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      {% for stp in onboarding_checklist.steps %}
+      <a href="{{ stp.url }}" class="flex flex-col justify-between gap-3 rounded-2xl border-2 p-3.5 transition {{ 'border-emerald-200 bg-emerald-50/50' if stp.done else 'border-slate-200 bg-slate-50/70 hover:border-indigo-300 hover:bg-white' }}">
+        <div class="flex items-start gap-2.5">
+          <span class="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full {{ 'bg-emerald-600 text-white' if stp.done else 'border-2 border-slate-300 bg-white text-slate-400' }}">
+            <i class="ph-bold {{ 'ph-check' if stp.done else 'ph-circle' }} text-[11px]"></i>
+          </span>
+          <span class="text-xs font-extrabold {{ 'text-emerald-900 line-through' if stp.done else 'text-slate-800' }}">{{ stp.title }}</span>
+        </div>
+        <span class="text-[11px] font-black {{ 'text-emerald-700' if stp.done else 'text-indigo-600' }}">{{ 'Готово' if stp.done else stp.cta }} &rarr;</span>
+      </a>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
   <section class="bs-dashboard-metrics bs-teacher-metrics" aria-label="Ключевые показатели">
     <a href="/teacher/students" class="bs-dashboard-metric bs-hover-lift bs-metric-indigo">
       <div class="bs-dashboard-metric-head"><span class="bs-dashboard-metric-icon"><i class="ph ph-users-three"></i></span><span class="bs-badge bs-status-completed">{{ kpi.students_delta }}</span></div><span class="bs-teacher-mini-bars is-indigo" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b></span>
