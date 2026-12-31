@@ -280,7 +280,7 @@ def run_e2e_diagnostics():
         }
 
         function parseRgb(colorStr) {
-            const match = colorStr.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+            const match = colorStr.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/);
             if (!match) return [15, 23, 42];
             return [parseInt(match[1]), parseInt(match[2]), parseInt(match[3])];
         }

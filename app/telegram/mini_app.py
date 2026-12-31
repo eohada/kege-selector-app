@@ -133,16 +133,16 @@ def _external_base_url() -> str:
 
 def _lesson_room_url(lesson_id: int) -> str:
     try:
-        path = url_for('main.lesson_room', lesson_id=lesson_id)
+        path = url_for('lessons.lesson_interactive_room', lesson_id=lesson_id)
     except Exception:
-        path = f'/lesson_room/{lesson_id}'
+        path = f'/lesson/{lesson_id}/classroom'
     base = _external_base_url()
     if base:
         return base + path
     try:
-        return url_for('main.lesson_room', lesson_id=lesson_id, _external=True)
+        return url_for('lessons.lesson_interactive_room', lesson_id=lesson_id, _external=True)
     except Exception:
-        return f'/lesson_room/{lesson_id}'
+        return f'/lesson/{lesson_id}/classroom'
 
 
 def _profile_unlink_hint_url() -> str:

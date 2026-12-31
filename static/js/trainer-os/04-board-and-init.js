@@ -2728,11 +2728,14 @@
           link.click();
           setTimeout(() => URL.revokeObjectURL(link.href), 1000);
         });
-        dialog.querySelector('[data-action="discard"]').addEventListener('click', () => {
+        dialog.querySelector('[data-action="discard"]').addEventListener('click', async () => {
           const warning = dialog.dataset.legacyKey === 'true'
             ? 'Удалить всю старую локальную копию, включая другие файлы? Сначала сохраните нужные данные.'
             : 'Удалить локальный черновик? Убедитесь, что нужные строки перенесены в редактор.';
-          if (!window.confirm(warning)) return;
+          const ok = (window.BooLive && typeof window.BooLive.confirmDialog === 'function')
+            ? await window.BooLive.confirmDialog({ title: 'Удаление черновика', message: warning, confirmText: 'Удалить', danger: true })
+            : true;
+          if (!ok) return;
           try { localStorage.removeItem(dialog.dataset.draftKey); } catch (_) { return; }
           if (dialog.dataset.legacyKey === 'true') {
             document.getElementById('lesson-code-legacy-banner')?.remove();

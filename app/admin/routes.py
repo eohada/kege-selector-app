@@ -760,7 +760,7 @@ def sandbox_internal_user_tester_create():
         return jsonify({'success': True, 'created': True, 'user_id': user.id}), 200
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/sandbox-admin/user/<int:user_id>/set-password', methods=['POST'])
@@ -786,7 +786,7 @@ def sandbox_internal_user_set_password(user_id):
         return jsonify({'success': True}), 200
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/sandbox-admin/user/<int:user_id>/toggle-active', methods=['POST'])
@@ -807,7 +807,7 @@ def sandbox_internal_user_toggle_active(user_id):
         return jsonify({'success': True, 'is_active': bool(user.is_active)}), 200
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/sandbox-admin/user/<int:user_id>/delete', methods=['POST'])
@@ -828,7 +828,7 @@ def sandbox_internal_user_delete(user_id):
         return jsonify({'success': True}), 200
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/sandbox-admin/tester-entity', methods=['POST'])
@@ -854,7 +854,7 @@ def sandbox_internal_tester_entity_create():
         return jsonify({'success': True, 'tester_id': tester.tester_id}), 200
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/sandbox-admin/tester-entity/<tester_id>/toggle-active', methods=['POST'])
@@ -872,7 +872,7 @@ def sandbox_internal_tester_entity_toggle_active(tester_id):
         return jsonify({'success': True, 'is_active': bool(tester.is_active)}), 200
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/sandbox-admin/tester-entity/<tester_id>/delete', methods=['POST'])
@@ -890,7 +890,7 @@ def sandbox_internal_tester_entity_delete(tester_id):
         return jsonify({'success': True}), 200
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 @admin_bp.route('/admin-audit')
 @login_required
@@ -1569,7 +1569,7 @@ def toggle_preparation_mode():
     except Exception as e:
         logger.error(f'Ошибка при переключении режима подготовки: {e}', exc_info=True)
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json or request.accept_mimetypes.accept_json:
-            return jsonify({'success': False, 'message': f'Ошибка при переключении: {str(e)}'}), 500
+            return jsonify({'success': False, 'message': 'Ошибка при переключении'}), 500
         flash(f'Ошибка при переключении: {str(e)}', 'error')
 
     return redirect(url_for('admin.diagnostics'))
@@ -1609,7 +1609,7 @@ def update_preparation_mode_settings():
     except Exception as e:
         logger.error(f'Ошибка при обновлении настроек режима подготовки: {e}', exc_info=True)
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json or request.accept_mimetypes.accept_json:
-            return jsonify({'success': False, 'message': str(e)}), 500
+            return jsonify({'success': False, 'message': 'Внутренняя ошибка сервера'}), 500
         flash(f'Ошибка при сохранении настроек: {str(e)}', 'error')
 
     return redirect(url_for('admin.diagnostics'))
@@ -1963,7 +1963,7 @@ def admin_topic_create():
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error creating topic: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 @admin_bp.route('/admin/topics/<int:topic_id>/edit', methods=['POST'])
 @login_required
@@ -1992,7 +1992,7 @@ def admin_topic_edit(topic_id):
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error editing topic: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 @admin_bp.route('/admin/topics/<int:topic_id>/delete', methods=['POST'])
 @login_required
@@ -2020,7 +2020,7 @@ def admin_topic_delete(topic_id):
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error deleting topic: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 def _normalize_tg_handle(raw_handle: str | None) -> str:
@@ -2759,7 +2759,7 @@ def admin_users_graph_data():
         })
     except Exception as e:
         logger.error(f"Error in admin_users_graph_data: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/admin/api/family-ties/<int:tie_id>', methods=['POST', 'DELETE'])
@@ -2791,7 +2791,7 @@ def admin_api_family_tie_manage(tie_id: int):
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in admin_api_family_tie_manage: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/admin/api/enrollments/<int:enrollment_id>', methods=['POST', 'DELETE'])
@@ -2827,7 +2827,7 @@ def admin_api_enrollment_manage(enrollment_id: int):
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in admin_api_enrollment_manage: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/admin/api/family-ties', methods=['POST'])
@@ -2895,7 +2895,7 @@ def admin_api_family_tie_create():
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in admin_api_family_tie_create: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/admin/api/enrollments', methods=['POST'])
@@ -2963,7 +2963,7 @@ def admin_api_enrollment_create():
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in admin_api_enrollment_create: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/admin/users/<int:user_id>/family-tie/add', methods=['POST'])
@@ -3803,7 +3803,7 @@ def admin_task_topics(task_id):
         except Exception as e:
             db.session.rollback()
             logger.error(f"Error updating task topics: {e}", exc_info=True)
-            return jsonify({'success': False, 'error': str(e)}), 500
+            return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
     
     all_topics = Topic.query.order_by(Topic.name).all()
     current_topic_ids = {t.topic_id for t in task.topics} if task.topics else set()
@@ -4227,7 +4227,7 @@ def admin_create_test_case():
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error creating test case: {e}")
-        return jsonify({'success': False, 'message': f'Ошибка сохранения тест-кейса: {str(e)}'}), 500
+        return jsonify({'success': False, 'message': 'Ошибка сохранения тест-кейса'}), 500
 
 
 @admin_bp.route('/admin/qa/bug-reports/<int:bug_id>/status', methods=['POST'])
@@ -4254,10 +4254,10 @@ def admin_update_bug_report_status(bug_id):
         return jsonify({'success': True, 'status': new_status, 'message': f'Статус баг-репорта #{bug_id} обновлен на [{new_status}]'})
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'message': f'Ошибка обновления: {str(e)}'}), 500
+        return jsonify({'success': False, 'message': 'Ошибка обновления'}), 500
 
 
-@admin_bp.route('/admin/tester-entities', methods=['GET'])
+@admin_bp.route('/admin/tester-entities/v2', methods=['GET'])
 @login_required
 def admin_tester_entities_page():
     """Раздел 5: Симуляторы / QA Тренажеры"""
@@ -4268,7 +4268,7 @@ def admin_tester_entities_page():
     return render_template('sandbox/admin/tester_entities.html', entities=entities)
 
 
-@admin_bp.route('/admin/topics', methods=['GET'])
+@admin_bp.route('/admin/topics/v2', methods=['GET'])
 @login_required
 def admin_topics_page():
     """Раздел 6: Темы задач"""

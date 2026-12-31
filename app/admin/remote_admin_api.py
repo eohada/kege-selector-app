@@ -465,7 +465,7 @@ def remote_admin_api_username_available():
         return jsonify({'available': True, 'username': username})
     except Exception as e:
         logger.error(f"Error in username-available: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/platform-id-available', methods=['GET'])
@@ -489,7 +489,7 @@ def remote_admin_api_platform_id_available():
         return jsonify({'available': existing is None, 'platform_id': raw})
     except Exception as e:
         logger.error(f"Error in platform-id-available: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/numeric-id-available', methods=['GET'])
@@ -512,7 +512,7 @@ def remote_admin_api_numeric_id_available():
         return jsonify({'available': existing is None, 'numeric_id': raw})
     except Exception as e:
         logger.error(f"Error in numeric-id-available: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/users', methods=['GET', 'POST'])
@@ -862,7 +862,7 @@ def remote_admin_api_users_graph():
         })
     except Exception as e:
         logger.error(f"Error in remote_admin_api_users_graph: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/family-ties/<int:tie_id>', methods=['POST', 'DELETE'])
@@ -909,7 +909,7 @@ def remote_admin_api_family_tie_manage(tie_id: int):
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in remote_admin_api_family_tie_manage: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/enrollments/<int:enrollment_id>', methods=['POST', 'DELETE'])
@@ -959,7 +959,7 @@ def remote_admin_api_enrollment_manage(enrollment_id: int):
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in remote_admin_api_enrollment_manage: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/family-ties', methods=['POST'])
@@ -1038,7 +1038,7 @@ def remote_admin_api_family_tie_create():
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in remote_admin_api_family_tie_create: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/enrollments', methods=['POST'])
@@ -1106,7 +1106,7 @@ def remote_admin_api_enrollment_create():
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in remote_admin_api_enrollment_create: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/tasks/formator', methods=['GET'])
@@ -1883,7 +1883,7 @@ def remote_admin_api_testers():
             
     except Exception as e:
         logger.error(f"Error in remote_admin_api_testers: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/testers/<int:tester_id>', methods=['POST', 'DELETE'])
@@ -1932,7 +1932,7 @@ def remote_admin_api_tester(tester_id):
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in remote_admin_api_tester: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/permissions', methods=['GET', 'POST'])
@@ -2062,7 +2062,7 @@ def remote_admin_api_permissions():
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in remote_admin_api_permissions: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/support/tickets', methods=['GET'])
@@ -2396,7 +2396,7 @@ def remote_admin_api_bot_admin_add():
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in remote_admin_api_bot_admin_add: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/bot/admins/<int:admin_id>/toggle', methods=['POST'])
@@ -2414,7 +2414,7 @@ def remote_admin_api_bot_admin_toggle(admin_id: int):
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in remote_admin_api_bot_admin_toggle: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/bot/admins/<int:admin_id>', methods=['DELETE'])
@@ -2432,7 +2432,7 @@ def remote_admin_api_bot_admin_delete(admin_id: int):
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in remote_admin_api_bot_admin_delete: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/bot/broadcast', methods=['POST'])
@@ -2631,7 +2631,7 @@ def remote_admin_api_bot_unlink():
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in remote_admin_api_bot_unlink: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/tariffs', methods=['GET'])
@@ -2658,7 +2658,7 @@ def remote_admin_api_tariffs():
         })
     except Exception as e:
         logger.error(f"Error in remote_admin_api_tariffs: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/task-solutions/stats', methods=['GET'])
@@ -2681,7 +2681,7 @@ def remote_admin_api_task_solutions_stats():
         }), 200
     except Exception as e:
         logger.exception('task-solutions stats failed')
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 def _html_to_plain_text(html: str, max_len: int = 200) -> str:
@@ -2804,7 +2804,7 @@ def remote_admin_api_task_solution_get(task_id: int):
         }), 200
     except Exception as e:
         logger.exception('task-solution get failed')
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/task-solutions', methods=['GET'])
@@ -2849,7 +2849,7 @@ def remote_admin_api_task_solutions_list():
         }), 200
     except Exception as e:
         logger.exception('task-solutions list failed')
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/sync-reference-prototypes', methods=['POST'])
@@ -2874,7 +2874,7 @@ def remote_admin_api_sync_reference_prototypes():
     except Exception as e:
         logger.exception('sync-reference-prototypes failed')
         db.session.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/internal/remote-admin/api/create-pack', methods=['POST'])
@@ -3056,7 +3056,7 @@ def remote_admin_api_create_pack():
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in remote_admin_api_create_pack: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 def _generate_username(name: str, role: str) -> str:

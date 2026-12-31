@@ -307,7 +307,7 @@ def trainer_llm_info():
         from services.trainer.llm.providers import get_llm_info
         return jsonify({'success': True, 'llm': get_llm_info()})
     except Exception as e:
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @trainer_bp.route('/internal/trainer/llm/diagnose', methods=['GET'])
@@ -406,7 +406,7 @@ def trainer_llm_ping():
             _audit_log_token_user(user, action='trainer_llm_ping', status='error', metadata={'error': str(e)[:500]})
         except Exception:
             pass
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @trainer_bp.route('/internal/trainer/llm/chat', methods=['POST'])
@@ -546,7 +546,7 @@ def trainer_llm_chat():
                 "LLM 403 diagnostic: gigachat_key_set=%s",
                 bool(gigachat_creds),
             )
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 def _get_hint_for_level(hints: list | None, level: int) -> str | None:

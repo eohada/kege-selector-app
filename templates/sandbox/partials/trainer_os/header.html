@@ -1,6 +1,6 @@
       {% if homework_mode %}
       <header class="lesson-os-system-bar homework-os-system-bar" aria-label="Панель домашней работы">
-        <div class="lesson-os-system-left"><a class="lesson-os-system-action" href="{{ homework_workspace.return_url or url_for('submissions.list_submissions') }}"><i class="ph-bold ph-arrow-left" aria-hidden="true"></i><span>{{ 'К уроку' if homework_workspace.return_to_lesson else 'К списку работ' }}</span></a></div>
+        <div class="lesson-os-system-left"><a class="lesson-os-system-action" href="{{ homework_workspace.return_url or url_for('assignments.assignments_list') }}"><i class="ph-bold ph-arrow-left" aria-hidden="true"></i><span>{{ 'К уроку' if homework_workspace.return_to_lesson else 'К списку работ' }}</span></a></div>
         <div class="lesson-os-system-center"><span class="lesson-os-brand-mark" aria-hidden="true"><i class="ph-bold ph-brain"></i></span><div class="lesson-os-system-title"><strong>{{ homework_workspace.assignment_title }}</strong><span>Домашняя OS · {{ homework_workspace.completed_task_count }} из {{ homework_workspace.task_count }} заданий</span></div></div>
         <div class="lesson-os-system-right">
           {% if review_mode %}

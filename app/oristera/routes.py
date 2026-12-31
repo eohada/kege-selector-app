@@ -164,6 +164,31 @@ def lesson_prep(lesson_id: int):
     ).get_or_404(lesson_id)
 
     student = lesson.student
+    uid = int(current_user.id)
+    is_privileged = bool(
+        getattr(current_user, "is_creator", lambda: False)()
+        or getattr(current_user, "is_admin", lambda: False)()
+        or getattr(current_user, "is_chief_admin", lambda: False)()
+        or str(getattr(current_user, "role", "") or "").strip().lower() in ("creator", "admin", "chief_admin")
+    )
+    allowed = is_privileged
+    if not allowed and student is not None:
+        if getattr(student, "user_id", None) and int(student.user_id) == uid:
+            allowed = True
+        elif getattr(student, "mentor_id", None) and int(student.mentor_id) == uid:
+            allowed = True
+        else:
+            from app.utils.relationship_scope import can_user_access_student
+            if can_user_access_student(current_user, student_user_id=getattr(student, "user_id", None), student_platform_id=getattr(student, "platform_id", None)):
+                allowed = True
+            elif getattr(student, "user_id", None):
+                from core.db_models import FamilyTie
+                tie = FamilyTie.query.filter_by(parent_id=uid, student_id=int(student.user_id), is_confirmed=True).first()
+                if tie is not None:
+                    allowed = True
+    if not allowed:
+        abort(403)
+
     teacher = None
     if student and getattr(student, "mentor_id", None):
         teacher = db.session.get(User, student.mentor_id)

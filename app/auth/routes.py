@@ -1211,7 +1211,7 @@ def profile_update():
             status='error',
             metadata={'error': str(e)}
         )
-        return jsonify({'success': False, 'error': f'Ошибка сохранения: {str(e)}'}), 500
+        return jsonify({'success': False, 'error': 'Ошибка сохранения'}), 500
 
 
 

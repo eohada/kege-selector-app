@@ -105,6 +105,100 @@ def upload_file():
     return jsonify({'success': True, 'files': results}), 200
 
 
+def _can_access_google_drive_file(user, safe_fid: str) -> bool:
+    """ACL check for /storage/google-drive/<file_id>: fail closed unless authorized."""
+    if not user or not getattr(user, 'is_authenticated', False):
+        return False
+    role = str(getattr(user, 'role', '') or '').strip().lower()
+    if (
+        role in ('creator', 'admin', 'chief_admin')
+        or getattr(user, 'is_creator', lambda: False)()
+        or getattr(user, 'is_admin', lambda: False)()
+        or getattr(user, 'is_chief_admin', lambda: False)()
+    ):
+        return True
+
+    from core.db_models import (
+        FamilyTie,
+        Lesson,
+        LibraryMaterial,
+        Student,
+        Submission,
+        Tasks,
+        TheoryBlock,
+    )
+    from sqlalchemy import or_, cast, String
+
+    pattern = f'%{safe_fid}%'
+    # 1. Shared educational task bank / theory assets
+    if Tasks.query.filter(
+        or_(
+            Tasks.content_html.ilike(pattern),
+            cast(Tasks.attached_files, String).ilike(pattern),
+        )
+    ).first() is not None:
+        return True
+    if TheoryBlock.query.filter(
+        or_(
+            TheoryBlock.content.ilike(pattern),
+            cast(TheoryBlock.pdf_path, String).ilike(pattern),
+        )
+    ).first() is not None:
+        return True
+
+    uid = int(user.id)
+    # 2. LibraryMaterial ownership / teacher-student visibility
+    mats = LibraryMaterial.query.filter(
+        or_(
+            cast(LibraryMaterial.file_path, String).ilike(pattern),
+            cast(LibraryMaterial.filename, String).ilike(pattern),
+        )
+    ).all()
+    if mats:
+        from app.realtime.events import _resolve_teacher_student_user_ids
+        for mat in mats:
+            if mat.teacher_id and int(mat.teacher_id) == uid:
+                return True
+            if mat.is_visible_to_students and mat.teacher_id:
+                allowed_uids = _resolve_teacher_student_user_ids(mat.teacher_id)
+                if uid in allowed_uids:
+                    return True
+                if role == 'parent':
+                    child_uids = {
+                        int(t.student_id)
+                        for t in FamilyTie.query.filter_by(parent_id=uid, is_confirmed=True).all()
+                        if t.student_id
+                    }
+                    if child_uids & allowed_uids:
+                        return True
+
+    # 3. Lesson materials attached to accessible lessons
+    lessons = Lesson.query.filter(
+        or_(
+            cast(Lesson.materials, String).ilike(pattern),
+            cast(Lesson.content, String).ilike(pattern),
+            cast(Lesson.homework, String).ilike(pattern),
+        )
+    ).all()
+    if lessons:
+        from app.utils.relationship_scope import can_user_access_student
+        for lesson in lessons:
+            st = lesson.student
+            if st is None:
+                continue
+            if getattr(st, 'user_id', None) and int(st.user_id) == uid:
+                return True
+            if getattr(st, 'mentor_id', None) and int(st.mentor_id) == uid:
+                return True
+            if can_user_access_student(user, student_user_id=getattr(st, 'user_id', None), student_platform_id=getattr(st, 'platform_id', None)):
+                return True
+            if role == 'parent' and getattr(st, 'user_id', None):
+                if FamilyTie.query.filter_by(parent_id=uid, student_id=int(st.user_id), is_confirmed=True).first():
+                    return True
+
+    return False
+
+
 @storage_bp.route('/google-drive/<file_id>', methods=['GET'])
 @login_required
 def serve_google_drive_file(file_id):
@@ -115,6 +209,9 @@ def serve_google_drive_file(file_id):
     safe_fid = "".join(c for c in file_id if c.isalnum() or c in ('_', '-'))
     if not safe_fid:
         abort(404)
+
+    if not _can_access_google_drive_file(current_user, safe_fid):
+        abort(403)
 
     cache_dir = os.path.join(storage.local_upload_dir or 'uploads', 'gdrive_cache')
     os.makedirs(cache_dir, exist_ok=True)

@@ -2206,7 +2206,7 @@ def register_lesson_socket(socketio, app=None) -> None:
                 g.pop('_login_user', None)
 
     @socketio.on("connect", namespace="/lesson")
-    def _on_connect():
+    def _on_connect(auth=None):
         _sync_socket_user()
         if not current_user.is_authenticated:
             return False

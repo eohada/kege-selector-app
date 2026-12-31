@@ -410,7 +410,7 @@ def sandbox_run_scenario(scenario_key: str):
     except Exception as exc:
         db.session.rollback()
         logger.error("Sandbox scenario %s error: %s", scenario_key, exc, exc_info=True)
-        return jsonify({"success": False, "error": str(exc)}), 500
+        return jsonify({"success": False, "error": "Внутренняя ошибка сервера"}), 500
 
 
 @qa_sandbox_bp.route("/qa/sandbox/time-travel", methods=["POST"])
@@ -441,7 +441,7 @@ def sandbox_time_travel():
         return jsonify({"success": True, **res})
     except Exception as exc:
         db.session.rollback()
-        return jsonify({"success": False, "error": str(exc)}), 500
+        return jsonify({"success": False, "error": "Внутренняя ошибка сервера"}), 500
 
 
 def _relative_label(dt) -> str:
@@ -549,7 +549,7 @@ def sandbox_reopen_submission(submission_id: int):
         return jsonify({"success": False, "error": str(exc)}), 404
     except Exception as exc:
         db.session.rollback()
-        return jsonify({"success": False, "error": str(exc)}), 500
+        return jsonify({"success": False, "error": "Внутренняя ошибка сервера"}), 500
 
 
 @qa_sandbox_bp.route("/qa/sandbox/tg-ping", methods=["POST"])
@@ -575,7 +575,7 @@ def sandbox_reset():
         return jsonify({"success": True, **res})
     except Exception as exc:
         db.session.rollback()
-        return jsonify({"success": False, "error": str(exc)}), 500
+        return jsonify({"success": False, "error": "Внутренняя ошибка сервера"}), 500
 
 
 @qa_sandbox_bp.route("/qa/sandbox/tg-outbox", methods=["GET"])
@@ -926,7 +926,7 @@ def qa_runs_create():
         return jsonify({"success": True, "run": serialize_test_run(run, include_results=True)})
     except Exception as exc:
         db.session.rollback()
-        return jsonify({"success": False, "error": str(exc)}), 500
+        return jsonify({"success": False, "error": "Внутренняя ошибка сервера"}), 500
 
 
 @qa_sandbox_bp.route("/api/qa/runs/<int:run_id>", methods=["GET"])
@@ -1031,7 +1031,7 @@ def qa_bugs_create_rich():
         return jsonify({"success": False, "error": str(exc)}), 400
     except Exception as exc:
         db.session.rollback()
-        return jsonify({"success": False, "error": str(exc)}), 500
+        return jsonify({"success": False, "error": "Внутренняя ошибка сервера"}), 500
 
 
 @qa_sandbox_bp.route("/api/qa/bugs/<int:bug_id>", methods=["GET"])
@@ -1240,7 +1240,7 @@ def qa_bot_ping_endpoint():
         return jsonify(res), (200 if res.get("ok") else 400)
     except Exception as exc:
         logger.error("qa_bot_ping error: %s", exc, exc_info=True)
-        return jsonify({"ok": False, "error": str(exc)}), 500
+        return jsonify({"ok": False, "error": "Внутренняя ошибка сервера"}), 500
 
 
 @qa_sandbox_bp.route("/api/qa/catalog/sync", methods=["POST"])
@@ -1265,7 +1265,7 @@ def qa_catalog_sync_endpoint():
     except Exception as exc:
         db.session.rollback()
         logger.error("qa_catalog_sync error: %s", exc, exc_info=True)
-        return jsonify({"success": False, "error": str(exc)}), 500
+        return jsonify({"success": False, "error": "Внутренняя ошибка сервера"}), 500
 
 
 @qa_sandbox_bp.route("/api/qa/hud/switch-role", methods=["POST"])

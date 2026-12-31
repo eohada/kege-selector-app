@@ -2905,7 +2905,7 @@ def distribute_assignment():
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in distribute_assignment: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 
@@ -4293,7 +4293,7 @@ def assignment_update(assignment_id: int):
     except Exception as e:
         db.session.rollback()
         logger.error(f"Assignment update failed: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @assignments_bp.route('/assignments/<int:assignment_id>/tasks', methods=['POST'])
@@ -4354,7 +4354,7 @@ def assignment_add_tasks(assignment_id: int):
     except Exception as e:
         db.session.rollback()
         logger.error(f"Assignment add tasks failed: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @assignments_bp.route('/assignments/<int:assignment_id>/archive', methods=['POST'])
@@ -4764,7 +4764,7 @@ def submissions_list():
     student = get_student_by_user_id(viewer_user_id)
     if not student:
         flash('Профиль ученика не найден', 'warning')
-        return redirect(url_for('auth.user_profile'))
+        return redirect(url_for('main.workspace_profile'))
     
     submissions = Submission.query.join(Submission.assignment).filter(
         Submission.student_id == student.student_id,
@@ -5775,8 +5775,21 @@ def serve_answer_file(submission_id, filename):
 
     student = get_student_by_user_id(current_user.id)
     scope = get_user_scope(current_user)
-    can_see = scope.get('can_see_all') or getattr(current_user, 'is_tutor', lambda: False)() or getattr(current_user, 'is_admin', lambda: False)()
-    is_owner = student and student.student_id == submission.student_id
+    is_owner = bool(student and student.student_id == submission.student_id)
+    is_privileged = bool(
+        scope.get('can_see_all')
+        or getattr(current_user, 'is_admin', lambda: False)()
+        or getattr(current_user, 'is_creator', lambda: False)()
+    )
+    can_see = is_privileged
+    if not is_owner and not can_see:
+        from app.utils.relationship_scope import can_user_access_student
+        sub_student = Student.query.get(submission.student_id)
+        sub_user_id = getattr(sub_student, 'user_id', None) if sub_student else None
+        if can_user_access_student(current_user, student_user_id=sub_user_id, student_platform_id=getattr(sub_student, 'platform_id', None) if sub_student else None):
+            can_see = True
+        elif sub_user_id and sub_user_id in set(scope.get('student_ids') or []):
+            can_see = True
     if not is_owner and not can_see:
         abort(403)
 
@@ -6039,7 +6052,7 @@ def submission_submit_task(submission_id):
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in submission_submit_task: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @assignments_bp.route('/submissions/<int:submission_id>/submit', methods=['POST'])
@@ -6821,7 +6834,7 @@ def submission_save_code(submission_id):
         db.session.commit()
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
     return jsonify({'success': True, 'saved_at': answer.student_code_saved_at.isoformat()})
 
 
@@ -7355,7 +7368,7 @@ def submission_save_comments(submission_id):
     except Exception as e:
         logger.error(f"Error in submission_save_comments for submission {submission_id}: {e}", exc_info=True)
         db.session.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @assignments_bp.route('/submissions/<int:submission_id>/grade', methods=['POST'])
@@ -7984,7 +7997,7 @@ def submission_comment_create(submission_id):
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error creating comment: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @assignments_bp.route('/submissions/<int:submission_id>/comments/<int:comment_id>', methods=['DELETE'])
@@ -8003,7 +8016,7 @@ def submission_comment_delete(submission_id, comment_id):
         return jsonify({'success': True})
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @assignments_bp.route('/submissions/<int:submission_id>/comments', methods=['GET'])

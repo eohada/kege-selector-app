@@ -59,7 +59,7 @@ def api_family_ties_list():
         
     except Exception as e:
         logger.error(f"Error in api_family_ties_list: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/api/family-ties', methods=['POST'])
@@ -142,7 +142,7 @@ def api_family_ties_create():
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in api_family_ties_create: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/api/family-ties/<int:tie_id>', methods=['PUT'])
@@ -198,7 +198,7 @@ def api_family_ties_update(tie_id):
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in api_family_ties_update: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/api/family-ties/<int:tie_id>', methods=['DELETE'])
@@ -248,7 +248,7 @@ def api_family_ties_delete(tie_id):
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in api_family_ties_delete: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/api/family-ties/<int:tie_id>/confirm', methods=['POST'])
@@ -292,4 +292,4 @@ def api_family_ties_confirm(tie_id):
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in api_family_ties_confirm: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500

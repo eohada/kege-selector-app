@@ -1553,7 +1553,7 @@ def task_generator_bank_picker_add():
         if isinstance(e, TaskExposureConflict):
             return jsonify({'success': False, 'error': str(e)}), 409
         logger.exception('task_generator_bank_picker_add failed')
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
     audit_logger.log(
         action='bank_picker_add',
@@ -2057,7 +2057,7 @@ def generator_stream_act():
                 'action_taken': action,
             }
         )
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
     audit_logger.log(
         action=f'generator_stream_{action}',
@@ -2258,7 +2258,7 @@ def task_generator_bank_attach(task_id: int):
     except Exception as e:
         db.session.rollback()
         logger.exception('task_generator_bank_attach failed')
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @task_generator_bp.route('/task-generator/bank/create', methods=['POST'])
@@ -2486,7 +2486,7 @@ def task_generator_bank_create():
     except Exception as e:
         db.session.rollback()
         logger.exception('task_generator_bank_create failed')
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
     audit_logger.log(
         action='bank_create_manual_task',
@@ -2665,7 +2665,7 @@ def task_generator_bank_save(task_id: int):
     except Exception as e:
         db.session.rollback()
         logger.exception('task_generator_bank_save failed')
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
     audit_logger.log(
         action='bank_update_task',
@@ -2993,7 +2993,7 @@ def task_action():
                 except Exception as e:
                     db.session.rollback()
                     logger.error(f"❌ Ошибка при добавлении заданий в шаблон {template_id}: {e}", exc_info=True)
-                    return jsonify({'success': False, 'error': f'Ошибка при добавлении заданий в шаблон: {str(e)}'}), 500
+                    return jsonify({'success': False, 'error': 'Ошибка при добавлении заданий в шаблон'}), 500
             else:
                 logger.info(f"ℹ️ Принятие заданий без template_id, task_ids={task_ids}")
             
@@ -3058,7 +3058,7 @@ def task_action():
                         entity_id=lesson_id,
                         error=str(e)
                     )
-                    return jsonify({'success': False, 'error': f'Ошибка при сохранении: {str(e)}'}), 500
+                    return jsonify({'success': False, 'error': 'Ошибка при сохранении'}), 500
 
                 if template_id:
                     message = f'{len(task_ids)} заданий добавлено в домашнее задание и в шаблон.'
@@ -3086,7 +3086,7 @@ def task_action():
                         entity='Task',
                         error=str(e)
                     )
-                    return jsonify({'success': False, 'error': f'Ошибка при записи: {str(e)}'}), 500
+                    return jsonify({'success': False, 'error': 'Ошибка при записи'}), 500
                 message = f'{len(task_ids)} заданий принято.'
         elif action == 'skip':
             if lesson_id:
@@ -3151,7 +3151,7 @@ def task_action():
         return jsonify(response_data)
 
     except Exception as e:
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 @task_generator_bp.route('/accepted')
 @login_required

@@ -2242,7 +2242,7 @@ def schedule_reschedule_lesson(lesson_id: int):
     except Exception as e:
         db.session.rollback()
         audit_logger.log_error(action='reschedule_lesson', entity='Lesson', error=str(e))
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @schedule_bp.route('/api/schedule/create_lesson', methods=['POST'])
@@ -2945,7 +2945,7 @@ def schedule_set_status(lesson_id: int):
     except Exception as e:
         db.session.rollback()
         audit_logger.log_error(action='set_lesson_status', entity='Lesson', error=str(e))
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @schedule_bp.route('/schedule/api/lesson/<int:lesson_id>/update', methods=['POST'])
@@ -3141,7 +3141,7 @@ def schedule_update_lesson(lesson_id: int):
     except Exception as e:
         db.session.rollback()
         audit_logger.log_error(action='update_lesson_inline', entity='Lesson', error=str(e))
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @schedule_bp.route('/schedule/api/events')
@@ -3304,7 +3304,7 @@ def schedule_delete_lesson(lesson_id: int):
     except Exception as e:
         db.session.rollback()
         audit_logger.log_error(action='delete_lesson_from_schedule', entity='Lesson', entity_id=lesson_id, error=str(e))
-        return jsonify({'status': 'error', 'success': False, 'error': str(e)}), 500
+        return jsonify({'status': 'error', 'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @schedule_bp.route('/api/schedule/bulk_delete_lessons', methods=['POST'])
@@ -3394,7 +3394,7 @@ def schedule_bulk_delete_lessons():
     except Exception as e:
         db.session.rollback()
         logger.exception("Failed bulk delete lessons: %s", e)
-        return jsonify({'status': 'error', 'success': False, 'error': str(e)}), 500
+        return jsonify({'status': 'error', 'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @schedule_bp.route('/api/schedule/lesson/<int:lesson_id>/toggle_test', methods=['POST'])
@@ -3436,7 +3436,7 @@ def schedule_toggle_test_lesson(lesson_id: int):
     except Exception as e:
         db.session.rollback()
         logger.exception("Failed to toggle test lesson %s: %s", lesson_id, e)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @schedule_bp.route('/schedule/export.ics')
@@ -3603,7 +3603,7 @@ def schedule_regenerate_ics_token():
         return jsonify({'success': False, 'error': 'Не удалось сгенерировать токен'}), 500
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @schedule_bp.route('/schedule/templates/api/list')
@@ -3698,7 +3698,7 @@ def schedule_templates_create():
         db.session.commit()
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
     return jsonify({'success': True, 'slot_id': tpl.slot_id}), 201
 
 
@@ -3718,7 +3718,7 @@ def schedule_templates_delete(slot_id: int):
         db.session.commit()
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
     return jsonify({'success': True}), 200
 
 
@@ -3763,7 +3763,7 @@ def schedule_templates_create_from_lesson(lesson_id: int):
         db.session.commit()
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
     return jsonify({'success': True, 'slot_id': tpl.slot_id}), 201
 
 
@@ -3855,7 +3855,7 @@ def schedule_templates_apply_week():
         db.session.commit()
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
     try:
         lessons_by_student = {}
@@ -3989,7 +3989,7 @@ def api_schedule_recurring_create():
         return jsonify({'success': False, 'error': str(val_err)}), 400
     except Exception as e:
         logger.error(f"Error creating recurring series: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @schedule_bp.route('/api/schedule/recurring/list', methods=['GET'])
@@ -4108,7 +4108,7 @@ def api_schedule_recurring_reschedule_instance():
     except PermissionError as pe:
         return jsonify({'success': False, 'error': str(pe)}), 403
     except Exception as e:
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @schedule_bp.route('/api/schedule/recurring/cancel-instance', methods=['POST'])
@@ -4146,7 +4146,7 @@ def api_schedule_recurring_cancel_instance():
     except PermissionError as pe:
         return jsonify({'success': False, 'error': str(pe)}), 403
     except Exception as e:
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @schedule_bp.route('/api/schedule/recurring/update-future', methods=['POST'])
@@ -4205,7 +4205,7 @@ def api_schedule_recurring_update_future():
     except ValueError as ve:
         return jsonify({'success': False, 'error': str(ve)}), 400
     except Exception as e:
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @schedule_bp.route('/api/schedule/recurring/update-series', methods=['POST'])
@@ -4264,7 +4264,7 @@ def api_schedule_recurring_update_series():
     except ValueError as ve:
         return jsonify({'success': False, 'error': str(ve)}), 400
     except Exception as e:
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @schedule_bp.route('/api/schedule/recurring/pause', methods=['POST'])
@@ -4294,7 +4294,7 @@ def api_schedule_recurring_pause():
     except ValueError as ve:
         return jsonify({'success': False, 'error': str(ve)}), 400
     except Exception as e:
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @schedule_bp.route('/api/schedule/recurring/resume', methods=['POST'])
@@ -4316,7 +4316,7 @@ def api_schedule_recurring_resume():
     except PermissionError as pe:
         return jsonify({'success': False, 'error': str(pe)}), 403
     except Exception as e:
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @schedule_bp.route('/api/student/schedule', methods=['GET'])

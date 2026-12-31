@@ -320,7 +320,7 @@ def api_audit_log():
         return jsonify({'success': True}), 200
     except Exception as e:
         logger.error(f'Error processing audit log: {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @api_bp.route('/api/telemetry/batch', methods=['POST'])
@@ -357,7 +357,7 @@ def api_telemetry_batch():
         return jsonify({'success': True, 'accepted': accepted})
     except Exception as e:
         logger.error(f'Error processing telemetry batch: {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 @api_bp.route('/api/user/<int:user_id>/lessons-remaining', methods=['POST'])
 @login_required
@@ -436,7 +436,7 @@ def api_update_lessons_remaining(user_id):
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 @api_bp.route('/api/student/create', methods=['POST'])
 @login_required
@@ -497,7 +497,7 @@ def api_student_create():
     except Exception as e:
         db.session.rollback()
         logger.error(f'Ошибка при создании студента через API: {e}')
-        return jsonify({'success': False, 'error': f'Ошибка при создании студента: {str(e)}'}), 500
+        return jsonify({'success': False, 'error': 'Ошибка при создании студента'}), 500
 
 @api_bp.route('/api/student/<int:student_id>/update', methods=['POST', 'PUT'])
 @login_required
@@ -554,7 +554,7 @@ def api_student_update(student_id):
     except Exception as e:
         db.session.rollback()
         logger.error(f'Ошибка при обновлении студента через API: {e}')
-        return jsonify({'success': False, 'error': f'Ошибка при обновлении студента: {str(e)}'}), 500
+        return jsonify({'success': False, 'error': 'Ошибка при обновлении студента'}), 500
 
 @api_bp.route('/api/student/<int:student_id>/delete', methods=['POST', 'DELETE'])
 @login_required
@@ -573,7 +573,7 @@ def api_student_delete(student_id):
     except Exception as e:
         db.session.rollback()
         logger.error(f'Ошибка при удалении студента через API: {e}')
-        return jsonify({'success': False, 'error': f'Ошибка при удалении студента: {str(e)}'}), 500
+        return jsonify({'success': False, 'error': 'Ошибка при удалении студента'}), 500
 
 @api_bp.route('/api/global-search', methods=['GET'])
 @login_required
@@ -934,7 +934,7 @@ def api_lesson_create():
     except Exception as e:
         db.session.rollback()
         logger.error(f'Ошибка при создании урока через API: {e}')
-        return jsonify({'success': False, 'error': f'Ошибка при создании урока: {str(e)}'}), 500
+        return jsonify({'success': False, 'error': 'Ошибка при создании урока'}), 500
 
 @api_bp.route('/api/templates', methods=['GET'])
 @login_required
@@ -971,7 +971,7 @@ def api_templates():
         })
     except Exception as e:
         logger.error(f'Ошибка при получении шаблонов через API: {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 
@@ -1183,7 +1183,7 @@ def api_telegram_status():
         })
     except Exception as e:
         logger.error(f'Ошибка при получении статуса Telegram: {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @api_bp.route('/api/analytics/summary')
@@ -1359,7 +1359,7 @@ def api_analytics_summary():
         })
     except Exception as e:
         logger.error(f'Ошибка api/analytics/summary: {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @api_bp.route('/api/analytics/calibration/reset', methods=['POST'])
@@ -1420,7 +1420,7 @@ def api_analytics_calibration_reset():
     except Exception as e:
         db.session.rollback()
         logger.error(f'Ошибка /api/analytics/calibration/reset: {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @api_bp.route('/api/me/timezone', methods=['POST'])
@@ -1461,7 +1461,7 @@ def api_me_timezone():
     except Exception as e:
         db.session.rollback()
         logger.error(f'Ошибка /api/me/timezone: {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @api_bp.route('/api/analytics/history')
@@ -1550,7 +1550,7 @@ def api_analytics_history():
         return jsonify({'success': True, 'history': history})
     except Exception as e:
         logger.error(f'Ошибка /api/analytics/history: {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 def _internal_telegram_token_ok() -> bool:
@@ -1590,7 +1590,7 @@ def api_internal_telegram_dispatch():
         return jsonify({'success': True, 'queued': True})
     except Exception as e:
         logger.error('api_internal_telegram_dispatch: %s', e, exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @api_bp.route('/api/bug_report', methods=['POST'])

@@ -478,7 +478,7 @@ def lesson_start(lesson_id):
     except Exception as e:
         db.session.rollback()
         if is_json:
-            return jsonify({'success': False, 'error': str(e)}), 500
+            return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
         raise
     try:
         from app.telegram.notifications import notify_lesson_started_for_lesson
@@ -5019,7 +5019,7 @@ def lesson_manual_create(lesson_id):
         except Exception as e:
             db.session.rollback()
             logger.error(f"Error creating manual tasks: {e}", exc_info=True)
-            return jsonify({'success': False, 'error': str(e)}), 500
+            return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
     return render_template('lesson_manual_create.html', lesson=lesson, assignment_type=assignment_type, task_numbers=get_task_numbers(None))
 
@@ -5680,7 +5680,7 @@ def lesson_whiteboard_info(lesson_id):
         })
     except Exception as e:
         logger.error(f"Error in lesson_whiteboard_info: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @lessons_bp.route('/lesson/<int:lesson_id>/whiteboard/create', methods=['POST'])
@@ -5775,7 +5775,7 @@ def lesson_whiteboard_create(lesson_id):
     except Exception as e:
         logger.error(f"Error creating whiteboard: {e}")
         db.session.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @lessons_bp.route('/lesson/<int:lesson_id>/whiteboard/settings', methods=['POST'])
@@ -5905,7 +5905,7 @@ def lesson_whiteboard_invite(lesson_id):
         return jsonify({'success': False, 'error': f'Ошибка Miro API: {e.message}'}), 500
     except Exception as e:
         logger.error(f"Error inviting to whiteboard: {e}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @lessons_bp.route('/lesson/<int:lesson_id>/whiteboard/embed-url', methods=['GET'])
@@ -5987,7 +5987,7 @@ def lesson_whiteboard_miro_auth_status(lesson_id):
         
     except Exception as e:
         logger.error(f"Error checking Miro auth status: {e}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 

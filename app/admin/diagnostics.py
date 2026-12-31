@@ -14,7 +14,7 @@ from app.auth.rbac_utils import require_admin
 
 logger = logging.getLogger(__name__)
 
-@admin_bp.route('/admin/diagnostics')
+@admin_bp.route('/admin/diagnostics/legacy')
 @login_required
 @require_admin
 def diagnostics():

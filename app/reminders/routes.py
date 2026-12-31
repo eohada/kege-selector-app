@@ -243,7 +243,7 @@ def reminder_toggle(reminder_id):
     except Exception as e:
         db.session.rollback()
         if request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-            return jsonify({'success': False, 'error': str(e)}), 500
+            return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
         flash(f'Ошибка при обновлении статуса: {str(e)}', 'error')
         return redirect(url_for('reminders.reminders_list'))
 

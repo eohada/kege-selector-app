@@ -240,7 +240,7 @@ def template_new():
             db.session.rollback()
             logger.error(f"Ошибка при создании шаблона: {e}", exc_info=True)
             if request.is_json:
-                return jsonify({'success': False, 'error': str(e)}), 500
+                return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
             flash(f'Ошибка при создании шаблона: {e}', 'error')
             return redirect(url_for('templates.templates_list'))
     
@@ -323,7 +323,7 @@ def template_edit(template_id):
             db.session.rollback()
             logger.error(f"Ошибка при редактировании шаблона: {e}", exc_info=True)
             if request.is_json:
-                return jsonify({'success': False, 'error': str(e)}), 500
+                return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
             flash(f'Ошибка при редактировании шаблона: {e}', 'error')
             return redirect(url_for('templates.template_edit', template_id=template_id))
     
@@ -395,7 +395,7 @@ def template_manual_create():
         except Exception as e:
             db.session.rollback()
             logger.error(f"Error creating manual template: {e}", exc_info=True)
-            return jsonify({'success': False, 'error': str(e)}), 500
+            return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
     return redirect(url_for('templates.template_new', mode='manual'))
 
@@ -520,6 +520,6 @@ def template_apply(template_id):
         db.session.rollback()
         logger.error(f"Ошибка при применении шаблона: {e}", exc_info=True)
         if request.is_json:
-            return jsonify({'success': False, 'error': str(e)}), 500
+            return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
         flash(f'Ошибка при применении шаблона: {e}', 'error')
         return redirect(url_for('templates.templates_list'))

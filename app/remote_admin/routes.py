@@ -1156,7 +1156,7 @@ def create_pack():
                 
         except Exception as e:
             logger.error(f"Error creating pack: {e}", exc_info=True)
-            return jsonify({'success': False, 'error': str(e)}), 500
+            return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
     
     tutors, tutors_err = _get_users_by_role('tutor')
     if tutors_err:

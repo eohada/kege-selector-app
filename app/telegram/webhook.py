@@ -338,7 +338,7 @@ def telegram_webhook():
         return jsonify({'ok': True, 'queued': True}), 200
     except Exception as e:
         logger.error('Webhook processing error: %s', e, exc_info=True)
-        return jsonify({'ok': False, 'error': str(e)}), 500
+        return jsonify({'ok': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @telegram_bp.route('/telegram/set', methods=['POST'])
@@ -366,7 +366,7 @@ def set_webhook():
         return jsonify({'ok': True, 'webhook_url': webhook_url})
     except Exception as e:
         logger.error('Failed to set webhook: %s', e, exc_info=True)
-        return jsonify({'ok': False, 'error': str(e)}), 500
+        return jsonify({'ok': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @telegram_bp.route('/telegram/info', methods=['GET'])

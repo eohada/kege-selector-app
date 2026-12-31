@@ -207,7 +207,7 @@ def sync_impersonation_pool_api():
         })
     except Exception as exc:
         db.session.rollback()
-        return jsonify({'success': False, 'error': str(exc)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_impersonate_bp.route('/start', methods=['POST'])

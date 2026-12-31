@@ -293,22 +293,31 @@ def legal_hub():
     return render_template('legal_hub.html')
 
 
+def _serve_legal_pdf(filename: str):
+    """Отдаёт официальный PDF-документ с Content-Disposition: inline."""
+    from flask import send_from_directory
+    docs_dir = os.path.join(current_app.static_folder, 'documents')
+    resp = send_from_directory(docs_dir, filename, mimetype='application/pdf', as_attachment=False)
+    resp.headers['Content-Disposition'] = f'inline; filename="{filename}"'
+    return resp
+
+
 @main_bp.route('/legal/offer')
 def legal_offer():
     """Публичная оферта — открытие официального PDF"""
-    return redirect(url_for('static', filename='documents/offer.pdf'))
+    return _serve_legal_pdf('offer.pdf')
 
 
 @main_bp.route('/legal/privacy')
 def legal_privacy():
     """Политика обработки персональных данных — открытие официального PDF"""
-    return redirect(url_for('static', filename='documents/privacy.pdf'))
+    return _serve_legal_pdf('privacy.pdf')
 
 
 @main_bp.route('/legal/consent')
 def legal_consent():
     """Согласие на обработку персональных данных — открытие официального PDF"""
-    return redirect(url_for('static', filename='documents/consent.pdf'))
+    return _serve_legal_pdf('consent.pdf')
 
 
 @main_bp.route('/favicon.ico')
@@ -398,7 +407,7 @@ def parent_dashboard_alias():
     Alias для родительского дашборда (исторические/короткие URL).
     Канонический роут живёт в blueprint `parents` (с url_prefix '/parents').
     """
-    return redirect(url_for('parents.parent_dashboard', **request.args.to_dict(flat=True)))
+    return redirect(url_for('main.parents_dashboard', **request.args.to_dict(flat=True)))
 
 @main_bp.route('/setup/first-user', methods=['GET', 'POST'])
 def setup_first_user():
@@ -567,33 +576,11 @@ def index():
         return redirect(url_for('main.dashboard'))
     return redirect(url_for('main.landing'))
 
-@main_bp.route('/students/<int:student_id>')
-@main_bp.route('/teacher/students/<int:student_id>')
-@main_bp.route('/student/<int:student_id>')
 @main_bp.route('/teacher/student/<int:student_id>')
 @login_required
 def main_student_profile(student_id):
     from app.students.routes import student_profile
     return student_profile(student_id)
-
-@main_bp.route('/api/teacher/invites/generate', methods=['POST'])
-@main_bp.route('/api/teacher/generate_invite', methods=['POST'])
-@login_required
-def main_generate_teacher_invite_api():
-    try:
-        import secrets
-        code = secrets.token_hex(8)
-        host = request.host_url.rstrip('/')
-        invite_url = f"{host}/register?code={code}&tutor_id={current_user.id}"
-        return jsonify({
-            'status': 'success',
-            'invite_code': code,
-            'invite_url': invite_url,
-            'message': 'Ссылка успешно сгенерирована'
-        })
-    except Exception as e:
-        logger.error(f"Error generating invite: {e}", exc_info=True)
-        return jsonify({'status': 'error', 'message': str(e)}), 500
 
 @main_bp.route('/preparation')
 @login_required
@@ -2326,7 +2313,7 @@ def link_tutor(student_id):
         db.session.rollback()
         print(f"[LINK_TUTOR ERROR] EXCEPTION DURING COMMIT: {str(e)}\n")
         logger.error(f"Error in link_tutor: {e}", exc_info=True)
-        return jsonify({'status': 'error', 'message': str(e)}), 500
+        return jsonify({'status': 'error', 'message': 'Внутренняя ошибка сервера'}), 500
 
 
 @main_bp.route('/api/students/<int:student_id>/unlink_tutor', methods=['POST'])
@@ -2372,7 +2359,7 @@ def unlink_student_tutor(student_id):
         db.session.rollback()
         print(f"[UNLINK_TUTOR ERROR] EXCEPTION: {str(e)}\n")
         logger.error(f"Error in unlink_student_tutor: {e}", exc_info=True)
-        return jsonify({'status': 'error', 'message': f'Ошибка БД: {str(e)}'}), 500
+        return jsonify({'status': 'error', 'message': 'Ошибка базы данных'}), 500
 
 
 @main_bp.route('/api/admin/users/<int:user_id>/update', methods=['POST'])
@@ -2444,7 +2431,7 @@ def admin_update_user(user_id):
         db.session.rollback()
         print(f"[USER_UPDATE ERROR] {str(e)}\n")
         logger.error(f"Error in admin_update_user: {e}", exc_info=True)
-        return jsonify({'status': 'error', 'message': str(e)}), 500
+        return jsonify({'status': 'error', 'message': 'Внутренняя ошибка сервера'}), 500
 
 
 @main_bp.route('/api/student/<int:student_id>/debug-xp', methods=['POST'])
@@ -4977,7 +4964,6 @@ def dev_revert_impersonation():
 # =========================================================================
 
 @main_bp.route('/parents/dashboard', methods=['GET'])
-@main_bp.route('/parent/dashboard', methods=['GET'])
 @login_required
 def parents_dashboard():
     """Дашборд родителя (BooStudy V2 Sandbox)"""

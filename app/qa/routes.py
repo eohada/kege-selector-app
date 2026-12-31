@@ -471,7 +471,7 @@ def update_test_case_status(tc_id):
         return jsonify({'success': True, 'status': new_status, 'message': f'Статус изменен на {new_status}'}), 200
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'message': f'Ошибка обновления: {str(e)}'}), 500
+        return jsonify({'success': False, 'message': 'Ошибка обновления'}), 500
 
 
 @qa_tester_bp.route('/api/qa/assigned-test-cases', methods=['GET'])
@@ -720,7 +720,7 @@ def create_bug_report_api():
 
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'message': f'Ошибка сохранения баг-репорта: {str(e)}'}), 500
+        return jsonify({'success': False, 'message': 'Ошибка сохранения баг-репорта'}), 500
 
 
 @qa_tester_bp.route('/api/qa/bug-reports/<int:bug_id>/comments', methods=['GET'])
@@ -800,4 +800,4 @@ def add_bug_report_comment(bug_id):
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'message': f'Ошибка сохранения комментария: {str(e)}'}), 500
+        return jsonify({'success': False, 'message': 'Ошибка сохранения комментария'}), 500

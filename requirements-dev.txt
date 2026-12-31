@@ -1,0 +1,6 @@
+# Development, QA & E2E dependencies (not required in production web/worker images)
+playwright==1.55.0
+playwright-stealth==2.0.0
+eyes-playwright>=6.4.0
+streamlit>=1.41.0
+streamlit-ace>=0.1.1

@@ -60,6 +60,6 @@ def desktop_report():
         db.session.commit()
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "error": str(e)}), 500
+        return jsonify({"success": False, "error": "Внутренняя ошибка сервера"}), 500
 
     return jsonify({"success": True})

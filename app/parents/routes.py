@@ -28,7 +28,6 @@ def _resolve_student_for_user(student_user):
 
 
 @parents_bp.route('/parent/dashboard')
-@parents_bp.route('/dashboard')
 @require_parent
 def parent_dashboard():
     """Дашборд родителя с информацией о детях"""
@@ -276,4 +275,4 @@ def api_parent_children():
         
     except Exception as e:
         logger.error(f"Error in api_parent_children: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500

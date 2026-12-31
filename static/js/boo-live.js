@@ -854,22 +854,25 @@
     }
   }
 
-  function loadSocketIoClient(cb) {
+  function loadSocketIoClientPromise() {
     if (typeof window.io === 'function') {
-      cb();
-      return;
+      return Promise.resolve();
     }
-    const existing = document.querySelector('script[data-boo-live-sio="1"]');
-    if (existing) {
-      existing.addEventListener('load', cb, { once: true });
-      return;
-    }
-    const s = document.createElement('script');
-    s.src = '/static/js/socket.io.min.js?v=4.7.2';
-    s.async = true;
-    s.dataset.booLiveSio = '1';
-    s.onload = cb;
-    (document.head || document.documentElement).appendChild(s);
+    return new Promise((resolve) => {
+      const existing = document.querySelector('script[data-boo-live-sio="1"]');
+      if (existing) {
+        existing.addEventListener('load', () => resolve(), { once: true });
+        existing.addEventListener('error', () => resolve(), { once: true });
+        return;
+      }
+      const s = document.createElement('script');
+      s.src = '/static/js/socket.io.min.js?v=4.7.2';
+      s.async = true;
+      s.dataset.booLiveSio = '1';
+      s.onload = () => resolve();
+      s.onerror = () => resolve();
+      (document.head || document.documentElement).appendChild(s);
+    });
   }
 
   function connect() {
@@ -878,16 +881,18 @@
 
     setupBroadcastChannel();
 
-    loadSocketIoClient(async () => {
+    const tokenPromise = currentToken
+      ? Promise.resolve({ token: currentToken })
+      : fetchFreshToken().catch(() => null);
+
+    Promise.all([loadSocketIoClientPromise(), tokenPromise]).then(([, fresh]) => {
       if (typeof window.io !== 'function') return;
-      if (!currentToken) {
-        const fresh = await fetchFreshToken().catch(() => null);
-        if (!fresh) return;
-      }
+      if (!currentToken && !fresh) return;
 
       socket = window.io('/live', {
         path: '/socket.io',
         transports: ['websocket', 'polling'],
+        timeout: 4000,
         reconnection: true,
         reconnectionDelay: 1000,
         reconnectionDelayMax: 15000,
@@ -926,8 +931,8 @@
         showOfflinePill(true);
         // Токен мог истечь — тихо обновим перед следующим переподключением
         try {
-          const fresh = await fetchFreshToken();
-          if (fresh) currentToken = fresh.token;
+          const freshTok = await fetchFreshToken();
+          if (freshTok) currentToken = freshTok.token;
         } catch (_) {}
       });
 

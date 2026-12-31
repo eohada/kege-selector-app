@@ -60,7 +60,7 @@ def api_users_list():
             
     except Exception as e:
         logger.error(f"Error fetching users: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @remote_admin_bp.route('/api/users/<int:user_id>', methods=['GET', 'POST', 'DELETE'])
@@ -94,7 +94,7 @@ def api_user_manage(user_id):
             
     except Exception as e:
         logger.error(f"Error managing user: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @remote_admin_bp.route('/api/users/graph')
@@ -118,7 +118,7 @@ def api_users_graph():
         return jsonify(resp.json() if resp.headers.get('content-type', '').startswith('application/json') else {'error': 'Invalid response'}), resp.status_code
     except Exception as e:
         logger.error(f"Error proxying users graph: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @remote_admin_bp.route('/api/family-ties/<int:tie_id>', methods=['POST', 'DELETE'])
@@ -142,7 +142,7 @@ def api_family_tie_manage(tie_id: int):
         return jsonify(resp.json() if resp.headers.get('content-type', '').startswith('application/json') else {'error': 'Invalid response'}), resp.status_code
     except Exception as e:
         logger.error(f"Error proxying family tie manage: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @remote_admin_bp.route('/api/enrollments/<int:enrollment_id>', methods=['POST', 'DELETE'])
@@ -166,7 +166,7 @@ def api_enrollment_manage(enrollment_id: int):
         return jsonify(resp.json() if resp.headers.get('content-type', '').startswith('application/json') else {'error': 'Invalid response'}), resp.status_code
     except Exception as e:
         logger.error(f"Error proxying enrollment manage: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @remote_admin_bp.route('/api/family-ties', methods=['POST'])
@@ -186,7 +186,7 @@ def api_family_tie_create():
         return jsonify(resp.json() if resp.headers.get('content-type', '').startswith('application/json') else {'error': 'Invalid response'}), resp.status_code
     except Exception as e:
         logger.error(f"Error proxying family tie create: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @remote_admin_bp.route('/api/enrollments', methods=['POST'])
@@ -206,7 +206,7 @@ def api_enrollment_create():
         return jsonify(resp.json() if resp.headers.get('content-type', '').startswith('application/json') else {'error': 'Invalid response'}), resp.status_code
     except Exception as e:
         logger.error(f"Error proxying enrollment create: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @remote_admin_bp.route('/api/stats')
@@ -230,7 +230,7 @@ def api_stats():
             
     except Exception as e:
         logger.error(f"Error fetching stats: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 if csrf:
     csrf.exempt(api_users_list)
@@ -262,7 +262,7 @@ def api_task_formator_list():
         return jsonify(resp.json() if resp.headers.get('content-type', '').startswith('application/json') else {'error': 'Invalid response'}), resp.status_code
     except Exception as e:
         logger.error(f"Error proxying task formator list: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @remote_admin_bp.route('/api/task-formator/task/<int:task_id>')
@@ -281,7 +281,7 @@ def api_task_formator_task(task_id: int):
         return jsonify(resp.json() if resp.headers.get('content-type', '').startswith('application/json') else {'error': 'Invalid response'}), resp.status_code
     except Exception as e:
         logger.error(f"Error proxying task formator task: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @remote_admin_bp.route('/api/task-formator/task/<int:task_id>/review', methods=['POST'])
@@ -301,7 +301,7 @@ def api_task_formator_save(task_id: int):
         return jsonify(resp.json() if resp.headers.get('content-type', '').startswith('application/json') else {'error': 'Invalid response'}), resp.status_code
     except Exception as e:
         logger.error(f"Error proxying task formator save: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @remote_admin_bp.route('/api/task-solutions/<int:task_id>')
@@ -320,7 +320,7 @@ def api_task_solution_get(task_id: int):
         return jsonify(resp.json() if resp.headers.get('content-type', '').startswith('application/json') else {'error': 'Invalid response'}), resp.status_code
     except Exception as e:
         logger.error(f"Error proxying task solution: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @remote_admin_bp.route('/api/username-available', methods=['GET'])
@@ -345,7 +345,7 @@ def api_username_available():
         return jsonify({'error': f'API returned {resp.status_code}'}), resp.status_code
     except Exception as e:
         logger.error(f"Error checking username availability: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @remote_admin_bp.route('/api/platform-id-available', methods=['GET'])
@@ -370,7 +370,7 @@ def api_platform_id_available():
         return jsonify({'error': f'API returned {resp.status_code}'}), resp.status_code
     except Exception as e:
         logger.error(f"Error checking platform_id availability: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @remote_admin_bp.route('/api/numeric-id-available', methods=['GET'])
@@ -395,7 +395,7 @@ def api_numeric_id_available():
         return jsonify({'error': f'API returned {resp.status_code}'}), resp.status_code
     except Exception as e:
         logger.error(f"Error checking numeric_id availability: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Внутренняя ошибка сервера'}), 500
 
 
 if csrf:

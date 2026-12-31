@@ -61,7 +61,7 @@ def api_enrollments_list():
         
     except Exception as e:
         logger.error(f"Error in api_enrollments_list: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/api/enrollments', methods=['POST'])
@@ -134,7 +134,7 @@ def api_enrollments_create():
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in api_enrollments_create: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/api/enrollments/<int:enrollment_id>', methods=['PUT'])
@@ -180,7 +180,7 @@ def api_enrollments_update(enrollment_id):
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in api_enrollments_update: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @admin_bp.route('/api/enrollments/<int:enrollment_id>', methods=['DELETE'])
@@ -216,4 +216,4 @@ def api_enrollments_delete(enrollment_id):
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error in api_enrollments_delete: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500

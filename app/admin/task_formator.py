@@ -141,7 +141,7 @@ def _get_review(task_id: int):
     return TaskReview.query.filter_by(task_id=task_id).first()
 
 
-@admin_bp.route('/admin/task-formator')
+@admin_bp.route('/admin/task-formator/legacy')
 @login_required
 @check_access('task.manage')
 def admin_task_formator():

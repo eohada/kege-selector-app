@@ -978,7 +978,7 @@
       canLoadPersonal ? api('/api/timespace/tasks?limit=200') : Promise.resolve({ items: [] }),
       canLoadReminders ? api('/api/timespace/reminder-notifications') : Promise.resolve({ items: [] }),
       canLoadReminders ? api('/api/timespace/reminders').catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
-      api(`/api/schedule/recurring/list${scopeQuery ? `?${scopeQuery}` : ''}`).catch(() => null),
+      state.canTeach ? api(`/api/schedule/recurring/list${scopeQuery ? `?${scopeQuery}` : ''}`).catch(() => null) : Promise.resolve(null),
       state.canTeach ? api(`/api/schedule/availability/weekly${availQ}`).catch(() => null) : Promise.resolve(null),
       state.canTeach ? api(`/api/schedule/availability/exceptions${availQ}`).catch(() => null) : Promise.resolve(null),
     ]);
@@ -3994,7 +3994,7 @@
         toast(`Серия возобновлена (создано новых уроков: ${r.created_count || 0})`, 'success');
       }
       await refreshAllData();
-      const fresh = await api('/api/schedule/recurring/list').catch(() => null);
+      const fresh = state.canTeach ? await api('/api/schedule/recurring/list').catch(() => null) : null;
       if (fresh?.series) state.series = fresh.series;
       if (editingSlotId) {
         const refreshedSlot = state.series.find((x) => Number(x.slot_id) === editingSlotId);
@@ -4005,6 +4005,7 @@
 
     body.innerHTML = `<div style="padding:20px;text-align:center;color:var(--ttp-muted)">Загрузка…</div>`;
     dlg.showModal();
+    if (!state.canTeach) return;
     try { const r = await api('/api/schedule/recurring/list'); if (r.series) state.series = r.series; } catch (_) {}
     if (editingSlotId) editState = initEditState(state.series.find((x) => Number(x.slot_id) === editingSlotId));
 
@@ -4176,7 +4177,7 @@
               toast(`Будущие уроки серии обновлены с ${editState.from_date}`, 'success');
             }
             await refreshAllData();
-            const fresh = await api('/api/schedule/recurring/list').catch(() => null);
+            const fresh = state.canTeach ? await api('/api/schedule/recurring/list').catch(() => null) : null;
             if (fresh?.series) state.series = fresh.series;
             editingSlotId = null;
             editState = null;

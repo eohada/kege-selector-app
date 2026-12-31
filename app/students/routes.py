@@ -452,7 +452,7 @@ def _delete_user_related_rows(user_id: int) -> None:
         synchronize_session=False,
     )
 
-@students_bp.route('/students')
+@students_bp.route('/students/list')
 @login_required
 def students_list():
     """V2 Route for student list rendering sandbox/students.html layout."""
@@ -736,7 +736,7 @@ def generate_student_invite_api():
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error generating student invite: {e}", exc_info=True)
-        return jsonify({'status': 'error', 'message': str(e)}), 500
+        return jsonify({'status': 'error', 'message': 'Внутренняя ошибка сервера'}), 500
 
 
 @students_bp.route('/api/teacher/invites/parent', methods=['POST'])
@@ -795,7 +795,7 @@ def generate_parent_invite_api():
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error generating parent invite: {e}", exc_info=True)
-        return jsonify({'status': 'error', 'message': str(e)}), 500
+        return jsonify({'status': 'error', 'message': 'Внутренняя ошибка сервера'}), 500
 
 
 @students_bp.route('/api/teacher/invites/revoke', methods=['POST'])
@@ -1378,7 +1378,7 @@ def student_update_xp(student_id: int):
         db.session.rollback()
         logger.error("Error updating student XP: %s", e, exc_info=True)
         if request.is_json:
-            return jsonify({'success': False, 'error': str(e)}), 500
+            return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
         flash(f'Ошибка при обновлении опыта: {e}', 'error')
 
     return redirect(request.referrer or url_for('students.teacher_student_dashboard', student_id=student_id))
@@ -1492,7 +1492,7 @@ def student_update_streak_admin(student_id: int):
         db.session.rollback()
         logger.error("Error updating student streak: %s", e, exc_info=True)
         if request.is_json:
-            return jsonify({'success': False, 'error': str(e)}), 500
+            return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
         flash(f'Ошибка при обновлении серии: {e}', 'error')
 
     return redirect(request.referrer or url_for('students.teacher_student_dashboard', student_id=student_id))
@@ -1597,7 +1597,7 @@ def student_update_study_time_admin(student_id: int):
         db.session.rollback()
         logger.error("Error updating student study time: %s", e, exc_info=True)
         if request.is_json:
-            return jsonify({'success': False, 'error': str(e)}), 500
+            return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
         flash(f'Ошибка: {e}', 'error')
 
     return redirect(request.referrer or url_for('students.teacher_student_dashboard', student_id=student_id))
@@ -1989,7 +1989,7 @@ def student_learning_plan_item_coords(student_id: int, item_id: int):
         return jsonify({'success': True})
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @students_bp.route('/student/<int:student_id>/plan/items/<int:item_id>/parent', methods=['POST'])
@@ -2019,7 +2019,7 @@ def student_learning_plan_item_parent(student_id: int, item_id: int):
         return jsonify({'success': True})
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 @students_bp.route('/student/<int:student_id>/gradebook')
@@ -2676,7 +2676,7 @@ def update_statistics(student_id):
             entity='StudentTaskStatistics',
             error=str(e)
         )
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 @students_bp.route('/student/<int:student_id>/statistics/reset', methods=['POST'])
 @login_required
@@ -2716,7 +2716,7 @@ def reset_statistics(student_id):
     except Exception as e:
         db.session.rollback()
         logger.error(f'Ошибка при сбросе статистики: {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
 KEGE_TASKS_CANONICAL = {

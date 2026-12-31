@@ -5919,4 +5919,4 @@ def upload_map_archive():
         
     except Exception as e:
         current_app.logger.error(f"Error parsing map archive: {e}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500

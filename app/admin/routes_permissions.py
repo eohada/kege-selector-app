@@ -11,7 +11,7 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-@admin_bp.route('/admin/permissions', methods=['GET', 'POST'])
+@admin_bp.route('/admin/permissions', methods=['POST'])
 @login_required
 def admin_permissions():
     """Управление правами ролей (Рубильники)"""

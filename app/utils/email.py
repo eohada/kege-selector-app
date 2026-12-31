@@ -12,6 +12,10 @@ def send_email(to_email: str, subject: str, html_content: str, text_content: str
 
     Письма и их содержимое никогда не записываются в локальные debug-файлы.
     """
+    if str(os.environ.get('SANDBOX_MODE') or '').strip().lower() in ('1', 'true', 'yes', 'on'):
+        logger.info("Sandbox mode active: intercepted outgoing email (subject=%r) without SMTP delivery.", subject)
+        return False
+
     smtp_host = os.environ.get('SMTP_HOST')
     smtp_port = os.environ.get('SMTP_PORT', '587')
     smtp_user = os.environ.get('SMTP_USER')
