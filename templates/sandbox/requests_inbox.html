@@ -419,7 +419,10 @@
   .ri-filter-chip a { color: #312e81; text-decoration: none; display: inline-flex; }
   @media (max-width: 760px) {
     .ri-hero { padding: 18px; border-radius: 20px; }
-    .ri-kpi-row { width: 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .ri-kpi-row { width: 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .ri-kpi { padding: 10px 10px; border-radius: 14px; }
+    .ri-kpi-label { font-size: 10.5px; white-space: normal; line-height: 1.2; }
+    .ri-kpi-val { font-size: 20px; }
     .ri-card { padding: 16px; border-radius: 18px; }
     .ri-btn-row .ri-btn { flex: 1 1 auto; }
   }
@@ -686,7 +689,7 @@
     if (navBadge) {
       const total = Number(counts.total || 0);
       navBadge.textContent = String(total);
-      navBadge.hidden = total <= 0;
+      navBadge.style.display = total > 0 ? 'inline-flex' : 'none';
     }
   }
 
