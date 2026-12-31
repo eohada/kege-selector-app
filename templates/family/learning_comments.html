@@ -1,38 +1,72 @@
-{% extends 'base.html' %}
-{% block title %}Комментарии для семьи{% endblock %}
-{% block content %}
-<main class="max-w-3xl mx-auto p-4 space-y-4">
-  <h1 class="text-2xl font-bold">Комментарии для семьи</h1>
+{% extends "sandbox/layout_dashboard.html" %}
+{% block title %}Комментарии для семьи · BooStudy{% endblock %}
+
+{% block sandbox_content %}
+<div class="w-full max-w-[1100px] mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-6">
+  <header class="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div>
+      <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200/70 text-indigo-700 text-[11px] font-black uppercase tracking-wider mb-1.5">
+        <i class="ph-bold ph-chat-centered-text text-sm" aria-hidden="true"></i>
+        <span>Обратная связь преподавателя</span>
+      </div>
+      <h1 class="text-2xl font-display font-black text-slate-900 m-0">Комментарии для семьи</h1>
+    </div>
+    {% if role == 'parent' %}
+    <a href="{{ url_for('main.parents_dashboard') }}" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold no-underline self-start sm:self-auto">
+      <i class="ph-bold ph-arrow-left text-sm" aria-hidden="true"></i><span>В кабинет</span>
+    </a>
+    {% endif %}
+  </header>
+
   {% if role in ('teacher', 'tutor') and student_id %}
-  <form method="post" class="space-y-3">
+  <form method="post" class="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-6 shadow-xs space-y-4">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="role" value="{{ role }}">
     <input type="hidden" name="student_id" value="{{ student_id }}">
     <input type="hidden" name="request_key" value="{{ request_key }}">
     <input type="hidden" name="action" value="publish">
-    <label class="block">Комментарий для родителей с полным доступом
-      <textarea name="body" required maxlength="2000" rows="4" class="block w-full border rounded-xl p-3"></textarea>
+    <label class="block space-y-1.5">
+      <span class="text-xs font-black text-slate-600 uppercase tracking-wider">Комментарий для родителей с полным доступом</span>
+      <textarea name="body" required maxlength="2000" rows="4" class="block w-full border border-slate-300 rounded-2xl p-3.5 text-sm font-semibold text-slate-800 bg-slate-50 focus:bg-white focus:border-indigo-500 focus:outline-none"></textarea>
     </label>
-    <label class="block"><input type="checkbox" name="confirmed" value="yes" required> Подтверждаю публикацию для семьи</label>
-    <button class="neo-button primary" type="submit">Опубликовать</button>
+    <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+      <input type="checkbox" name="confirmed" value="yes" required class="w-4 h-4 accent-indigo-600">
+      <span>Подтверждаю публикацию для семьи</span>
+    </label>
+    <div>
+      <button class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black border border-indigo-700 border-b-[3px] cursor-pointer" type="submit">Опубликовать</button>
+    </div>
   </form>
   {% endif %}
-  {% for comment in comments %}
-  <article class="rounded-2xl border p-4 space-y-2">
-    <strong>{{ comment.student_name }}</strong>
-    <p class="whitespace-pre-wrap">{{ comment.body }}</p>
-    {% if comment.revoked %}<p>Публикация отозвана</p>
-    {% elif role in ('teacher', 'tutor') %}
-    <form method="post">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="role" value="{{ role }}">
-      <input type="hidden" name="id" value="{{ comment.id }}">
-      <input type="hidden" name="action" value="revoke">
-      <input type="hidden" name="confirmed" value="yes">
-      <button class="neo-button outline" type="submit">Отозвать публикацию</button>
-    </form>
-    {% endif %}
-  </article>
-  {% else %}<p>Комментариев пока нет.</p>{% endfor %}
-</main>
+
+  <div class="space-y-3">
+    {% for comment in comments %}
+    <article class="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <strong class="text-sm font-black text-slate-900">{{ comment.student_name }}</strong>
+        <span class="text-xs font-semibold text-slate-400">
+          {% if comment.author_name %}{{ comment.author_name }} · {% endif %}{{ comment.created_at[:10] if comment.created_at else '' }}
+        </span>
+      </div>
+      <p class="text-sm font-medium text-slate-700 whitespace-pre-wrap m-0 leading-relaxed">{{ comment.body }}</p>
+      {% if comment.revoked %}
+      <p class="text-xs font-bold text-rose-600 m-0">Публикация отозвана</p>
+      {% elif role in ('teacher', 'tutor') %}
+      <form method="post" class="pt-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="role" value="{{ role }}">
+        <input type="hidden" name="id" value="{{ comment.id }}">
+        <input type="hidden" name="action" value="revoke">
+        <input type="hidden" name="confirmed" value="yes">
+        <button class="px-3.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-extrabold cursor-pointer" type="submit">Отозвать публикацию</button>
+      </form>
+      {% endif %}
+    </article>
+    {% else %}
+    <div class="bg-white border border-slate-200/80 rounded-3xl p-8 text-center">
+      <p class="text-xs font-semibold text-slate-400 m-0">Комментариев пока нет.</p>
+    </div>
+    {% endfor %}
+  </div>
+</div>
 {% endblock %}

@@ -346,6 +346,24 @@ def billing_subscription_assign():
         )
         db.session.add(sub)
 
+    if lessons and int(lessons) > 0:
+        try:
+            from app.models import Student
+            from app.billing.balance_ledger import record_balance_transaction
+            st = Student.query.filter_by(user_id=user_id).first()
+            if st:
+                plan_title = plan.title if plan else 'Подписка'
+                record_balance_transaction(
+                    st.student_id,
+                    delta=int(lessons),
+                    balance_after=int(sub.lessons_remaining if sub.lessons_remaining is not None else (st.lessons_balance or 0)),
+                    reason=f'Начисление по тарифу: {plan_title}',
+                    kind='topup',
+                    actor_user_id=getattr(current_user, 'id', None),
+                )
+        except Exception:
+            pass
+
     try:
         db.session.commit()
     except Exception as e:

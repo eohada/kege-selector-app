@@ -807,6 +807,19 @@ def schedule(preview_template=None):
     # Время зрителя: query-параметр имеет приоритет (для быстрого переключения в шапке), иначе профиль
     timezone = (request.args.get('timezone') or _schedule_timezone_from_user()).strip()
     student_filter = request.args.get('student_id', type=int)
+    parent_children_ctx = []
+    selected_parent_child = None
+    if current_user.is_parent():
+        from app.parents.routes import build_parent_children_context
+        p_ctx = build_parent_children_context(current_user, student_filter)
+        parent_children_ctx = p_ctx['children']
+        selected_parent_child = p_ctx['selected']
+        if selected_parent_child:
+            if not selected_parent_child['can_schedule']:
+                from flask import abort
+                abort(403)
+            if selected_parent_child['student_id']:
+                student_filter = selected_parent_child['student_id']
 
     timezone = timezone_name(timezone)
     display_tz = timezone_from_name(timezone)
@@ -1113,7 +1126,7 @@ def schedule(preview_template=None):
         tpl_name = preview_template
     elif request.args.get('legacy') == '1':
         tpl_name = 'sandbox/student_schedule.html' if current_user.is_student() else 'sandbox/teacher_schedule.html'
-    elif current_user.is_student():
+    elif current_user.is_student() or current_user.is_parent():
         from app.timespace.flags import student_workspace_v4_enabled
         tpl_name = 'sandbox/student_timespace_v4.html' if student_workspace_v4_enabled() else 'sandbox/student_schedule.html'
     elif request.args.get('tc') == '1':
@@ -1812,8 +1825,8 @@ def schedule(preview_template=None):
         tpl_name,
         timespace_personal_enabled=personal_domain_enabled(),
         timespace_reminders_enabled=reminders_enabled(),
-        timespace_student_v4_enabled=student_workspace_v4_enabled() and current_user.is_student(),
-        timespace_teacher_v5_enabled=teacher_workspace_v5_enabled() and not current_user.is_student(),
+        timespace_student_v4_enabled=student_workspace_v4_enabled() and (current_user.is_student() or current_user.is_parent()),
+        timespace_teacher_v5_enabled=teacher_workspace_v5_enabled() and not (current_user.is_student() or current_user.is_parent()),
         schedule_page_data={
             'active_user': {'id': current_user.id, 'name': getattr(current_user, 'full_name', None) or current_user.username, 'role': current_user.role},
             'is_admin': current_user.is_admin() or current_user.is_creator(),
@@ -1871,6 +1884,8 @@ def schedule(preview_template=None):
         can_manage_schedule=_can_manage_schedule(),
         is_student_view=current_user.is_student(),
         is_parent_view=current_user.is_parent(),
+        parent_children=parent_children_ctx,
+        selected_child=selected_parent_child,
         agenda=agenda,
         agenda_week_sidebar=agenda_week_sidebar,
         view_mode=view_mode,
@@ -4328,11 +4343,18 @@ def api_student_schedule_concept_d():
     student = None
     if current_user.is_student():
         student = Student.query.filter_by(user_id=current_user.id).first()
+    elif current_user.is_parent():
+        from app.parents.routes import build_parent_children_context
+        req_sid = request.args.get('student_id', type=int)
+        p_ctx = build_parent_children_context(current_user, req_sid)
+        sel = p_ctx['selected']
+        if sel and sel['can_schedule'] and sel['student']:
+            student = sel['student']
     elif current_user.is_creator() or current_user.is_admin():
         st_id = request.args.get('student_id')
         if st_id:
             student = db.session.get(Student, int(st_id))
-    if not student:
+    if not student and not current_user.is_parent():
         student = Student.query.filter_by(user_id=current_user.id).first()
 
     if not student:

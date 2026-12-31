@@ -106,7 +106,7 @@ def _redirect_after_login(user):
     if is_admin_env:
         return url_for('remote_admin.dashboard')
     if user.is_parent():
-        return url_for('parents.parent_dashboard')
+        return url_for('main.parents_dashboard')
     if user.is_student():
         eff = get_effective_access_for_user(user.id)
         allow_lessons = bool(eff.allow_lessons) if eff.allow_lessons is not None else False
@@ -237,7 +237,7 @@ def login():
                     elif is_admin_env:
                         next_page = url_for('remote_admin.dashboard')
                     elif user.is_parent():
-                        next_page = url_for('parents.parent_dashboard')
+                        next_page = url_for('main.parents_dashboard')
                     elif user.is_student():
                         eff = get_effective_access_for_user(user.id)
                         allow_lessons = bool(eff.allow_lessons) if eff.allow_lessons is not None else False
@@ -1562,7 +1562,7 @@ def register_student_invite(token: str):
 def register_parent_invite(token: str):
     """Регистрация Родителя по токен-ссылке приглашения"""
     if current_user.is_authenticated:
-        return redirect(url_for('parents.parent_dashboard'))
+        return redirect(url_for('main.parents_dashboard'))
 
     invite = _find_invite_link_by_token(token)
     if not invite:
@@ -1647,7 +1647,7 @@ def register_parent_invite(token: str):
             db.session.commit()
 
             flash('Регистрация прошла успешно! Вы подключены к дашборду ученика.', 'success')
-            return redirect(url_for('parents.parent_dashboard'))
+            return redirect(url_for('main.parents_dashboard'))
         except Exception as e:
             db.session.rollback()
             logger.error(f"Error registering parent via invite: {e}", exc_info=True)

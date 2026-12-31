@@ -119,48 +119,40 @@ def get_parent_user_ids_for_student(student_user_id: int) -> list[int]:
     return [tie.parent_id for tie in get_family_ties_for_student(student_user_id) if tie.parent_id]
 
 
-def get_family_tie_between(parent_id: int, student_id: int, *, include_pending: bool = True) -> FamilyTie | None:
-    query = FamilyTie.query.filter_by(parent_id=parent_id, student_id=student_id)
-    if not include_pending:
-        query = query.filter_by(is_confirmed=True)
-    return query.order_by(FamilyTie.created_at.asc(), FamilyTie.tie_id.asc()).first()
+PARENT_ACCESS_AREAS = {
+    'full': {'learning', 'schedule', 'finance'},
+    'financial_only': {'finance'},
+    'schedule_only': {'schedule'},
+}
 
 
-def get_confirmed_student_user_ids_for_parent(parent_id: int) -> list[int]:
-    return [tie.student_id for tie in get_confirmed_family_ties_for_parent(parent_id) if tie.student_id]
+def get_parent_tie_access_level(parent_id: int, student_user_id: int) -> str | None:
+    """Return confirmed FamilyTie.access_level for (parent_id, student_user_id), or None."""
+    if not parent_id or not student_user_id:
+        return None
+    tie = get_family_tie_between(int(parent_id), int(student_user_id), include_pending=False)
+    if not tie:
+        return None
+    return (tie.access_level or 'full').strip().lower()
 
 
-def get_family_ties_for_student(student_user_id: int, *, include_pending: bool = False) -> list[FamilyTie]:
-    query = FamilyTie.query.filter_by(student_id=student_user_id)
-    if not include_pending:
-        query = query.filter_by(is_confirmed=True)
-    return query.order_by(FamilyTie.created_at.asc(), FamilyTie.tie_id.asc()).all()
+def parent_can_access_area(parent_id: int, student_user_id: int, area: str) -> bool:
+    """Check whether confirmed parent tie allows access to a given area: learning | schedule | finance."""
+    level = get_parent_tie_access_level(parent_id, student_user_id)
+    if not level:
+        return False
+    allowed = PARENT_ACCESS_AREAS.get(level, PARENT_ACCESS_AREAS['full'])
+    return area in allowed
 
 
-def get_all_family_ties() -> list[FamilyTie]:
-    return FamilyTie.query.order_by(FamilyTie.created_at.asc(), FamilyTie.tie_id.asc()).all()
-
-
-def get_family_tie_by_id(tie_id: int) -> FamilyTie | None:
-    return FamilyTie.query.filter_by(tie_id=tie_id).first()
-
-
-def remove_family_ties_for_parent(parent_id: int) -> list[FamilyTie]:
-    ties = get_family_ties_for_parent(parent_id, include_pending=True)
-    for tie in ties:
-        db.session.delete(tie)
-    return ties
-
-
-def remove_family_ties_for_student(student_user_id: int) -> list[FamilyTie]:
-    ties = get_family_ties_for_student(student_user_id, include_pending=True)
-    for tie in ties:
-        db.session.delete(tie)
-    return ties
-
-
-def get_parent_user_ids_for_student(student_user_id: int) -> list[int]:
-    return [tie.parent_id for tie in get_family_ties_for_student(student_user_id) if tie.parent_id]
+def get_confirmed_family_ties_for_parent_area(parent_id: int, area: str) -> list[FamilyTie]:
+    """Return confirmed FamilyTies for parent filtered by access_level area."""
+    result = []
+    for tie in get_confirmed_family_ties_for_parent(int(parent_id)):
+        level = (tie.access_level or 'full').strip().lower()
+        if area in PARENT_ACCESS_AREAS.get(level, PARENT_ACCESS_AREAS['full']):
+            result.append(tie)
+    return result
 
 
 def get_student_user_ids_for_tutor(tutor_id: int) -> list[int]:

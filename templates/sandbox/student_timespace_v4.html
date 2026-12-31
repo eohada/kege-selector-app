@@ -1,6 +1,6 @@
 {% extends "sandbox/layout_student.html" %}
 
-{% block title %}TimeSpace · Моё время{% endblock %}
+{% block title %}{{ 'Расписание ребёнка · TimeSpace' if is_parent_view else 'TimeSpace · Моё время' }}{% endblock %}
 
 {% block extra_head %}
   {{ super() }}
@@ -8,8 +8,24 @@
 {% endblock %}
 
 {% block sandbox_content %}
+{% if is_parent_view %}
+<div class="max-w-[1400px] mx-auto px-3 sm:px-6 pt-3 pb-1 flex flex-wrap items-center justify-between gap-3">
+  <div class="flex flex-wrap items-center gap-3">
+    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-black uppercase">
+      <i class="ph-bold ph-eye text-xs" aria-hidden="true"></i>Режим просмотра родителя
+    </span>
+    {% include "sandbox/components/_parent_child_switcher.html" %}
+  </div>
+  <a href="{{ url_for('main.parents_schedule', student_id=selected_child.user_id if selected_child else None) }}"
+     class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-extrabold no-underline">
+    <i class="ph-bold ph-clock-counter-clockwise text-sm text-indigo-600" aria-hidden="true"></i>
+    <span>История уроков и перенос</span>
+  </a>
+</div>
+{% endif %}
 <div id="student-timespace"
      class="ts4"
+     data-readonly="{{ 'true' if is_parent_view else 'false' }}"
      data-user-id="{{ schedule_page_data.active_user.id }}"
      data-timezone="{{ schedule_page_data.timezone|default('Europe/Moscow') }}"
      data-reminders="{{ 'true' if timespace_reminders_enabled else 'false' }}"
@@ -25,7 +41,7 @@
         </span>
         <div class="ts4-brand-text">
           <strong>TimeSpace</strong>
-          <small>Личный ритм учёбы</small>
+          <small>{{ 'Расписание ребёнка' if is_parent_view else 'Личный ритм учёбы' }}</small>
         </div>
       </div>
 

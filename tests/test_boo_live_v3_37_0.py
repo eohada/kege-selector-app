@@ -418,7 +418,6 @@ def test_client_assets_clean_and_wired():
 
     for tpl in (
         "templates/sandbox/layout_dashboard.html",
-        "templates/sandbox/layout_parent.html",
         "templates/admin/layout_admin_v2.html",
         "templates/sandbox/layout_tester.html",
     ):

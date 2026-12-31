@@ -4469,6 +4469,59 @@ def universal_profile_view(user_id=None):
     context['creator_showcase'] = creator_showcase
     context['app_version'] = app_version
 
+    if role == 'parent':
+        from app.parents.routes import (
+            PARENT_NOTIFICATION_EVENTS,
+            build_parent_children_context,
+        )
+        from app.models import UserNotificationPreference, UserProfile, UserSubscription
+        from sqlalchemy.orm import joinedload
+
+        parent_ctx = build_parent_children_context(target_user, request.args.get('student_id', type=int))
+        parent_children_ctx = parent_ctx['children']
+        parent_total_balance = sum(c['lessons_balance'] for c in parent_children_ctx if c['can_finance'])
+
+        parent_subscriptions = []
+        for c in parent_children_ctx:
+            if not c['can_finance']:
+                continue
+            subs = (
+                UserSubscription.query
+                .options(joinedload(UserSubscription.plan))
+                .filter_by(user_id=c['user_id'])
+                .order_by(UserSubscription.started_at.desc().nullslast())
+                .all()
+            )
+            for s in subs:
+                parent_subscriptions.append({'child_name': c['name'], 'sub': s})
+
+        prof = UserProfile.query.filter_by(user_id=target_user.id).first()
+        stored_prefs = {
+            r.event_kind: bool(r.is_enabled)
+            for r in UserNotificationPreference.query.filter_by(user_id=target_user.id, role='parent').all()
+        }
+        parent_notification_prefs = []
+        for kind, label, desc in PARENT_NOTIFICATION_EVENTS:
+            default_val = True
+            if prof is not None and hasattr(prof, f'tg_notify_{kind}'):
+                val = getattr(prof, f'tg_notify_{kind}')
+                if val is not None:
+                    default_val = bool(val)
+            parent_notification_prefs.append({
+                'kind': kind,
+                'label': label,
+                'description': desc,
+                'enabled': stored_prefs.get(kind, default_val),
+            })
+
+        context['parent_children'] = parent_children_ctx
+        context['parent_total_balance'] = parent_total_balance
+        context['parent_subscriptions'] = parent_subscriptions
+        context['parent_notification_prefs'] = parent_notification_prefs
+        context['quiet_hours_start'] = (prof.tg_quiet_hours_start if prof else '') or ''
+        context['quiet_hours_end'] = (prof.tg_quiet_hours_end if prof else '') or ''
+        return render_template('sandbox/profile_parent.html', **context)
+
     return render_template('sandbox/profile.html', **context)
 
 
@@ -4966,120 +5019,310 @@ def dev_revert_impersonation():
 @main_bp.route('/parents/dashboard', methods=['GET'])
 @login_required
 def parents_dashboard():
-    """Дашборд родителя (BooStudy V2 Sandbox)"""
+    """Дашборд родителя (BooStudy V2 Unified Shell, v3.44.0)"""
     active_role = get_active_role()
     if active_role not in ['parent', 'admin', 'creator', 'chief_admin']:
         flash('Доступ к кабинету родителя ограничен.', 'warning')
         return redirect(url_for('main.dashboard'))
 
-    from core.db_models import FamilyTie, Student, Lesson, Submission
+    from datetime import timedelta
+    from sqlalchemy.orm import joinedload
+    from core.db_models import (
+        Assignment,
+        BalanceTransaction,
+        Lesson,
+        LessonOutcome,
+        LessonRescheduleRequest,
+        Student,
+        Submission,
+        UserSubscription,
+        moscow_now,
+    )
     from app.models import LearningTrajectory, LearningItem, StudentSkill
-    children_ties = FamilyTie.query.filter_by(parent_id=current_user.id, is_confirmed=True).all()
-    children = []
-    total_balance = 0
-    upcoming_lessons_all = []
+    from app.parents.routes import build_parent_children_context
+    from app.students.stats_service import StatsService
 
-    for tie in children_ties:
-        child_user = User.query.get(tie.student_id)
-        if not child_user:
-            continue
-        child_student = Student.query.filter_by(user_id=child_user.id).first()
-        
-        completed = 0
-        total_less = 0
-        pct = 0
-        balance = 0
-        mentor = None
+    requested_sid = request.args.get('student_id', type=int)
+    ctx = build_parent_children_context(current_user, requested_sid)
+    parent_children = ctx['children']
+    selected = ctx['selected']
 
-        if child_student:
-            balance = child_student.lessons_balance or 0
-            total_balance += balance
-            total_less = Lesson.query.filter_by(student_id=child_student.student_id).count()
-            completed = Lesson.query.filter_by(student_id=child_student.student_id, status='completed').count()
-            if total_less > 0:
-                pct = int(round((completed / total_less) * 100))
-            
-            mentor_id = getattr(child_student, 'mentor_id', None) or getattr(child_student, 'teacher_id', None)
-            if mentor_id:
-                mentor = User.query.get(mentor_id)
+    total_balance = sum(c['lessons_balance'] for c in parent_children if c['can_finance'])
+    now_dt = moscow_now().replace(tzinfo=None)
 
-            active_courses = LearningTrajectory.query.filter_by(student_id=child_student.student_id, status='active').order_by(LearningTrajectory.updated_at.desc()).all()
-            active_course = active_courses[0] if active_courses else None
-            course_mastery = 0
-            course_next_lesson = None
-            course_cards = []
-            if active_course:
+    # Rich KPI & timeline data strictly for the selected child (respecting access_level & privacy)
+    selected_data = {
+        'balance': 0,
+        'low_balance': False,
+        'active_sub': None,
+        'next_lesson': None,
+        'next_lesson_is_live': False,
+        'hw_active': 0,
+        'hw_overdue': 0,
+        'hw_graded': 0,
+        'hw_on_time_pct': None,
+        'recent_submissions': [],
+        'completion_pct': 0,
+        'completed_lessons': 0,
+        'total_lessons': 0,
+        'forecast_score': None,
+        'target_score': None,
+        'course_mastery': 0,
+        'active_course': None,
+        'course_cards': [],
+        'recent_lessons': [],
+        'upcoming_lessons': [],
+        'family_comments': [],
+        'recent_transactions': [],
+        'reschedule_requests': [],
+        'mentor': None,
+    }
+
+    if selected and selected['student']:
+        st = selected['student']
+        st_user = selected['user']
+        selected_data['balance'] = int(st.lessons_balance or 0)
+        selected_data['low_balance'] = selected_data['balance'] <= 2
+
+        mentor_id = getattr(st, 'mentor_id', None) or getattr(st, 'teacher_id', None)
+        if mentor_id:
+            selected_data['mentor'] = db.session.get(User, mentor_id)
+
+        if selected['can_finance']:
+            try:
+                selected_data['active_sub'] = (
+                    UserSubscription.query
+                    .options(joinedload(UserSubscription.plan))
+                    .filter_by(user_id=st_user.id, status='active')
+                    .order_by(UserSubscription.ends_at.desc().nullslast())
+                    .first()
+                )
+            except Exception:
+                db.session.rollback()
+            try:
+                selected_data['recent_transactions'] = (
+                    BalanceTransaction.query
+                    .options(joinedload(BalanceTransaction.lesson))
+                    .filter_by(student_id=st.student_id)
+                    .order_by(BalanceTransaction.created_at.desc(), BalanceTransaction.id.desc())
+                    .limit(6)
+                    .all()
+                )
+            except Exception:
+                db.session.rollback()
+
+        if selected['can_schedule']:
+            total_less = Lesson.query.filter_by(student_id=st.student_id).count()
+            completed = Lesson.query.filter_by(student_id=st.student_id, status='completed').count()
+            selected_data['total_lessons'] = total_less
+            selected_data['completed_lessons'] = completed
+            selected_data['completion_pct'] = int(round((completed / total_less) * 100)) if total_less > 0 else 0
+
+            live_lesson = (
+                Lesson.query
+                .filter(Lesson.student_id == st.student_id, Lesson.status == 'in_progress')
+                .order_by(Lesson.lesson_date.desc())
+                .first()
+            )
+            upcoming = (
+                Lesson.query
+                .filter(
+                    Lesson.student_id == st.student_id,
+                    Lesson.status.in_(['planned', 'scheduled', 'in_progress']),
+                    Lesson.lesson_date >= (now_dt - timedelta(hours=3)),
+                )
+                .order_by(Lesson.lesson_date.asc())
+                .limit(5)
+                .all()
+            )
+            selected_data['upcoming_lessons'] = upcoming
+            if live_lesson:
+                selected_data['next_lesson'] = live_lesson
+                selected_data['next_lesson_is_live'] = True
+            elif upcoming:
+                selected_data['next_lesson'] = upcoming[0]
+                selected_data['next_lesson_is_live'] = (upcoming[0].status == 'in_progress')
+
+            past_lessons = (
+                Lesson.query
+                .filter(
+                    Lesson.student_id == st.student_id,
+                    Lesson.status.in_(['completed', 'cancelled', 'missed']),
+                )
+                .order_by(Lesson.lesson_date.desc().nullslast())
+                .limit(6)
+                .all()
+            )
+            lesson_ids = [l.lesson_id for l in past_lessons]
+            outcomes_by_lesson = {}
+            if lesson_ids:
+                try:
+                    for oc in LessonOutcome.query.filter(LessonOutcome.lesson_id.in_(lesson_ids)).all():
+                        outcomes_by_lesson[oc.lesson_id] = {
+                            'covered': oc.covered,
+                            'mastery': oc.mastery,
+                            'next_action': oc.next_action,
+                            'homework_assigned': oc.homework_assigned,
+                        }
+                except Exception:
+                    db.session.rollback()
+            selected_data['recent_lessons'] = [
+                {'lesson': l, 'outcome': outcomes_by_lesson.get(l.lesson_id)}
+                for l in past_lessons
+            ]
+
+            try:
+                selected_data['reschedule_requests'] = (
+                    LessonRescheduleRequest.query
+                    .options(joinedload(LessonRescheduleRequest.lesson))
+                    .filter_by(student_id=st.student_id)
+                    .order_by(LessonRescheduleRequest.created_at.desc())
+                    .limit(5)
+                    .all()
+                )
+            except Exception:
+                db.session.rollback()
+
+        if selected['can_learning']:
+            try:
+                all_subs = (
+                    Submission.query
+                    .join(Assignment, Assignment.assignment_id == Submission.assignment_id)
+                    .options(joinedload(Submission.assignment))
+                    .filter(
+                        Submission.student_id == st.student_id,
+                        Assignment.is_active == True,  # noqa: E712
+                        func.upper(func.coalesce(Submission.status, '')) != 'REVOKED',
+                    )
+                    .order_by(Submission.assigned_at.desc())
+                    .all()
+                )
+                active_cnt = 0
+                overdue_cnt = 0
+                graded_cnt = 0
+                submitted_total = 0
+                submitted_on_time = 0
+                for sub in all_subs:
+                    st_up = (sub.status or '').upper()
+                    dl = sub.assignment.deadline if sub.assignment else None
+                    dl_naive = dl.replace(tzinfo=None) if dl and getattr(dl, 'tzinfo', None) else dl
+                    if st_up in {'ASSIGNED', 'IN_PROGRESS', 'RETURNED', 'NEEDS_REVISION'}:
+                        active_cnt += 1
+                        if dl_naive and dl_naive < now_dt:
+                            overdue_cnt += 1
+                    elif st_up in {'SUBMITTED', 'GRADED', 'NEEDS_MANUAL_REVIEW'}:
+                        submitted_total += 1
+                        if not getattr(sub, 'is_late', False):
+                            submitted_on_time += 1
+                        if st_up == 'GRADED':
+                            graded_cnt += 1
+                selected_data['hw_active'] = active_cnt
+                selected_data['hw_overdue'] = overdue_cnt
+                selected_data['hw_graded'] = graded_cnt
+                selected_data['hw_on_time_pct'] = (
+                    int(round((submitted_on_time / submitted_total) * 100)) if submitted_total > 0 else None
+                )
+                selected_data['recent_submissions'] = all_subs[:6]
+            except Exception as exc:
+                logger.warning('Parent dashboard submissions error: %s', exc)
+                db.session.rollback()
+
+            try:
+                active_courses = (
+                    LearningTrajectory.query
+                    .filter_by(student_id=st.student_id, status='active')
+                    .order_by(LearningTrajectory.updated_at.desc())
+                    .all()
+                )
+                selected_data['active_course'] = active_courses[0] if active_courses else None
+                selected_data['target_score'] = st.target_score or (
+                    active_courses[0].target_score if active_courses else None
+                )
+                if active_courses and active_courses[0].current_forecast is not None:
+                    selected_data['forecast_score'] = active_courses[0].current_forecast
+                course_cards = []
                 for course_row in active_courses:
                     course_items = LearningItem.query.filter_by(course_id=course_row.course_id).all()
                     skill_ids = [item.skill_id for item in course_items if item.skill_id]
-                    skill_rows = StudentSkill.query.filter(StudentSkill.student_id == child_student.student_id, StudentSkill.skill_id.in_(skill_ids)).all() if skill_ids else []
+                    skill_rows = (
+                        StudentSkill.query.filter(
+                            StudentSkill.student_id == st.student_id,
+                            StudentSkill.skill_id.in_(skill_ids),
+                        ).all()
+                        if skill_ids else []
+                    )
                     mastery = round(sum(int(row.mastery_percent or 0) for row in skill_rows) / max(len(skill_ids), 1)) if skill_ids else 0
-                    next_lesson = Lesson.query.filter_by(learning_trajectory_id=course_row.course_id).filter(Lesson.status.in_(['planned', 'scheduled', 'draft'])).order_by(Lesson.lesson_date.asc().nullslast()).first()
-                    course_cards.append({'course': course_row, 'mastery': mastery, 'next_lesson': next_lesson})
-                course_mastery = course_cards[0]['mastery']
-                course_next_lesson = course_cards[0]['next_lesson']
+                    course_cards.append({'course': course_row, 'mastery': mastery})
+                selected_data['course_cards'] = course_cards
+                if course_cards:
+                    selected_data['course_mastery'] = course_cards[0]['mastery']
+                if selected_data['forecast_score'] is None:
+                    try:
+                        from app.analytics.engine import AnalyticsEngine
+                        pred = AnalyticsEngine.predict_exam_score(st_user.id)
+                        if pred and pred > 0:
+                            selected_data['forecast_score'] = round(float(pred))
+                    except Exception:
+                        pass
+            except Exception as exc:
+                logger.warning('Parent dashboard trajectory error: %s', exc)
+                db.session.rollback()
 
-            hw_done = Submission.query.filter_by(student_id=child_student.student_id, status='COMPLETED').count()
-
-            upcoming = Lesson.query.filter(
-                Lesson.student_id == child_student.student_id,
-                Lesson.status == 'planned'
-            ).order_by(Lesson.lesson_date.asc()).limit(3).all()
-            for u_l in upcoming:
-                upcoming_lessons_all.append({
-                    'child_name': child_user.full_name or child_user.username,
-                    'lesson': u_l
-                })
-        else:
-            hw_done = 0
-            active_course = None
-            active_courses = []
-            course_mastery = 0
-            course_next_lesson = None
-            course_cards = []
-
-        children.append({
-            'user': child_user,
-            'student': child_student,
-            'completion_pct': pct,
-            'completed_lessons': completed,
-            'total_lessons': total_less,
-            'lessons_balance': balance,
-            'hw_done': hw_done,
-            'mentor': mentor
-            , 'active_course': active_course
-            , 'course_mastery': course_mastery
-            , 'course_next_lesson': course_next_lesson
-            , 'active_courses': active_courses
-            , 'course_cards': course_cards
-        })
+            try:
+                from app.family_comments import FamilyLearningComment, _record as _flc_record
+                flc_rows = (
+                    FamilyLearningComment.query
+                    .filter(
+                        FamilyLearningComment.student_id == st.student_id,
+                        FamilyLearningComment.revoked_at.is_(None),
+                    )
+                    .order_by(FamilyLearningComment.created_at.desc())
+                    .limit(4)
+                    .all()
+                )
+                selected_data['family_comments'] = [_flc_record(r) for r in flc_rows]
+            except Exception:
+                db.session.rollback()
 
     return render_template(
         'sandbox/parents_dashboard.html',
-        children=children,
+        parent_children=parent_children,
+        selected_child=selected,
+        selected_data=selected_data,
         total_balance=total_balance,
-        upcoming_lessons=upcoming_lessons_all
     )
 
 
 @main_bp.route('/api/parent/link_child', methods=['POST'])
 @login_required
 def api_parent_link_child():
-    """API привязки профиля ребёнка по коду или E-mail."""
-    data = request.get_json(silent=True) or request.form or {}
-    code_or_email = (data.get('student_code_or_email') or '').strip()
+    """API привязки профиля ребёнка СТРОГО по уникальному коду parent_link_code (только для роли parent)."""
+    if not current_user.is_parent():
+        return jsonify({'success': False, 'message': 'Привязка ребёнка доступна только для аккаунта родителя.'}), 403
 
-    if not code_or_email:
-        return jsonify({'success': False, 'message': 'Укажите код привязки или E-mail ученика.'}), 400
+    data = request.get_json(silent=True) or request.form or {}
+    raw_code = (data.get('student_code_or_email') or data.get('parent_link_code') or '').strip()
+
+    if not raw_code:
+        return jsonify({'success': False, 'message': 'Введите уникальный код привязки из профиля ученика.'}), 400
+
+    # Strict security: auto-confirm ONLY via exact non-empty parent_link_code, never by arbitrary email/username
+    if '@' in raw_code:
+        return jsonify({
+            'success': False,
+            'message': 'Привязка по E-mail отключена из соображений безопасности. Попросите ребёнка скопировать код привязки в его профиле или запросите приглашение у преподавателя.',
+        }), 400
 
     student = User.query.filter(
-        (func.upper(User.parent_link_code) == code_or_email.upper()) |
-        (func.lower(User.email) == code_or_email.lower()) |
-        (func.lower(User.username) == code_or_email.lower())
+        User.parent_link_code.isnot(None),
+        func.upper(User.parent_link_code) == raw_code.upper(),
     ).first()
 
-    if not student:
-        return jsonify({'success': False, 'message': 'Ученик с таким кодом или E-mail не найден.'}), 400
+    if not student or not student.is_student():
+        return jsonify({
+            'success': False,
+            'message': 'Код привязки не найден. Проверьте код в личном кабинете ученика на странице «Профиль».',
+        }), 400
 
     if student.id == current_user.id:
         return jsonify({'success': False, 'message': 'Нельзя привязать собственный аккаунт в качестве ребёнка.'}), 400
@@ -5093,7 +5336,7 @@ def api_parent_link_child():
         parent_id=current_user.id,
         student_id=student.id,
         is_confirmed=True,
-        access_level='full'
+        access_level='full',
     )
     db.session.add(new_tie)
     try:
@@ -5120,8 +5363,8 @@ def api_parent_link_child():
         'student': {
             'id': student.id,
             'name': student.full_name or student.username,
-            'email': student.email or ''
-        }
+            'email': student.email or '',
+        },
     }), 200
 
 
@@ -5129,6 +5372,8 @@ def api_parent_link_child():
 @login_required
 def api_parent_unlink_child(student_id):
     """API отвязки профиля ребёнка от аккаунта родителя."""
+    if not current_user.is_parent():
+        return jsonify({'success': False, 'message': 'Действие доступно только родителю.'}), 403
     from core.db_models import FamilyTie
     tie = FamilyTie.query.filter_by(parent_id=current_user.id, student_id=student_id).first()
     if not tie:
@@ -5161,34 +5406,88 @@ def api_parent_unlink_child(student_id):
 @main_bp.route('/parent/schedule', methods=['GET'])
 @login_required
 def parents_schedule():
-    """Расписание занятий привязанных детей родителя"""
+    """История уроков и предстоящие занятия выбранного ребёнка (read-only + запрос переноса)."""
     active_role = get_active_role()
     if active_role not in ['parent', 'admin', 'creator', 'chief_admin']:
         flash('Доступ к расписанию родителя ограничен.', 'warning')
         return redirect(url_for('main.dashboard'))
 
-    from core.db_models import FamilyTie, Student, Lesson
-    children_ties = FamilyTie.query.filter_by(parent_id=current_user.id, is_confirmed=True).all()
-    upcoming_lessons_all = []
+    from datetime import timedelta
+    from sqlalchemy.orm import joinedload
+    from core.db_models import Lesson, LessonOutcome, LessonRescheduleRequest, moscow_now
+    from app.parents.routes import build_parent_children_context
 
-    for tie in children_ties:
-        child_user = User.query.get(tie.student_id)
-        if not child_user:
-            continue
-        child_student = Student.query.filter_by(user_id=child_user.id).first()
-        if child_student:
-            upcoming = Lesson.query.filter(
-                Lesson.student_id == child_student.student_id
-            ).order_by(Lesson.lesson_date.asc()).all()
-            for u_l in upcoming:
-                upcoming_lessons_all.append({
-                    'child_name': child_user.full_name or child_user.username,
-                    'lesson': u_l
-                })
+    requested_sid = request.args.get('student_id', type=int)
+    ctx = build_parent_children_context(current_user, requested_sid)
+    selected = ctx['selected']
+
+    if selected and current_user.is_parent() and not selected['can_schedule']:
+        abort(403)
+
+    now_dt = moscow_now().replace(tzinfo=None)
+    upcoming_lessons = []
+    past_lessons = []
+    reschedule_requests = []
+
+    if selected and selected['student']:
+        st = selected['student']
+        upcoming_lessons = (
+            Lesson.query
+            .filter(
+                Lesson.student_id == st.student_id,
+                Lesson.status.in_(['planned', 'scheduled', 'in_progress']),
+                Lesson.lesson_date >= (now_dt - timedelta(hours=3)),
+            )
+            .order_by(Lesson.lesson_date.asc())
+            .all()
+        )
+        past_rows = (
+            Lesson.query
+            .filter(
+                Lesson.student_id == st.student_id,
+                db.or_(
+                    Lesson.status.in_(['completed', 'cancelled', 'missed']),
+                    Lesson.lesson_date < (now_dt - timedelta(hours=3)),
+                ),
+            )
+            .order_by(Lesson.lesson_date.desc().nullslast())
+            .limit(40)
+            .all()
+        )
+        lids = [l.lesson_id for l in past_rows]
+        outcomes_map = {}
+        if lids:
+            try:
+                for oc in LessonOutcome.query.filter(LessonOutcome.lesson_id.in_(lids)).all():
+                    outcomes_map[oc.lesson_id] = {
+                        'covered': oc.covered,
+                        'mastery': oc.mastery,
+                        'next_action': oc.next_action,
+                        'homework_assigned': oc.homework_assigned,
+                    }
+            except Exception:
+                db.session.rollback()
+        past_lessons = [{'lesson': l, 'outcome': outcomes_map.get(l.lesson_id)} for l in past_rows]
+
+        try:
+            reschedule_requests = (
+                LessonRescheduleRequest.query
+                .options(joinedload(LessonRescheduleRequest.lesson))
+                .filter_by(student_id=st.student_id)
+                .order_by(LessonRescheduleRequest.created_at.desc())
+                .limit(20)
+                .all()
+            )
+        except Exception:
+            db.session.rollback()
 
     return render_template(
         'sandbox/parents_schedule.html',
-        upcoming_lessons=upcoming_lessons_all
+        parent_children=ctx['children'],
+        selected_child=selected,
+        upcoming_lessons=upcoming_lessons,
+        past_lessons=past_lessons,
+        reschedule_requests=reschedule_requests,
     )
 
 
@@ -5202,7 +5501,13 @@ def parents_faq():
         flash('Доступ к разделу FAQ родителя ограничен.', 'warning')
         return redirect(url_for('main.dashboard'))
 
-    return render_template('sandbox/parents_faq.html')
+    from app.parents.routes import build_parent_children_context
+    ctx = build_parent_children_context(current_user, request.args.get('student_id', type=int))
+    return render_template(
+        'sandbox/parents_faq.html',
+        parent_children=ctx['children'],
+        selected_child=ctx['selected'],
+    )
 
 
 def get_student_achievements(target_user, student_obj):

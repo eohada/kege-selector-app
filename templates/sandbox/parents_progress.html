@@ -1,0 +1,126 @@
+{% extends "sandbox/layout_dashboard.html" %}
+{% block title %}Прогресс и оценки · BooStudy{% endblock %}
+
+{% block sandbox_content %}
+<div class="w-full max-w-[1400px] mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-6">
+
+  <header class="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-6 shadow-xs flex flex-col gap-4">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div>
+        <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-50 border border-violet-200/70 text-violet-700 text-[11px] font-black uppercase tracking-wider mb-1.5">
+          <i class="ph-bold ph-chart-line-up text-sm" aria-hidden="true"></i>
+          <span>Успеваемость и аналитика</span>
+        </div>
+        <h1 class="text-2xl sm:text-3xl font-display font-black text-slate-900 tracking-tight m-0">Прогресс и оценки</h1>
+        <p class="text-xs font-semibold text-slate-500 mt-1 mb-0">
+          Сводка результатов, журнал оценок, слабые темы и учебный план в режиме просмотра
+        </p>
+      </div>
+      {% if selected_child and selected_child.student %}
+      {% set sid = selected_child.student.student_id %}
+      <div class="flex flex-wrap items-center gap-2">
+        <a href="{{ url_for('students.student_analytics', student_id=sid) }}" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black no-underline">
+          <i class="ph-bold ph-chart-bar text-sm" aria-hidden="true"></i><span>Аналитика</span>
+        </a>
+        <a href="{{ url_for('students.student_gradebook', student_id=sid) }}" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold no-underline">
+          <i class="ph-bold ph-notebook text-sm" aria-hidden="true"></i><span>Журнал</span>
+        </a>
+        <a href="{{ url_for('students.student_learning_plan', student_id=sid) }}" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold no-underline">
+          <i class="ph-bold ph-map-trifold text-sm" aria-hidden="true"></i><span>Учебный план</span>
+        </a>
+        <a href="{{ url_for('students.student_diagnostics', student_id=sid) }}" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold no-underline">
+          <i class="ph-bold ph-stethoscope text-sm" aria-hidden="true"></i><span>Диагностика</span>
+        </a>
+      </div>
+      {% endif %}
+    </div>
+    {% if parent_children %}
+    <div class="pt-3 border-t border-slate-100">
+      {% include "sandbox/components/_parent_child_switcher.html" %}
+    </div>
+    {% endif %}
+  </header>
+
+  {% if selected_child and selected_child.student %}
+  <!-- METRICS -->
+  <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    <div class="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs space-y-1">
+      <div class="text-[11px] font-black text-slate-400 uppercase tracking-wider">Цель и прогноз</div>
+      <div class="text-2xl font-black text-slate-900">
+        {{ forecast_score if forecast_score is not none else '—' }}
+        <span class="text-xs font-bold text-slate-400">/ {{ target_score if target_score else 'цель не задана' }}</span>
+      </div>
+    </div>
+    <div class="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs space-y-1">
+      <div class="text-[11px] font-black text-slate-400 uppercase tracking-wider">Средний балл ДЗ</div>
+      <div class="text-2xl font-black text-indigo-700">{{ metrics.get('gpa_homework', '—') if metrics else '—' }}</div>
+    </div>
+    <div class="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs space-y-1">
+      <div class="text-[11px] font-black text-slate-400 uppercase tracking-wider">Пробники</div>
+      <div class="text-2xl font-black text-emerald-700">{{ metrics.get('gpa_exam', '—') if metrics else '—' }}</div>
+    </div>
+  </section>
+
+  <!-- PROBLEM TOPICS -->
+  {% if problem_topics %}
+  <section class="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-6 shadow-xs space-y-3">
+    <h2 class="text-sm font-black text-slate-800 uppercase tracking-wider flex items-center gap-2 m-0">
+      <i class="ph-bold ph-warning-circle text-amber-600 text-lg" aria-hidden="true"></i>
+      <span>Темы, требующие внимания</span>
+    </h2>
+    <div class="flex flex-wrap gap-2">
+      {% for t in problem_topics[:10] %}
+      <span class="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
+        {{ t.get('name') or t.get('topic') or 'Тема' }}{% if t.get('avg_percent') is not none %} · {{ t.get('avg_percent') }}%{% endif %}
+      </span>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <!-- GRADEBOOK -->
+  <section class="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-6 shadow-xs space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h2 class="text-sm font-black text-slate-800 uppercase tracking-wider flex items-center gap-2 m-0">
+        <i class="ph-bold ph-notebook text-indigo-600 text-lg" aria-hidden="true"></i>
+        <span>Журнал оценок ({{ gradebook_entries|length }})</span>
+      </h2>
+      <div class="flex items-center gap-2">
+        <a href="{{ url_for('students.student_gradebook_export_csv', student_id=selected_child.student.student_id) }}"
+           class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold no-underline">CSV</a>
+        <a href="{{ url_for('students.student_gradebook_export_pdf', student_id=selected_child.student.student_id) }}"
+           class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold no-underline">PDF</a>
+      </div>
+    </div>
+    {% if gradebook_entries %}
+    <div class="overflow-x-auto">
+      <table class="w-full text-left border-collapse">
+        <thead>
+          <tr class="border-b border-slate-200 text-[11px] font-black text-slate-400 uppercase tracking-wider">
+            <th class="py-2 pr-4">Дата</th>
+            <th class="py-2 pr-4">Работа / событие</th>
+            <th class="py-2 pr-4">Комментарий</th>
+            <th class="py-2 text-right">Оценка</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100 text-xs font-semibold text-slate-700">
+          {% for g in gradebook_entries %}
+          <tr>
+            <td class="py-2.5 pr-4 whitespace-nowrap text-slate-500">{{ g.created_at|user_dt_label('%d.%m.%Y') if g.created_at else '—' }}</td>
+            <td class="py-2.5 pr-4 font-bold text-slate-900">{{ g.title or g.kind or 'Оценка' }}</td>
+            <td class="py-2.5 pr-4 text-slate-500">{{ g.comment or '—' }}</td>
+            <td class="py-2.5 text-right font-black text-indigo-700 whitespace-nowrap">
+              {% if g.grade_text %}{{ g.grade_text }}{% elif g.score is not none %}{{ g.score }}{% if g.max_score %}/{{ g.max_score }}{% endif %}{% else %}—{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="text-xs font-semibold text-slate-400 text-center py-6 m-0">Записей в журнале оценок пока нет.</p>
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

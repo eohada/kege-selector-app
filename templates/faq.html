@@ -1,4 +1,4 @@
-{% extends 'sandbox/layout_parent.html' if current_user.is_parent() else ('sandbox/layout_student.html' if current_user.is_student() else 'sandbox/layout_teacher.html') %}
+{% extends 'sandbox/layout_dashboard.html' %}
 {% block title %}База знаний · BooStudy{% endblock %}
 
 {% block extra_head %}

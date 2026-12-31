@@ -4721,3 +4721,45 @@ class AiLabTutorDemoEvent(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), default=utc_now, nullable=False)
 
     demo = db.relationship('AiLabTutorDemo', foreign_keys=[demo_key])
+
+
+class BalanceTransaction(db.Model):
+    """Expand-only ledger of student lesson balance changes."""
+    __tablename__ = 'balance_transactions'
+
+    id = db.Column(db.Integer, primary_key=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('Students.student_id', ondelete='CASCADE'), nullable=False, index=True)
+    delta = db.Column(db.Integer, nullable=False)
+    balance_after = db.Column(db.Integer, nullable=False)
+    reason = db.Column(db.String(255), nullable=False, default='')
+    kind = db.Column(db.String(32), nullable=False, default='manual_adjust', index=True)  # topup, lesson_deduction, manual_adjust, refund
+    lesson_id = db.Column(db.Integer, db.ForeignKey('Lessons.lesson_id', ondelete='SET NULL'), nullable=True, index=True)
+    actor_user_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='SET NULL'), nullable=True, index=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now, index=True)
+
+    student = db.relationship('Student', foreign_keys=[student_id])
+    lesson = db.relationship('Lesson', foreign_keys=[lesson_id])
+    actor = db.relationship('User', foreign_keys=[actor_user_id])
+
+
+class LessonRescheduleRequest(db.Model):
+    """Parent/student request to reschedule an upcoming lesson, resolved by teacher."""
+    __tablename__ = 'lesson_reschedule_requests'
+
+    id = db.Column(db.Integer, primary_key=True)
+    lesson_id = db.Column(db.Integer, db.ForeignKey('Lessons.lesson_id', ondelete='CASCADE'), nullable=False, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('Students.student_id', ondelete='CASCADE'), nullable=False, index=True)
+    requested_by_user_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='CASCADE'), nullable=False, index=True)
+    requested_date = db.Column(db.DateTime(timezone=True), nullable=True)
+    comment = db.Column(db.Text, nullable=False, default='')
+    status = db.Column(db.String(24), nullable=False, default='pending', index=True)  # pending, approved, declined, cancelled
+    teacher_response = db.Column(db.Text, nullable=True)
+    resolved_by_user_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='SET NULL'), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now, index=True)
+    resolved_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+    lesson = db.relationship('Lesson', foreign_keys=[lesson_id])
+    student = db.relationship('Student', foreign_keys=[student_id])
+    requester = db.relationship('User', foreign_keys=[requested_by_user_id])
+    resolver = db.relationship('User', foreign_keys=[resolved_by_user_id])
+

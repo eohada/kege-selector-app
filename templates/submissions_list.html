@@ -33,6 +33,20 @@
 {% endblock %}
 
 {% block sandbox_content %}
+{% if is_parent_view %}
+<div class="w-full max-w-[1400px] mx-auto px-3 sm:px-6 pt-4 pb-1 flex flex-wrap items-center justify-between gap-3">
+  <div class="flex flex-wrap items-center gap-3">
+    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-black uppercase">
+      <i class="ph-bold ph-eye text-xs" aria-hidden="true"></i>Домашние задания ребёнка (просмотр)
+    </span>
+    {% include "sandbox/components/_parent_child_switcher.html" %}
+  </div>
+  <a href="{{ url_for('main.parents_dashboard', student_id=selected_child.user_id if selected_child else None) }}"
+     class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-extrabold no-underline">
+    <i class="ph-bold ph-arrow-left text-sm" aria-hidden="true"></i><span>В кабинет родителя</span>
+  </a>
+</div>
+{% endif %}
 <main class="flex-1 bg-[#F8FAFC] overflow-y-auto overflow-x-hidden p-3 sm:p-5 lg:pl-28 lg:pr-6 pb-20 lg:pb-12 pt-4 sm:pt-6">
   <div class="max-w-[1600px] mx-auto flex flex-col gap-6">
 

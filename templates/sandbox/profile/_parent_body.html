@@ -1,194 +1,332 @@
-<!-- BENTO GRID СЕТКА (12 колонок) ДЛЯ РОДИТЕЛЯ -->
-<div class="grid grid-cols-12 gap-6 w-full mt-8">
-  
-  <!-- ЛЕВАЯ КОЛОНКА: Привязанные дети и успеваемость (col-span-12 lg:col-span-8) -->
-  <div class="col-span-12 lg:col-span-8 space-y-6">
-    
+<!-- BENTO GRID ПРОФИЛЯ РОДИТЕЛЯ (БЕЗ ХАРДКОДА, ТОЛЬКО СВЕТЛАЯ ТЕМА) -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6 w-full" data-parent-profile-root>
+
+  <!-- ЛЕВАЯ КОЛОНКА (8/12): Дети + Подписки + Матрица уведомлений -->
+  <div class="lg:col-span-8 space-y-6">
+
     <!-- 1. ПРИВЯЗАННЫЕ ДЕТИ -->
-    <div class="bg-white border-2 border-slate-200/80 p-8 rounded-[2rem] shadow-sm space-y-6">
-        <div class="flex items-center justify-between">
-            <h3 class="text-sm font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                <i class="ph-bold ph-users text-lg text-amber-500"></i> Дети на платформе BooStudy
-            </h3>
-            {% if current_user.is_authenticated and current_user.id == target_user.id %}
-            <a href="/parents/dashboard" class="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white font-black text-xs rounded-xl border-b-[3px] border-amber-700 transition-all no-underline inline-flex items-center gap-1.5">
-                <i class="ph-bold ph-plus text-sm"></i>
-                <span>Привязать ребёнка</span>
-            </a>
-            {% endif %}
-        </div>
+    <section class="bg-white border border-slate-200/80 p-5 sm:p-6 rounded-3xl shadow-xs space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-xs font-black text-slate-500 uppercase tracking-wider flex items-center gap-2 m-0">
+          <i class="ph-bold ph-users-three text-base text-indigo-600" aria-hidden="true"></i>
+          <span>Привязанные дети ({{ (parent_children|length) if parent_children is defined else 0 }})</span>
+        </h2>
+        {% if current_user.is_authenticated and current_user.id == target_user.id %}
+        <button type="button" onclick="openProfileLinkModal()"
+                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black border border-indigo-700 border-b-[3px] cursor-pointer">
+          <i class="ph-bold ph-user-plus text-sm" aria-hidden="true"></i>
+          <span>Привязать по коду</span>
+        </button>
+        {% endif %}
+      </div>
 
-        <div class="space-y-4">
-            {% set children_list = linked_children if linked_children is defined and linked_children else target_user.get_children() %}
-            {% for child in children_list %}
-            <div class="p-5 bg-[#F8FAFC] border-2 border-slate-200/80 rounded-[1.5rem] flex flex-col sm:flex-row items-center justify-between gap-4 hover:border-amber-300 transition-colors">
-                <div class="flex items-center gap-4">
-                    <a href="{{ url_for('main.universal_profile_view', user_id=child.id) }}" class="w-12 h-12 rounded-2xl bg-white border-2 border-slate-200 p-0.5 shadow-xs overflow-hidden block shrink-0">
-                        <img src="{{ child.avatar_url if child.avatar_url else url_for('static', filename='images/default-avatar.svg') }}" class="w-full h-full rounded-xl object-cover" alt="Аватар ребёнка">
-                    </a>
-                    <div>
-                        <a href="{{ url_for('main.universal_profile_view', user_id=child.id) }}" class="text-base font-black text-slate-800 hover:text-amber-600 no-underline transition-colors block">
-                            {{ child.full_name or child.username }}
-                        </a>
-                        <p class="text-xs font-bold text-slate-400">E-mail: {{ child.email or 'Не указан' }}</p>
-                    </div>
-                </div>
-
-                <div class="flex items-center gap-3 w-full sm:w-auto justify-end">
-                    <a href="{{ url_for('main.universal_profile_view', user_id=child.id) }}" class="px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white font-black text-xs rounded-xl border-b-[3px] border-amber-700 no-underline transition-all flex items-center gap-1.5">
-                        <span>Профиль</span>
-                        <i class="ph-bold ph-arrow-right text-sm"></i>
-                    </a>
-                    {% if current_user.is_authenticated and current_user.id == target_user.id %}
-                    <button onclick="promptUnlinkChildProfile({{ child.id }}, '{{ child.full_name or child.username }}')" class="px-3 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 font-black text-xs rounded-xl transition-colors cursor-pointer" title="Отвязать">
-                        <i class="ph-bold ph-user-minus text-base"></i>
-                    </button>
-                    {% endif %}
-                </div>
-            </div>
-            {% else %}
-            <div class="p-8 text-center bg-slate-50 border border-slate-200/80 rounded-2xl space-y-3">
-                <i class="ph-bold ph-user-plus text-slate-400 text-3xl block"></i>
-                <h4 class="text-sm font-bold text-slate-700">Привязанные ученики не найдены</h4>
-                <p class="text-xs text-slate-400">Используйте 6-значный код привязки ученика для подключения родительского контроля.</p>
-                {% if current_user.is_authenticated and current_user.id == target_user.id %}
-                <a href="/parents/dashboard" class="px-5 py-2.5 bg-amber-500 hover:bg-amber-600 text-white font-black text-xs rounded-xl border-b-[3px] border-amber-700 transition-all no-underline inline-flex items-center gap-1.5">
-                    <i class="ph-bold ph-key text-sm"></i>
-                    <span>Ввести код привязки</span>
-                </a>
+      <div class="space-y-3" data-parent-profile-children>
+        {% if parent_children is defined and parent_children %}
+        {% for child in parent_children %}
+        <div class="p-4 bg-slate-50/90 border border-slate-200/80 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <img src="{{ child.avatar_url if child.avatar_url else url_for('static', filename='images/default-avatar.svg') }}"
+                 class="w-11 h-11 rounded-xl object-cover border border-slate-200 bg-white shrink-0" alt="">
+            <div class="min-w-0">
+              <div class="text-sm font-black text-slate-900 truncate">{{ child.name }}</div>
+              <div class="text-xs font-semibold text-slate-500 flex flex-wrap items-center gap-2">
+                <span>{{ child.category }}</span>
+                {% if child.can_finance %}
+                <span class="text-slate-300">·</span>
+                <span class="text-emerald-700 font-bold">Баланс: {{ child.lessons_balance }} ур.</span>
                 {% endif %}
+                <span class="text-slate-300">·</span>
+                <span>Доступ: {{ 'Полный' if child.access_level == 'full' else ('Только финансы' if child.access_level == 'financial_only' else 'Только расписание') }}</span>
+              </div>
             </div>
-            {% endfor %}
-        </div>
-    </div>
+          </div>
 
-    <!-- 2. ИСТОРИЯ ОПЛАТ И ПОДПИСКИ -->
-    <div class="bg-white border-2 border-slate-200/80 p-8 rounded-[2rem] shadow-sm space-y-4">
-        <h3 class="text-sm font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
-            <i class="ph-bold ph-receipt text-lg text-emerald-500"></i> История списаний & Пакеты занятий
-        </h3>
-        <div class="p-4 bg-[#F8FAFC] border border-slate-200 rounded-2xl flex items-center justify-between text-xs font-bold text-slate-600">
-            <span>Пакет «Подготовка КЕГЭ 2026 (Информатика)»</span>
-            <span class="text-emerald-600 font-black">АКТИВЕН</span>
+          <div class="flex items-center gap-2 shrink-0">
+            <a href="{{ url_for('main.parents_dashboard', student_id=child.user_id) }}"
+               class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-extrabold no-underline">
+              <span>Открыть обзор</span>
+              <i class="ph-bold ph-arrow-right text-xs" aria-hidden="true"></i>
+            </a>
+            {% if current_user.is_authenticated and current_user.id == target_user.id %}
+            <button type="button"
+                    onclick="confirmProfileUnlink({{ child.user_id }}, '{{ child.name|e }}')"
+                    class="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer"
+                    title="Отвязать профиль" aria-label="Отвязать профиль">
+              <i class="ph-bold ph-user-minus text-base" aria-hidden="true"></i>
+            </button>
+            {% endif %}
+          </div>
         </div>
-    </div>
+        {% endfor %}
+        {% else %}
+        <div class="p-6 text-center bg-slate-50 border border-dashed border-slate-200 rounded-2xl space-y-2">
+          <p class="text-sm font-bold text-slate-700 m-0">Привязанные ученики не найдены</p>
+          <p class="text-xs font-semibold text-slate-500 m-0">Введите 6-значный код привязки из профиля ребёнка, чтобы подключить кабинет родителя.</p>
+        </div>
+        {% endif %}
+      </div>
+    </section>
 
+    <!-- 2. ПОДПИСКИ И ПАКЕТЫ (РЕАЛЬНЫЕ ДАННЫЕ) -->
+    <section class="bg-white border border-slate-200/80 p-5 sm:p-6 rounded-3xl shadow-xs space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="text-xs font-black text-slate-500 uppercase tracking-wider flex items-center gap-2 m-0">
+          <i class="ph-bold ph-receipt text-base text-emerald-600" aria-hidden="true"></i>
+          <span>Подписки и пакеты занятий</span>
+        </h2>
+        <a href="{{ url_for('parents.parents_finances') }}" class="text-xs font-extrabold text-indigo-600 hover:text-indigo-800 no-underline">История списаний &rarr;</a>
+      </div>
+      {% if parent_subscriptions is defined and parent_subscriptions %}
+      <div class="space-y-2.5">
+        {% for row in parent_subscriptions %}
+        {% set sub = row.sub %}
+        <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div>
+            <div class="font-black text-slate-900">{{ sub.plan.title if sub.plan else 'Пакет занятий' }} · {{ row.child_name }}</div>
+            <div class="font-semibold text-slate-500 mt-0.5">
+              {% if sub.lessons_remaining is not none %}Остаток по пакету: {{ sub.lessons_remaining }} ур.{% else %}Без лимита уроков{% endif %}
+              {% if sub.ends_at %} · до {{ sub.ends_at|user_dt_label('%d.%m.%Y') }}{% endif %}
+            </div>
+          </div>
+          <span class="px-2.5 py-1 rounded-full font-black uppercase text-[10px] self-start sm:self-auto border
+            {% if (sub.status or '')|lower == 'active' %}bg-emerald-50 text-emerald-700 border-emerald-200{% else %}bg-slate-100 text-slate-500 border-slate-200{% endif %}">
+            {{ 'Активен' if (sub.status or '')|lower == 'active' else (sub.status or 'Завершён') }}
+          </span>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="text-xs font-semibold text-slate-400 m-0">Активных тарифных пакетов не назначено — используется поурочный баланс.</p>
+      {% endif %}
+    </section>
+
+    <!-- 3. МАТРИЦА УВЕДОМЛЕНИЙ РОДИТЕЛЯ + ТИХИЕ ЧАСЫ -->
+    {% if current_user.is_authenticated and current_user.id == target_user.id and parent_notification_prefs is defined %}
+    <section class="bg-white border border-slate-200/80 p-5 sm:p-6 rounded-3xl shadow-xs space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-xs font-black text-slate-500 uppercase tracking-wider flex items-center gap-2 m-0">
+            <i class="ph-bold ph-bell-ringing text-base text-indigo-600" aria-hidden="true"></i>
+            <span>Настройки уведомлений родителя</span>
+          </h2>
+          <p class="text-xs font-semibold text-slate-400 mt-0.5 mb-0">Изменения сохраняются автоматически без перезагрузки</p>
+        </div>
+        <span id="parent-prefs-save-status" class="text-[11px] font-extrabold text-emerald-600 opacity-0 transition-opacity">Сохранено</span>
+      </div>
+
+      <div class="divide-y divide-slate-100" id="parent-notification-matrix">
+        {% for pref in parent_notification_prefs %}
+        <label class="py-3 flex items-center justify-between gap-4 cursor-pointer">
+          <div class="min-w-0">
+            <div class="text-xs font-black text-slate-900">{{ pref.label }}</div>
+            <div class="text-[11px] font-semibold text-slate-500">{{ pref.description }}</div>
+          </div>
+          <input type="checkbox"
+                 class="parent-notif-toggle w-5 h-5 accent-indigo-600 cursor-pointer shrink-0"
+                 data-kind="{{ pref.kind }}"
+                 {% if pref.enabled %}checked{% endif %}>
+        </label>
+        {% endfor %}
+      </div>
+
+      <div class="pt-4 border-t border-slate-100 flex flex-wrap items-end gap-3">
+        <div>
+          <label for="parent-quiet-start" class="text-[11px] font-black text-slate-500 uppercase block mb-1">Тихие часы: с</label>
+          <input id="parent-quiet-start" type="time" value="{{ quiet_hours_start or '' }}"
+                 class="h-10 px-3 rounded-xl bg-slate-50 border border-slate-300 text-xs font-bold text-slate-800">
+        </div>
+        <div>
+          <label for="parent-quiet-end" class="text-[11px] font-black text-slate-500 uppercase block mb-1">до</label>
+          <input id="parent-quiet-end" type="time" value="{{ quiet_hours_end or '' }}"
+                 class="h-10 px-3 rounded-xl bg-slate-50 border border-slate-300 text-xs font-bold text-slate-800">
+        </div>
+        <button type="button" onclick="saveParentNotifPrefs()"
+                class="px-4 h-10 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black border border-indigo-700 cursor-pointer">
+          Сохранить тихие часы
+        </button>
+      </div>
+    </section>
+    {% endif %}
   </div>
 
-  <!-- ПРАВАЯ КОЛОНКА: Баланс и Уведомления (col-span-12 lg:col-span-4 space-y-6) -->
-  <div class="col-span-12 lg:col-span-4 space-y-6">
-    
-    <!-- ТЕМНАЯ КАРТОЧКА БАЛАНСА -->
-    <div class="bg-slate-900 rounded-[2rem] p-6 shadow-lg border border-slate-800 relative overflow-hidden h-max w-full">
-        <div class="absolute -right-20 -top-20 w-64 h-64 bg-amber-500/20 blur-[60px] pointer-events-none mix-blend-screen"></div>
+  <!-- ПРАВАЯ КОЛОНКА (4/12): Реальный семейный баланс + Telegram -->
+  <div class="lg:col-span-4 space-y-6">
+    <section class="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-6 shadow-xs space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xs font-black text-slate-500 uppercase tracking-wider flex items-center gap-2 m-0">
+          <i class="ph-bold ph-wallet text-base text-emerald-600" aria-hidden="true"></i>
+          <span>Семейный баланс</span>
+        </h2>
+        <a href="{{ url_for('parents.parents_finances') }}" class="text-[11px] font-extrabold text-indigo-600 no-underline">Подробнее &rarr;</a>
+      </div>
+      <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-1">
+        <div class="text-[11px] font-bold text-slate-400 uppercase">Суммарный остаток</div>
+        <div class="text-3xl font-black text-slate-900">{{ parent_total_balance if parent_total_balance is defined else 0 }} <span class="text-sm font-bold text-slate-500">уроков</span></div>
+        <p class="text-[11px] font-semibold text-slate-500 m-0">Списание по факту проведённых занятий</p>
+      </div>
+    </section>
 
-        <div class="relative z-10 space-y-4">
-            <div class="flex items-center justify-between pb-3 border-b border-slate-700/50">
-                <h3 class="text-white font-display font-bold text-lg flex items-center gap-2">
-                    <i class="ph-fill ph-credit-card text-amber-400"></i> Семейный баланс
-                </h3>
-            </div>
-
-            <div class="p-4 bg-slate-800/80 backdrop-blur-md rounded-2xl border border-slate-700/80 space-y-2">
-                <p class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Остаток занятий детей</p>
-                <h3 class="text-2xl font-black text-white">14 уроков</h3>
-                <p class="text-[10px] text-emerald-400 font-bold">Оплачено • Списания по факту уроков</p>
-            </div>
-        </div>
-    </div>
-
-    <!-- ИНТЕГРАЦИЯ TELEGRAM & MINI APP -->
     {% include 'sandbox/profile/_telegram_card.html' %}
   </div>
-
 </div>
 
-<!-- MODAL: CONFIRM UNLINK FOR PROFILE (_parent_body.html) -->
-<div id="profile-unlink-student-modal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 hidden select-none">
-    <div class="bg-white border-2 border-slate-200 rounded-[2rem] shadow-2xl max-w-md w-full p-6 sm:p-8 relative space-y-6">
-        <button onclick="closeProfileUnlinkModal()" class="absolute top-6 right-6 text-slate-400 hover:text-slate-600 cursor-pointer">
-            <i class="ph-bold ph-x text-xl"></i>
-        </button>
+<!-- MODAL: LINK CHILD BY CODE -->
+<div id="profile-link-child-modal" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 hidden" role="dialog" aria-modal="true">
+  <div class="bg-white border border-slate-200 rounded-3xl shadow-2xl max-w-md w-full p-6 space-y-4 relative">
+    <button type="button" onclick="closeProfileLinkModal()" class="absolute top-5 right-5 text-slate-400 hover:text-slate-700 bg-transparent border-0 cursor-pointer" aria-label="Закрыть">
+      <i class="ph-bold ph-x text-xl"></i>
+    </button>
+    <h3 class="text-lg font-black text-slate-900 m-0">Привязать ребёнка по коду</h3>
+    <p class="text-xs font-semibold text-slate-500 m-0">Попросите ребёнка скопировать уникальный код привязки в его профиле.</p>
+    <form onsubmit="submitProfileLinkChild(event)" class="space-y-3.5">
+      <input id="profile-link-code-input" type="text" required autocomplete="off" placeholder="Например: BS-893A"
+             class="w-full h-11 px-3.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-bold text-slate-900">
+      <div id="profile-link-error" class="hidden p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold"></div>
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="closeProfileLinkModal()" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold border-0 cursor-pointer">Отмена</button>
+        <button type="submit" id="profile-link-submit-btn" class="px-5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black border border-indigo-700 cursor-pointer">Привязать</button>
+      </div>
+    </form>
+  </div>
+</div>
 
-        <div class="flex items-center gap-3">
-            <div class="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-100 text-rose-600 flex items-center justify-center font-black text-xl shadow-xs">
-                <i class="ph-bold ph-user-minus"></i>
-            </div>
-            <div>
-                <h3 class="text-xl font-black text-slate-900">Отвязать профиль ребёнка?</h3>
-                <p class="text-xs font-bold text-slate-400">Подтверждение действия</p>
-            </div>
-        </div>
-
-        <p class="text-xs font-bold text-slate-600 leading-relaxed">
-            Вы уверены, что хотите отвязать профиль <span id="profile-unlink-student-name" class="font-black text-slate-900">ученика</span>? Вы сможете привязать его снова по коду.
-        </p>
-
-        <div class="flex justify-end gap-3 pt-2">
-            <button type="button" onclick="closeProfileUnlinkModal()" class="px-5 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all cursor-pointer">Отмена</button>
-            <button type="button" id="profile-confirm-unlink-btn" onclick="executeProfileUnlinkChild()" class="btn-3d px-6 py-3 bg-rose-600 hover:bg-rose-500 text-white font-black text-xs rounded-xl border-b-[3px] border-rose-800 transition-all cursor-pointer flex items-center gap-2">
-                <i class="ph-bold ph-trash text-sm"></i>
-                <span>Да, отвязать</span>
-            </button>
-        </div>
+<!-- MODAL: CONFIRM UNLINK -->
+<div id="profile-unlink-student-modal" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 hidden" role="dialog" aria-modal="true">
+  <div class="bg-white border border-slate-200 rounded-3xl shadow-2xl max-w-md w-full p-6 space-y-4 relative">
+    <button type="button" onclick="closeProfileUnlinkModal()" class="absolute top-5 right-5 text-slate-400 hover:text-slate-700 bg-transparent border-0 cursor-pointer" aria-label="Закрыть">
+      <i class="ph-bold ph-x text-xl"></i>
+    </button>
+    <h3 class="text-lg font-black text-slate-900 m-0">Отвязать профиль ребёнка?</h3>
+    <p class="text-xs font-semibold text-slate-600 m-0">
+      Вы уверены, что хотите отвязать профиль <strong id="profile-unlink-student-name" class="text-slate-900">ученика</strong>?
+    </p>
+    <div class="flex justify-end gap-2">
+      <button type="button" onclick="closeProfileUnlinkModal()" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold border-0 cursor-pointer">Отмена</button>
+      <button type="button" id="profile-confirm-unlink-btn" onclick="executeProfileUnlinkChild()" class="px-5 py-2 rounded-xl bg-rose-600 text-white text-xs font-black border border-rose-700 cursor-pointer">Да, отвязать</button>
     </div>
+  </div>
 </div>
 
 <script>
-let profilePendingUnlinkStudentId = null;
-
-function promptUnlinkChildProfile(studentId, studentName) {
-    profilePendingUnlinkStudentId = studentId;
-    const nameSpan = document.getElementById('profile-unlink-student-name');
-    if (nameSpan) nameSpan.textContent = studentName || 'ученика';
-    const modal = document.getElementById('profile-unlink-student-modal');
-    if (modal) modal.classList.remove('hidden');
-}
-
-function closeProfileUnlinkModal() {
-    profilePendingUnlinkStudentId = null;
-    const modal = document.getElementById('profile-unlink-student-modal');
-    if (modal) modal.classList.add('hidden');
-}
-
-async function executeProfileUnlinkChild() {
-    if (!profilePendingUnlinkStudentId) return;
-    const studentId = profilePendingUnlinkStudentId;
-    const btn = document.getElementById('profile-confirm-unlink-btn');
-    if (btn) {
-        btn.disabled = true;
-        btn.classList.add('opacity-50');
-    }
-
+(function() {
+  let pendingUnlinkId = null;
+  function csrf() {
+    const m = document.querySelector('meta[name="csrf-token"]');
+    return m ? m.getAttribute('content') : '';
+  }
+  async function softRefreshProfile() {
     try {
-        const response = await fetch(`/api/parent/unlink_child/${studentId}`, {
-            method: 'DELETE',
-            headers: {
-                'X-CSRFToken': (document.querySelector('meta[name="csrf-token"]') ? document.querySelector('meta[name="csrf-token"]').getAttribute('content') : '')
-            }
-        });
-        const data = await response.json();
-        closeProfileUnlinkModal();
-        if (response.ok && data.success) {
-            if (typeof showToast === 'function') {
-                showToast('Профиль ребёнка отвязан.', 'success');
-            }
-            setTimeout(() => window.location.reload(), 800);
-        } else {
-            if (typeof showToast === 'function') {
-                showToast(data.message || 'Ошибка отвязки профиля.', 'error');
-            }
-        }
-    } catch (err) {
-        closeProfileUnlinkModal();
-        if (typeof showToast === 'function') {
-            showToast('Ошибка соединения.', 'error');
-        }
+      const r = await fetch(window.location.href, { credentials: 'same-origin', cache: 'no-store' });
+      if (!r.ok) return;
+      const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+      const cur = document.querySelector('[data-parent-profile-children]');
+      const nxt = doc.querySelector('[data-parent-profile-children]');
+      if (cur && nxt) cur.innerHTML = nxt.innerHTML;
+    } catch (_) {}
+  }
+
+  window.openProfileLinkModal = function() {
+    document.getElementById('profile-link-error').classList.add('hidden');
+    document.getElementById('profile-link-code-input').value = '';
+    document.getElementById('profile-link-child-modal').classList.remove('hidden');
+  };
+  window.closeProfileLinkModal = function() {
+    document.getElementById('profile-link-child-modal').classList.add('hidden');
+  };
+  window.submitProfileLinkChild = async function(ev) {
+    ev.preventDefault();
+    const inp = document.getElementById('profile-link-code-input');
+    const err = document.getElementById('profile-link-error');
+    const btn = document.getElementById('profile-link-submit-btn');
+    err.classList.add('hidden');
+    btn.disabled = true;
+    try {
+      const resp = await fetch('/api/parent/link_child', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+        body: JSON.stringify({ parent_link_code: inp.value.trim() }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.success) {
+        closeProfileLinkModal();
+        if (window.BooLive && window.BooLive.toast) window.BooLive.toast('Профиль ребёнка привязан', 'success');
+        await softRefreshProfile();
+      } else {
+        err.textContent = data.message || 'Ошибка привязки.';
+        err.classList.remove('hidden');
+      }
+    } catch (_) {
+      err.textContent = 'Ошибка соединения.';
+      err.classList.remove('hidden');
     } finally {
-        if (btn) {
-            btn.disabled = false;
-            btn.classList.remove('opacity-50');
-        }
+      btn.disabled = false;
     }
-}
+  };
+
+  window.confirmProfileUnlink = function(studentId, studentName) {
+    if (window.BooLive && typeof window.BooLive.confirmDialog === 'function') {
+      window.BooLive.confirmDialog({
+        title: 'Отвязать профиль ребёнка?',
+        message: 'Профиль «' + (studentName || 'ученика') + '» будет отвязан от вашего кабинета.',
+        confirmText: 'Да, отвязать',
+        danger: true,
+      }).then((ok) => {
+        if (ok) {
+          pendingUnlinkId = studentId;
+          executeProfileUnlinkChild();
+        }
+      });
+      return;
+    }
+    pendingUnlinkId = studentId;
+    document.getElementById('profile-unlink-student-name').textContent = studentName || 'ученика';
+    document.getElementById('profile-unlink-student-modal').classList.remove('hidden');
+  };
+  window.closeProfileUnlinkModal = function() {
+    pendingUnlinkId = null;
+    document.getElementById('profile-unlink-student-modal').classList.add('hidden');
+  };
+  window.executeProfileUnlinkChild = async function() {
+    if (!pendingUnlinkId) return;
+    const sid = pendingUnlinkId;
+    try {
+      const resp = await fetch('/api/parent/unlink_child/' + sid, {
+        method: 'DELETE',
+        headers: { 'X-CSRFToken': csrf() },
+      });
+      closeProfileUnlinkModal();
+      if (resp.ok) {
+        if (window.BooLive && window.BooLive.toast) window.BooLive.toast('Профиль ребёнка отвязан', 'success');
+        await softRefreshProfile();
+      }
+    } catch (_) {
+      closeProfileUnlinkModal();
+    }
+  };
+
+  window.saveParentNotifPrefs = async function() {
+    const prefs = {};
+    document.querySelectorAll('.parent-notif-toggle').forEach((cb) => {
+      prefs[cb.dataset.kind] = cb.checked;
+    });
+    const qs = document.getElementById('parent-quiet-start')?.value || '';
+    const qe = document.getElementById('parent-quiet-end')?.value || '';
+    const badge = document.getElementById('parent-prefs-save-status');
+    try {
+      const resp = await fetch('/parents/api/notification-preferences', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+        body: JSON.stringify({ preferences: prefs, quiet_hours_start: qs, quiet_hours_end: qe }),
+      });
+      if (resp.ok && badge) {
+        badge.classList.remove('opacity-0');
+        setTimeout(() => badge.classList.add('opacity-0'), 2000);
+      }
+    } catch (_) {}
+  };
+
+  document.querySelectorAll('.parent-notif-toggle').forEach((cb) => {
+    cb.addEventListener('change', () => window.saveParentNotifPrefs());
+  });
+})();
 </script>

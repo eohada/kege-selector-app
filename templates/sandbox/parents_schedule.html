@@ -1,74 +1,234 @@
-{% extends "sandbox/layout_parent.html" %}
+{% extends "sandbox/layout_dashboard.html" %}
+{% block title %}История уроков и расписание · BooStudy{% endblock %}
 
 {% block sandbox_content %}
-<main class="flex-1 min-h-screen bg-[#F8FAFC] overflow-x-hidden p-3 sm:p-5 lg:pl-28 lg:pr-6 pb-20 lg:pb-12 pt-4 sm:pt-6">
-    <div class="max-w-[1600px] mx-auto w-full bg-white rounded-[2.5rem] p-6 sm:p-10 shadow-sm border border-slate-200/60 my-2 sm:my-4 relative min-h-[calc(100vh-4rem)] flex flex-col gap-8">
+<div class="w-full max-w-[1400px] mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-6" data-parent-schedule-root>
 
-        <!-- HEADER -->
-        <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-6 pb-6 border-b border-slate-100">
-            <div>
-                <div class="inline-flex items-center gap-2 px-3 py-1 bg-amber-100 border border-amber-200 text-amber-800 rounded-xl text-xs font-black uppercase tracking-wider mb-2">
-                    <i class="ph-bold ph-calendar-blank text-sm"></i> Расписание занятий
-                </div>
-                <h1 class="text-3xl font-display font-black text-slate-900 tracking-tight">Расписание уроков детей</h1>
-                <p class="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1">
-                    Сводка всех онлайн-уроков и консультаций ваших детей
-                </p>
-            </div>
-            <a href="/parents/dashboard" class="px-5 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all cursor-pointer no-underline inline-flex items-center gap-2 self-start sm:self-auto">
-                <i class="ph-bold ph-arrow-left text-sm"></i>
-                <span>В кабинет</span>
-            </a>
-        </header>
-
-        <!-- SCHEDULE CONTENT -->
-        <div class="space-y-6 flex-1">
-            {% if upcoming_lessons %}
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {% for item in upcoming_lessons %}
-                <div class="bg-[#F4F7FA] border-2 border-slate-200 shadow-[0_4px_0_#DAE1E9] rounded-[2rem] p-6 space-y-4 hover:border-amber-400 transition-colors">
-                    <div class="flex items-center justify-between">
-                        <span class="px-3 py-1 bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-black uppercase">
-                            {{ item.child_name }}
-                        </span>
-                        <span class="text-xs font-bold text-slate-400">
-                            {{ item.lesson.lesson_date|user_dt_label('%d.%m.%Y %H:%M') if item.lesson.lesson_date else 'Запланировано' }}
-                        </span>
-                    </div>
-
-                    <div>
-                        <h4 class="text-base font-black text-slate-800 leading-snug">
-                            Урок #{{ item.lesson.lesson_id }}: {{ item.lesson.topic or 'Занятие КЕГЭ Информатика' }}
-                        </h4>
-                        <p class="text-xs text-slate-500 font-medium mt-1">
-                            {{ item.lesson.description or 'Онлайн вебинар с разбором практических задач' }}
-                        </p>
-                    </div>
-
-                    <div class="pt-2 border-t border-slate-200/80 flex items-center justify-between text-xs font-bold">
-                        <span class="text-emerald-600 flex items-center gap-1">
-                            <i class="ph-bold ph-check-circle"></i> Запланирован
-                        </span>
-                        <span class="text-slate-400">Длительность: 90 мин</span>
-                    </div>
-                </div>
-                {% endfor %}
-            </div>
-            {% else %}
-            <div class="bg-[#F4F7FA] border-2 border-dashed border-slate-200 rounded-[2rem] p-12 text-center flex flex-col items-center justify-center space-y-4 my-auto">
-                <div class="w-20 h-20 rounded-3xl bg-amber-50 border-2 border-amber-100 text-amber-500 flex items-center justify-center shadow-xs">
-                    <i class="ph-bold ph-calendar-blank text-4xl"></i>
-                </div>
-                <div class="space-y-1">
-                    <h4 class="text-lg font-black text-slate-800">Предстоящих уроков не найдено</h4>
-                    <p class="text-xs font-bold text-slate-400 max-w-md mx-auto leading-relaxed">
-                        Все запланированные вебинары и персональные консультации привязанных детей будут отображаться на этой странице.
-                    </p>
-                </div>
-            </div>
-            {% endif %}
+  <header class="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-6 shadow-xs flex flex-col gap-4">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div>
+        <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200/70 text-indigo-700 text-[11px] font-black uppercase tracking-wider mb-1.5">
+          <i class="ph-bold ph-clock-counter-clockwise text-sm" aria-hidden="true"></i>
+          <span>Расписание и история</span>
         </div>
-
+        <h1 class="text-2xl sm:text-3xl font-display font-black text-slate-900 tracking-tight m-0">Занятия ребёнка</h1>
+        <p class="text-xs font-semibold text-slate-500 mt-1 mb-0">
+          Предстоящие уроки, посещаемость, публичные итоги занятий и запросы на перенос
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <a href="{{ url_for('schedule.schedule', student_id=selected_child.user_id if selected_child else None) }}"
+           class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black border border-indigo-700 border-b-[3px] no-underline transition-all">
+          <i class="ph-bold ph-calendar-blank text-sm" aria-hidden="true"></i>
+          <span>Открыть календарь TimeSpace</span>
+        </a>
+      </div>
     </div>
-</main>
+    {% if parent_children %}
+    <div class="pt-3 border-t border-slate-100">
+      {% include "sandbox/components/_parent_child_switcher.html" %}
+    </div>
+    {% endif %}
+  </header>
+
+  <!-- UPCOMING LESSONS -->
+  <section class="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-6 shadow-xs space-y-4">
+    <h2 class="text-sm font-black text-slate-800 uppercase tracking-wider flex items-center gap-2 m-0">
+      <i class="ph-bold ph-calendar-check text-indigo-600 text-lg" aria-hidden="true"></i>
+      <span>Предстоящие занятия ({{ upcoming_lessons|length }})</span>
+    </h2>
+    {% if upcoming_lessons %}
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      {% for l in upcoming_lessons %}
+      <div class="p-5 rounded-2xl bg-slate-50/90 border border-slate-200/80 flex flex-col justify-between gap-3">
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between gap-2 text-xs font-bold">
+            <span class="text-indigo-700">{{ l.lesson_date|user_dt_label('%d.%m.%Y %H:%M') if l.lesson_date else 'Дата уточняется' }}</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-black uppercase
+              {% if l.status == 'in_progress' %}bg-emerald-100 text-emerald-700{% else %}bg-indigo-50 text-indigo-700{% endif %}">
+              {{ 'Идёт сейчас' if l.status == 'in_progress' else 'Запланирован' }}
+            </span>
+          </div>
+          <h3 class="text-sm font-black text-slate-900 m-0">{{ l.topic or ('Урок #' ~ l.lesson_id) }}</h3>
+          <p class="text-xs font-semibold text-slate-500 m-0">Длительность: {{ l.duration or 60 }} мин{% if l.subject %} · {{ l.subject }}{% endif %}</p>
+        </div>
+        <div class="pt-3 border-t border-slate-200/70 flex items-center justify-between gap-2">
+          <button type="button"
+                  onclick="openScheduleReschedule({{ l.lesson_id }}, '{{ (l.topic or ('Урок #' ~ l.lesson_id))|e }}')"
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-extrabold cursor-pointer transition-colors">
+            <i class="ph-bold ph-calendar-x text-sm" aria-hidden="true"></i>
+            <span>Запросить перенос</span>
+          </button>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-xs font-semibold text-slate-400 text-center py-6 m-0">Предстоящих уроков пока нет.</p>
+    {% endif %}
+  </section>
+
+  {% if reschedule_requests %}
+  <!-- RESCHEDULE REQUESTS -->
+  <section class="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-6 shadow-xs space-y-3">
+    <h2 class="text-sm font-black text-slate-800 uppercase tracking-wider flex items-center gap-2 m-0">
+      <i class="ph-bold ph-arrows-clockwise text-amber-600 text-lg" aria-hidden="true"></i>
+      <span>Мои запросы на перенос</span>
+    </h2>
+    <div class="space-y-2.5">
+      {% for req in reschedule_requests %}
+      <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="space-y-1 min-w-0">
+          <div class="text-xs font-black text-slate-900">{{ req.lesson.topic if req.lesson and req.lesson.topic else ('Урок #' ~ req.lesson_id) }}</div>
+          <div class="text-xs font-semibold text-slate-600">{{ req.comment }}</div>
+          {% if req.teacher_response %}
+          <div class="text-xs font-bold text-indigo-700">Ответ преподавателя: {{ req.teacher_response }}</div>
+          {% endif %}
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="px-2.5 py-1 rounded-full text-[11px] font-black border
+            {% if req.status == 'approved' %}bg-emerald-50 text-emerald-700 border-emerald-200
+            {% elif req.status == 'declined' %}bg-rose-50 text-rose-700 border-rose-200
+            {% elif req.status == 'cancelled' %}bg-slate-100 text-slate-500 border-slate-200
+            {% else %}bg-amber-50 text-amber-700 border-amber-200{% endif %}">
+            {% if req.status == 'approved' %}Одобрен{% elif req.status == 'declined' %}Отклонён{% elif req.status == 'cancelled' %}Отменён{% else %}Ожидает решения{% endif %}
+          </span>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <!-- PAST LESSONS HISTORY -->
+  <section class="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-6 shadow-xs space-y-4">
+    <h2 class="text-sm font-black text-slate-800 uppercase tracking-wider flex items-center gap-2 m-0">
+      <i class="ph-bold ph-list-checks text-emerald-600 text-lg" aria-hidden="true"></i>
+      <span>История проведённых уроков ({{ past_lessons|length }})</span>
+    </h2>
+    {% if past_lessons %}
+    <div class="space-y-3">
+      {% for item in past_lessons %}
+      {% set l = item.lesson %}
+      {% set oc = item.outcome %}
+      <div class="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/70 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="text-sm font-black text-slate-900">{{ l.topic or ('Урок #' ~ l.lesson_id) }}</div>
+            <div class="text-xs font-semibold text-slate-500">
+              {{ l.lesson_date|user_dt_label('%d.%m.%Y %H:%M') if l.lesson_date else 'Без даты' }} · {{ l.duration or 60 }} мин
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            {% if l.student_late %}
+            <span class="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-extrabold">Опоздание</span>
+            {% endif %}
+            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border
+              {% if l.status == 'completed' %}bg-emerald-50 text-emerald-700 border-emerald-200
+              {% elif l.status == 'cancelled' %}bg-slate-100 text-slate-600 border-slate-200
+              {% else %}bg-rose-50 text-rose-700 border-rose-200{% endif %}">
+              {% if l.status == 'completed' %}Проведён{% elif l.status == 'cancelled' %}Отменён{% else %}Пропуск{% endif %}
+            </span>
+          </div>
+        </div>
+        {% if oc %}
+        <div class="flex flex-wrap gap-2 pt-1 text-xs font-semibold text-slate-600">
+          {% if oc.covered %}<span class="px-2.5 py-1 rounded-xl bg-white border border-slate-200">Пройдено: {{ oc.covered }}</span>{% endif %}
+          {% if oc.mastery %}<span class="px-2.5 py-1 rounded-xl bg-white border border-slate-200">Усвоение: {{ oc.mastery }}</span>{% endif %}
+          {% if oc.next_action %}<span class="px-2.5 py-1 rounded-xl bg-white border border-slate-200">Далее: {{ oc.next_action }}</span>{% endif %}
+          {% if oc.homework_assigned %}<span class="px-2.5 py-1 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200">Выдано ДЗ</span>{% endif %}
+        </div>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-xs font-semibold text-slate-400 text-center py-6 m-0">История занятий пока пуста.</p>
+    {% endif %}
+  </section>
+</div>
+
+<!-- MODAL: RESCHEDULE -->
+<div id="sched-reschedule-modal" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 hidden" role="dialog" aria-modal="true">
+  <div class="bg-white border border-slate-200 rounded-3xl shadow-2xl max-w-md w-full p-6 space-y-4 relative">
+    <button type="button" onclick="closeScheduleReschedule()" class="absolute top-5 right-5 text-slate-400 hover:text-slate-700 bg-transparent border-0 cursor-pointer" aria-label="Закрыть">
+      <i class="ph-bold ph-x text-xl"></i>
+    </button>
+    <h3 class="text-lg font-black text-slate-900 m-0">Запрос переноса урока</h3>
+    <p id="sched-reschedule-topic" class="text-xs font-semibold text-slate-500 m-0"></p>
+    <form onsubmit="submitScheduleReschedule(event)" class="space-y-3.5">
+      <input type="hidden" id="sched-reschedule-lesson-id">
+      <div>
+        <label for="sched-reschedule-date" class="text-[11px] font-black text-slate-500 uppercase block mb-1">Желаемая дата и время</label>
+        <input id="sched-reschedule-date" type="datetime-local" class="w-full h-11 px-3.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-semibold">
+      </div>
+      <div>
+        <label for="sched-reschedule-comment" class="text-[11px] font-black text-slate-500 uppercase block mb-1">Комментарий</label>
+        <textarea id="sched-reschedule-comment" rows="3" required maxlength="1000" placeholder="Удобные слоты или причина переноса" class="w-full p-3 rounded-xl bg-slate-50 border border-slate-300 text-sm font-semibold"></textarea>
+      </div>
+      <div id="sched-reschedule-err" class="hidden p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold"></div>
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="closeScheduleReschedule()" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold border-0 cursor-pointer">Отмена</button>
+        <button type="submit" id="sched-reschedule-btn" class="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black border border-amber-700 border-b-[3px] cursor-pointer">Отправить</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+(function() {
+  function csrf() {
+    const m = document.querySelector('meta[name="csrf-token"]');
+    return m ? m.getAttribute('content') : '';
+  }
+  window.openScheduleReschedule = function(id, topic) {
+    document.getElementById('sched-reschedule-lesson-id').value = String(id);
+    document.getElementById('sched-reschedule-topic').textContent = topic || ('Урок #' + id);
+    document.getElementById('sched-reschedule-comment').value = '';
+    document.getElementById('sched-reschedule-date').value = '';
+    document.getElementById('sched-reschedule-err').classList.add('hidden');
+    document.getElementById('sched-reschedule-modal').classList.remove('hidden');
+  };
+  window.closeScheduleReschedule = function() {
+    document.getElementById('sched-reschedule-modal').classList.add('hidden');
+  };
+  window.submitScheduleReschedule = async function(ev) {
+    ev.preventDefault();
+    const lid = document.getElementById('sched-reschedule-lesson-id').value;
+    const comment = document.getElementById('sched-reschedule-comment').value.trim();
+    const rawDate = document.getElementById('sched-reschedule-date').value;
+    const err = document.getElementById('sched-reschedule-err');
+    const btn = document.getElementById('sched-reschedule-btn');
+    err.classList.add('hidden');
+    btn.disabled = true;
+    try {
+      const resp = await fetch('/parents/api/reschedule-requests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+        body: JSON.stringify({ lesson_id: Number(lid), comment, requested_date: rawDate || null }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.success) {
+        closeScheduleReschedule();
+        if (window.BooLive && window.BooLive.toast) window.BooLive.toast('Запрос на перенос отправлен', 'success');
+        const r = await fetch(window.location.href, { credentials: 'same-origin', cache: 'no-store' });
+        if (r.ok) {
+          const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+          const cur = document.querySelector('[data-parent-schedule-root]');
+          const nxt = doc.querySelector('[data-parent-schedule-root]');
+          if (cur && nxt) cur.innerHTML = nxt.innerHTML;
+        }
+      } else {
+        err.textContent = data.error || 'Не удалось отправить запрос.';
+        err.classList.remove('hidden');
+      }
+    } catch (_) {
+      err.textContent = 'Ошибка соединения.';
+      err.classList.remove('hidden');
+    } finally {
+      btn.disabled = false;
+    }
+  };
+})();
+</script>
 {% endblock %}

@@ -86,7 +86,7 @@ def run_admin_workspace_entry_points_qa_tests():
             os.path.join(app.root_path, '..', 'templates', 'sandbox', 'profile', '_generic_body.html'),
             os.path.join(app.root_path, '..', 'templates', 'sandbox', 'layout_teacher.html'),
             os.path.join(app.root_path, '..', 'templates', 'sandbox', 'layout_student.html'),
-            os.path.join(app.root_path, '..', 'templates', 'sandbox', 'layout_parent.html'),
+            os.path.join(app.root_path, '..', 'templates', 'sandbox', 'layout_dashboard.html'),
             os.path.join(app.root_path, '..', 'templates', 'sandbox', 'layout_admin.html')
         ]
         for tpl in modified_templates:

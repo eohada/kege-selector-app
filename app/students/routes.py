@@ -1221,6 +1221,20 @@ def student_update_balance(student_id: int):
         new_balance = int(request.form.get('lessons_balance', 0))
         old_balance = student.lessons_balance or 0
         student.lessons_balance = new_balance
+        delta = new_balance - old_balance
+        if delta != 0:
+            from app.billing.balance_ledger import record_balance_transaction
+            tx_reason = (request.form.get('balance_reason') or '').strip() or (
+                'Пополнение баланса преподавателем' if delta > 0 else 'Корректировка баланса преподавателем'
+            )
+            record_balance_transaction(
+                student.student_id,
+                delta=delta,
+                balance_after=new_balance,
+                reason=tx_reason,
+                kind='topup' if delta > 0 else 'manual_adjust',
+                actor_user_id=current_user.id,
+            )
         db.session.commit()
 
         try:
@@ -1771,7 +1785,12 @@ def student_info(student_id: int):
 def student_learning_plan(student_id: int):
     """Учебный план/траектория ученика (просмотр для ученика/родителя, редактирование для преподавателя)."""
     student = _guard_student_access(student_id)
-    if not has_permission(current_user, 'plan.view'):
+    if current_user.is_parent():
+        from app.utils.relationship_scope import parent_can_access_area
+        if not (student.user_id and parent_can_access_area(current_user.id, student.user_id, 'learning')):
+            from flask import abort
+            abort(403)
+    elif not (current_user.is_student() or current_user.is_tutor() or current_user.is_admin() or current_user.is_creator() or has_permission(current_user, 'diagnostics.view')):
         from flask import abort
         abort(403)
 
@@ -2027,6 +2046,11 @@ def student_learning_plan_item_parent(student_id: int, item_id: int):
 def student_gradebook(student_id: int):
     """Единый журнал оценок: ученик/родитель смотрят, преподаватель редактирует."""
     student = _guard_student_access(student_id)
+    if current_user.is_parent():
+        from app.utils.relationship_scope import parent_can_access_area
+        if not (student.user_id and parent_can_access_area(current_user.id, student.user_id, 'learning')):
+            from flask import abort
+            abort(403)
     if not has_permission(current_user, 'gradebook.view'):
         from flask import abort
         abort(403)
@@ -2396,8 +2420,13 @@ def student_gradebook_export_pdf(student_id: int):
 def student_diagnostics(student_id: int):
     """Диагностика ученика: слабые темы + сохранённые контрольные точки."""
     student = _guard_student_access(student_id)
+    if current_user.is_parent():
+        from app.utils.relationship_scope import parent_can_access_area
+        if not (student.user_id and parent_can_access_area(current_user.id, student.user_id, 'learning')):
+            from flask import abort
+            abort(403)
     is_tutor_actor = bool(getattr(current_user, 'is_tutor', None) and current_user.is_tutor())
-    if not ((has_permission(current_user, 'plan.view') and has_permission(current_user, 'diagnostics.view')) or is_tutor_actor):
+    if not (has_permission(current_user, 'diagnostics.view') or is_tutor_actor):
         from flask import abort
         abort(403)
 
@@ -2828,6 +2857,12 @@ def student_analytics(student_id):
         logger.error(f"Error loading student {student_id}: {e}", exc_info=True)
         flash('Ошибка при загрузке данных ученика', 'danger')
         return redirect(url_for('main.dashboard'))
+
+    if current_user.is_parent():
+        from app.utils.relationship_scope import parent_can_access_area
+        if not (student.user_id and parent_can_access_area(current_user.id, student.user_id, 'learning')):
+            from flask import abort
+            abort(403)
 
     try:
         scope = get_user_scope(current_user)

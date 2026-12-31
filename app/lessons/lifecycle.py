@@ -247,6 +247,21 @@ def deduct_lesson_balance(
         source_balance = "student_manual"
 
     reason = f"Списание после явного подтверждения проведённого урока #{lesson.lesson_id}"
+    try:
+        from app.billing.balance_ledger import record_balance_transaction
+        tx_balance_after = subscription_after if source_balance == "subscription" and subscription_after is not None else after
+        if source_balance != "subscription_unlimited" and units > 0:
+            record_balance_transaction(
+                student.student_id,
+                delta=-int(units),
+                balance_after=int(tx_balance_after),
+                reason=f"Урок #{lesson.lesson_id}: {(lesson.topic or 'Занятие').strip()[:180]}",
+                kind='lesson_deduction',
+                lesson_id=lesson.lesson_id,
+                actor_user_id=actor_user_id,
+            )
+    except Exception:
+        pass
     record_lesson_event(
         lesson,
         action="lesson.balance_deducted",

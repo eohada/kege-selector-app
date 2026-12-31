@@ -482,3 +482,8 @@ STOP EXPLORING. EDIT.
 - **Локальные Playwright-проверки обязаны загружать `config/prod_feature_flags.json`** через `tests/helpers/prod_parity.py` (либо выполняться прямо на `sandbox.boostudy.ru`) и проверять отсутствие legacy-fallback шаблонов (`sandbox/student_schedule.html`, `sandbox/teacher_schedule_temporal_canvas.html`, кнопки `Oristera Next` вне `local`).
 - Перед релизами проверять отсутствие дрейфа флагов командой `python3 scripts/sync_prod_ui_flags.py --check`.
 
+## Архивация артефактов отчётности (обязательное правило)
+
+- **Архивация артефактов после каждой задачи:** по завершении любой работы (аудит, фича, релиз, Playwright QA) агент обязан собрать все созданные в рамках задачи файлы отчётности (`.md` отчёты, `.png`/`.jpg` скриншоты, `.json`/`.txt` логи проверок) в единый `.zip` архив по пути `/home/eohada/boostudy-artifacts/<task_slug>_<YYYYMMDD_HHMM>.zip` (создав папку при необходимости) и вывести **точный полный путь** к этому архиву в финальном сообщении пользователю.
+
+

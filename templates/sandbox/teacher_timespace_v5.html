@@ -527,6 +527,17 @@
     </form>
   </dialog>
 
+  <!-- Incoming Parent Reschedule Requests Bar (hidden when empty) -->
+  <section id="teacher-reschedule-inbox" class="hidden max-w-[1400px] mx-auto mt-3 p-4 rounded-2xl bg-amber-50/90 border border-amber-200 space-y-2.5" aria-label="Запросы родителей на перенос">
+    <div class="flex items-center justify-between gap-2">
+      <div class="text-xs font-black text-amber-900 uppercase tracking-wider flex items-center gap-1.5">
+        <i class="ph-bold ph-arrows-clockwise text-amber-600 text-base" aria-hidden="true"></i>
+        <span>Запросы на перенос урока (<span id="teacher-reschedule-count">0</span>)</span>
+      </div>
+    </div>
+    <div id="teacher-reschedule-list" class="space-y-2"></div>
+  </section>
+
   <!-- Toast Stack (top-layer popover=manual stays cleanly above open <dialog> backdrop) -->
   <div class="ttp-toast-stack" data-toasts popover="manual" aria-live="polite" aria-atomic="false"></div>
 </div>
@@ -535,4 +546,51 @@
 {% block extra_scripts %}
   {{ super() }}
   <script defer src="{{ url_for('static', filename='js/teacher-timespace-v5.js') }}?v={{ asset_ver('js/teacher-timespace-v5.js') }}"></script>
+  <script>
+  (function() {
+    function csrf() {
+      const m = document.querySelector('meta[name="csrf-token"]');
+      return m ? m.getAttribute('content') : '';
+    }
+    function esc(s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    async function loadRescheduleInbox() {
+      const box = document.getElementById('teacher-reschedule-inbox');
+      const list = document.getElementById('teacher-reschedule-list');
+      const cnt = document.getElementById('teacher-reschedule-count');
+      if (!box || !list) return;
+      try {
+        const resp = await fetch('/parents/api/teacher/reschedule-requests?status=pending', { credentials: 'same-origin' });
+        if (!resp.ok) return;
+        const data = await resp.json().catch(() => ({}));
+        const items = Array.isArray(data.requests) ? data.requests : [];
+        if (!items.length) { box.classList.add('hidden'); return; }
+        cnt.textContent = String(items.length);
+        list.innerHTML = items.map((r) => (
+          `<div class="p-3 rounded-xl bg-white border border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">` +
+          `<div class="min-w-0"><strong class="text-slate-900">${esc(r.student_name)} · ${esc(r.lesson_topic)}</strong>` +
+          `<p class="text-slate-600 m-0 mt-0.5">${esc(r.comment)}</p></div>` +
+          `<div class="flex items-center gap-2 shrink-0">` +
+          `<button type="button" data-resched-id="${r.id}" data-resched-dec="approved" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold border-0 cursor-pointer">Одобрить</button>` +
+          `<button type="button" data-resched-id="${r.id}" data-resched-dec="declined" class="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-bold cursor-pointer">Отклонить</button>` +
+          `</div></div>`
+        )).join('');
+        box.classList.remove('hidden');
+        list.querySelectorAll('[data-resched-id]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            await fetch('/parents/api/teacher/reschedule-requests/' + btn.dataset.reschedId + '/resolve', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+              body: JSON.stringify({ decision: btn.dataset.reschedDec }),
+            });
+            loadRescheduleInbox();
+          });
+        });
+      } catch (_) {}
+    }
+    document.addEventListener('DOMContentLoaded', loadRescheduleInbox);
+  })();
+  </script>
 {% endblock %}

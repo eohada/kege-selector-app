@@ -18,6 +18,7 @@ class FamilyLearningComment(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     student_id = db.Column(db.Integer, db.ForeignKey('Students.student_id', ondelete='CASCADE'), nullable=False, index=True)
     author_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='CASCADE'), nullable=False)
+    lesson_id = db.Column(db.Integer, db.ForeignKey('Lessons.lesson_id', ondelete='SET NULL'), nullable=True, index=True)
     request_key = db.Column(db.String(80), nullable=False)
     body = db.Column(db.Text, nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now)
@@ -50,7 +51,12 @@ def _student_id(value):
 def _record(row):
     from app.utils.timezone import format_utc_iso_z
     student = db.session.get(Student, row.student_id)
+    author = db.session.get(User, row.author_id)
+    author_name = ''
+    if author:
+        author_name = getattr(author, 'full_name', None) or author.username or ''
     return {'id': row.id, 'student_id': row.student_id, 'student_name': student.name if student else '',
+            'lesson_id': getattr(row, 'lesson_id', None), 'author_name': author_name,
             'body': row.body, 'created_at': format_utc_iso_z(row.created_at), 'revoked': bool(row.revoked_at)}
 
 
@@ -83,7 +89,7 @@ def list_comments(user, role, student_id=None, *, search='', offset=0, limit=100
             FamilyLearningComment.id.desc()).offset(offset).limit(limit).all()]
 
 
-def publish_comment(user, student_id, body, request_key):
+def publish_comment(user, student_id, body, request_key, lesson_id=None):
     sid = _student_id(student_id)
     if not sid or sid not in _teacher_students(user):
         raise CommentError('student_not_found', 404)
@@ -92,12 +98,13 @@ def publish_comment(user, student_id, body, request_key):
     if not isinstance(request_key, str) or not re.fullmatch(r'[A-Za-z0-9_-]{16,80}', request_key):
         raise CommentError('idempotency_key_required', 400)
     body = body.strip()
+    lid = _student_id(lesson_id) if lesson_id is not None else None
     existing = FamilyLearningComment.query.filter_by(author_id=user.id, request_key=request_key).first()
     if existing:
         if existing.student_id != sid or existing.body != body:
             raise CommentError('idempotency_conflict', 409)
         return _record(existing)
-    row = FamilyLearningComment(student_id=sid, author_id=user.id, request_key=request_key, body=body)
+    row = FamilyLearningComment(student_id=sid, author_id=user.id, lesson_id=lid, request_key=request_key, body=body)
     try:
         with db.session.begin_nested():
             db.session.add(row)
@@ -171,9 +178,6 @@ family_comments_bp = Blueprint('family_comments', __name__, url_prefix='/family'
 @login_required
 def learning_comments():
     from app.telegram.application import available_contexts
-    from app.telegram.sessions import ecosystem_enabled
-    if not ecosystem_enabled():
-        abort(404)
     contexts = available_contexts(current_user)
     role = request.values.get('role') or ('parent' if 'parent' in contexts else 'teacher')
     student_id = request.values.get('student_id')
@@ -182,7 +186,13 @@ def learning_comments():
             if request.form.get('confirmed') != 'yes':
                 raise CommentError('confirmation_required', 400)
             if request.form.get('action') == 'publish' and role in {'teacher', 'tutor'}:
-                publish_comment(current_user, student_id, request.form.get('body'), request.form.get('request_key'))
+                publish_comment(
+                    current_user,
+                    student_id,
+                    request.form.get('body'),
+                    request.form.get('request_key'),
+                    lesson_id=request.form.get('lesson_id'),
+                )
             elif request.form.get('action') == 'revoke' and role in {'teacher', 'tutor'}:
                 revoke_comment(current_user, request.form.get('id'))
             else:

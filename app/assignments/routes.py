@@ -4761,10 +4761,43 @@ def submissions_list():
     except (TypeError, ValueError):
         return jsonify({'success': False, 'error': 'РћС‚СЃСѓС‚СЃС‚РІСѓРµС‚ Р°РєС‚РёРІРЅР°СЏ СЃРµСЃСЃРёСЏ'}), 401
 
-    student = get_student_by_user_id(viewer_user_id)
-    if not student:
-        flash('Профиль ученика не найден', 'warning')
-        return redirect(url_for('main.workspace_profile'))
+    parent_children = []
+    selected_child = None
+    is_parent_view = bool(getattr(current_user, 'is_parent', lambda: False)())
+
+    if is_parent_view:
+        from app.parents.routes import build_parent_children_context
+        req_sid = request.args.get('student_id', type=int)
+        p_ctx = build_parent_children_context(current_user, req_sid)
+        parent_children = p_ctx['children']
+        selected_child = p_ctx['selected']
+        if selected_child and not selected_child['can_learning']:
+            abort(403)
+        student = selected_child['student'] if selected_child else None
+        if not student:
+            return render_template(
+                'submissions_list.html',
+                submissions=[],
+                submissions_data=[],
+                upcoming_deadlines=[],
+                submissions_json='[]',
+                total_count=0,
+                in_work_count=0,
+                on_review_count=0,
+                completed_count=0,
+                exam_count=0,
+                mistakes=[],
+                mistakes_count=0,
+                mistakes_topics_count=0,
+                is_parent_view=True,
+                parent_children=parent_children,
+                selected_child=selected_child,
+            )
+    else:
+        student = get_student_by_user_id(viewer_user_id)
+        if not student:
+            flash('Профиль ученика не найден', 'warning')
+            return redirect(url_for('main.workspace_profile'))
     
     submissions = Submission.query.join(Submission.assignment).filter(
         Submission.student_id == student.student_id,
@@ -5243,6 +5276,9 @@ def submissions_list():
         submissions_json=json.dumps(submissions_data, ensure_ascii=False),
         total_count=total_count,
         in_work_count=in_work_count,
+        is_parent_view=is_parent_view,
+        parent_children=parent_children,
+        selected_child=selected_child,
         on_review_count=on_review_count,
         completed_count=completed_count,
         exam_count=exam_count,

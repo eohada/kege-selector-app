@@ -22,7 +22,7 @@ def login_as(client, user_id: int, role: str):
 def test_live_layouts_use_neutral_local_avatar_fallbacks():
     project_root = Path(__file__).resolve().parents[2]
     for layout_name in (
-        'layout_teacher.html', 'layout_admin.html', 'layout_parent.html',
+        'layout_teacher.html', 'layout_admin.html', 'layout_dashboard.html',
         'layout_preview.html', 'components/dev_switcher.html',
         'assignment_detail.html', 'students.html', 'teacher_dashboard.html',
         'mentor_profile.html', 'parents_dashboard.html', 'preparation.html',
@@ -961,9 +961,7 @@ def test_student_profile_progress_uses_real_xp_without_demo_fallbacks():
 def test_schedule_uses_the_correct_v2_role_layout():
     project_root = Path(__file__).resolve().parents[2]
     content = (project_root / 'templates' / 'schedule.html').read_text(encoding='utf-8')
-    assert "sandbox/layout_teacher.html" in content
-    assert "sandbox/layout_student.html" in content
-    assert "sandbox/layout_parent.html" in content
+    assert "sandbox/layout_dashboard.html" in content
     assert "{% block sandbox_content %}" in content
     assert "{% block extra_scripts %}" in content
     assert "{% extends 'base.html' %}" not in content
@@ -1150,6 +1148,8 @@ def test_parent_v2_entry_points_and_child_link_lifecycle(app, role_users):
             username='v2_release_parent', email='v2_release_parent@example.test',
             role='parent', is_active=True,
         )
+        student_u = db.session.get(User, role_users['student_user_id'])
+        student_u.parent_link_code = 'BS-V299'
         db.session.add(parent)
         db.session.flush()
         parent_id = parent.id
@@ -1159,7 +1159,7 @@ def test_parent_v2_entry_points_and_child_link_lifecycle(app, role_users):
     login_as(parent_client, parent_id, 'parent')
     linked = parent_client.post(
         '/api/parent/link_child',
-        json={'student_code_or_email': 'v2_student'},
+        json={'parent_link_code': 'BS-V299'},
     )
     assert linked.status_code == 200, linked.get_data(as_text=True)
 
