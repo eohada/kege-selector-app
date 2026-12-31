@@ -279,6 +279,7 @@ def test_parse_tomsk_schedule_input_accepts_iso_format():
 
 
 def test_release_update_kind_and_delivery_tracking_includes_legacy_generic():
+    from flask import Flask
     from app.telegram.user_notify import normalize_notification_kind
     from app.telegram import release_updates as ru
 
@@ -311,10 +312,13 @@ def test_release_update_kind_and_delivery_tracking_includes_legacy_generic():
     p1 = SimpleNamespace(user_id=133, telegram_username='yara2010')
     p2 = SimpleNamespace(user_id=3, telegram_username='creator')
 
-    with patch.object(ru, '_delivery_rows_for_proposal', return_value=[row_copy, row_student]), \
+    with Flask(__name__).app_context(), \
+         patch.object(ru, '_delivery_rows_for_proposal', return_value=[row_copy, row_student]), \
          patch.object(ru, 'get_linked_recipients', return_value=[(u1, p1), (u2, p2)]), \
+         patch.object(ru, 'db') as fake_db, \
          patch.object(ru, 'User') as fake_user, \
          patch.object(ru, 'UserProfile') as fake_prof:
+        fake_db.session.query.return_value.filter.return_value.all.return_value = []
         fake_user.query.filter.return_value.all.return_value = [u1, u2]
         fake_prof.query.filter.return_value.all.return_value = [p1, p2]
         detail = ru.serialize_proposal_detail(proposal)['proposal']

@@ -8,6 +8,8 @@ Comprehensive test suite for BooStudy Telegram Next safety, freshness, and RBAC 
 from datetime import datetime, timedelta, timezone
 import pytest
 
+pytestmark = pytest.mark.live_infra
+
 from app.models import (
     db, User, UserProfile, Student, Lesson,
     Assignment, Submission, FamilyTie, TeacherStudent

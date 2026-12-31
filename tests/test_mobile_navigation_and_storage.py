@@ -15,6 +15,8 @@ import time
 from pathlib import Path
 
 import pytest
+
+pytestmark = pytest.mark.live_infra
 from werkzeug.serving import make_server
 
 from tests.test_student_storage_and_selects import _make_app, _make_minimal_pdf, _make_minimal_png, _login

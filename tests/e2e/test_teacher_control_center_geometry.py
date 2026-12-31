@@ -10,6 +10,10 @@ Verifies that:
 import os
 import sys
 import time
+import pytest
+
+pytestmark = pytest.mark.live_infra
+
 from playwright.sync_api import sync_playwright
 
 BASE_URL = os.environ.get("TEST_BASE_URL", "http://127.0.0.1:5000")

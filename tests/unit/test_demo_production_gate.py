@@ -1,5 +1,7 @@
 import os
 import pytest
+
+pytestmark = pytest.mark.live_infra
 from app import create_app
 from app.models import db, User, Lesson, Student, TeacherStudent
 from app.main.routes import _is_dev_impersonation_allowed

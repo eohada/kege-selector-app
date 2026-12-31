@@ -314,8 +314,8 @@ def test_python_sandbox_docker_call_enforces_network_and_resource_isolation():
     assert "network_disabled" not in kwargs
     assert ast.literal_eval(kwargs["read_only"]) is True
     assert ast.literal_eval(kwargs["user"]) == "65534:65534"
-    assert ast.literal_eval(kwargs["mem_limit"]) == "160m"
-    assert ast.literal_eval(kwargs["memswap_limit"]) == "160m"
+    assert ast.literal_eval(kwargs["mem_limit"]) == "384m"
+    assert ast.literal_eval(kwargs["memswap_limit"]) == "384m"
     assert ast.literal_eval(kwargs["cpu_quota"]) == 50_000
     assert ast.literal_eval(kwargs["cpu_period"]) == 100_000
     assert ast.literal_eval(kwargs["pids_limit"]) == 16
@@ -324,4 +324,4 @@ def test_python_sandbox_docker_call_enforces_network_and_resource_isolation():
 
     log_config = kwargs["log_config"]
     log_options = next(item.value for item in log_config.keywords if item.arg == "config")
-    assert ast.literal_eval(log_options) == {"max-size": "1m", "max-file": "2"}
+    assert ast.literal_eval(log_options) == {"max-size": "6m", "max-file": "2"}

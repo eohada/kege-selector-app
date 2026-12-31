@@ -6,6 +6,8 @@ import threading
 import time
 import pytest
 
+pytestmark = pytest.mark.live_infra
+
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CANVAS_DIR = REPO_ROOT / "static" / "canvas-overlay"

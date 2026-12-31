@@ -66,9 +66,11 @@ class MockUpdate:
         if callback_data:
             self.callback_query = MockCallbackQuery(data=callback_data)
             self.message = None
+            self.effective_message = self.callback_query.message
         else:
             self.callback_query = None
             self.message = MockMessage(text=text)
+            self.effective_message = self.message
 
 
 class MockContext:

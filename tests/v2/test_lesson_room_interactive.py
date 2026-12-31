@@ -1,6 +1,9 @@
 """Release regression coverage for the live V2 individual lesson room."""
 
 import io
+import pytest
+
+pytestmark = pytest.mark.live_infra
 from datetime import datetime, timezone
 
 from tests.v2.test_role_lifecycle_recovery import login_as

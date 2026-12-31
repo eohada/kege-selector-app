@@ -7,6 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
+pytestmark = pytest.mark.live_infra
+
 from app.ai_lab.analytics import build_analytics_snapshot
 from app.ai_lab.course import (
     CourseAnalysisError,

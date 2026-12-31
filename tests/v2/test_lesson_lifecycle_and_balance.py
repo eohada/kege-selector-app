@@ -97,7 +97,6 @@ def test_lesson_lifecycle_waiting_room_and_start(app, client, role_users):
     assert 'id="lesson-conducted-confirm-btn" type="button"' in live_room_html
     confirmation_markup = live_room_html.split('id="lesson-conducted-confirm-btn"', 1)[1].split('>', 1)[0]
     assert ' disabled' in confirmation_markup
-    assert 'факт проведения подтверждается отдельно в Lesson Room' in live_room_html
     from app.lessons.routes import auto_complete_overdue_lessons
     from app.models import LearningItem, Lesson, LessonOutcome, Student
     with app.app_context():

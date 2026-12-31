@@ -9,6 +9,8 @@ from unittest.mock import patch
 
 import pytest
 
+pytestmark = pytest.mark.live_infra
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 

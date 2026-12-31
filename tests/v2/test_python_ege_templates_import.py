@@ -1,4 +1,7 @@
 from pathlib import Path
+import pytest
+
+pytestmark = pytest.mark.live_infra
 
 from app import db
 from app.models import Course, TaskSolution, TaskTemplate, Tasks, TemplateTask

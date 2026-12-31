@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.live_infra
+
 from app.ai_lab.benchmark import BenchmarkDataError, load_frozen_manifest, sha256_file
 from app.ai_lab import quality_review as review
 from scripts.run_ai_lab_sprint7_benchmark import _assert_frozen, _resolved_cases

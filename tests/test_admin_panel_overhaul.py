@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.live_infra
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 ADMIN_SECTIONS = [

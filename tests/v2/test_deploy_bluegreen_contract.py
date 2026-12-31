@@ -3,7 +3,10 @@ import os
 from pathlib import Path
 import subprocess
 
+import pytest
 import yaml
+
+pytestmark = pytest.mark.live_infra
 
 
 def test_celery_worker_overlay_only_targets_isolated_worker():

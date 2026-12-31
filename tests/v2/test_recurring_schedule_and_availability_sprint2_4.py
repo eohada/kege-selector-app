@@ -33,6 +33,8 @@ import concurrent.futures
 from datetime import date, datetime, time as dt_time, timedelta, timezone as dt_timezone
 import json
 import pytest
+
+pytestmark = pytest.mark.live_infra
 from werkzeug.security import generate_password_hash
 
 from app import create_app, db

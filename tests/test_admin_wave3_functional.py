@@ -266,6 +266,7 @@ def test_wave3_backend_crud_security_and_423_guard(monkeypatch):
         assert r_prev.status_code == 200 and "content" in r_prev.get_json()
 
 
+@pytest.mark.live_infra
 def test_wave3_playwright_1920_light_and_dark():
     sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
     from werkzeug.serving import make_server

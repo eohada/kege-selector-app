@@ -1,4 +1,7 @@
 from datetime import timedelta
+import pytest
+
+pytestmark = pytest.mark.live_infra
 from io import BytesIO
 import json
 

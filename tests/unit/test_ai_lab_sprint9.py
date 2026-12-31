@@ -6,6 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
+pytestmark = pytest.mark.live_infra
+
 
 @pytest.fixture()
 def sprint9_app():

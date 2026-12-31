@@ -27,6 +27,8 @@ from __future__ import annotations
 import json
 from datetime import datetime, timedelta, timezone as dt_timezone
 import pytest
+
+pytestmark = pytest.mark.live_infra
 from werkzeug.security import generate_password_hash
 
 from app import create_app, db

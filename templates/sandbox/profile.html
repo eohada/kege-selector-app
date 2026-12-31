@@ -1313,7 +1313,7 @@
                 <span class="text-xs font-black text-slate-800 tracking-wider">LVL {{ current_level_info.number }}</span>
                 <span class="text-[9px] font-extrabold text-amber-600 uppercase">{{ current_level_info.title }}</span>
                 <!-- Floating tiny sparkles -->
-                <span class="absolute top-2 right-2 text-amber-400 text-xs">✨</span>
+                <span class="absolute top-2 right-2 text-amber-400 text-xs"><i class="ph-bold ph-sparkle" aria-hidden="true"></i></span>
               </div>
             </div>
           </div>
@@ -2020,7 +2020,7 @@
             </p>
           </div>
           <p class="text-[11px] font-bold text-indigo-600/80 text-right mb-0">
-            — Твой наставник 👻 ✨
+            — Твой наставник
           </p>
         </div>
 
@@ -2044,7 +2044,7 @@
         <div class="rounded-2xl p-5 text-white relative overflow-hidden" style="background: linear-gradient(135deg, #6366F1 0%, #8B5CF6 50%, #7C3AED 100%);">
           <div class="relative z-10 space-y-1">
             <span class="text-xs font-bold opacity-80 flex items-center gap-1">
-              ✨ <span style="font-family: 'Caveat', cursive, sans-serif; font-size: 18px;">Знания делают тебя сильнее! ♡</span>
+              <span style="font-family: 'Caveat', cursive, sans-serif; font-size: 18px;">Знания делают тебя сильнее!</span>
             </span>
           </div>
           <!-- Decorative Boo Ghost in bottom corner -->
@@ -2190,7 +2190,7 @@
         </button>
       </div>
       <div class="flex justify-end pt-2">
-        <button onclick="closeGoalsModal(); location.reload();" class="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl border-0 cursor-pointer transition-colors">
+        <button onclick="closeGoalsModal();" class="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl border-0 cursor-pointer transition-colors">
           Готово
         </button>
       </div>
@@ -2483,10 +2483,10 @@
     <!-- Mode Switcher Tabs -->
     <div class="flex p-1 bg-slate-100 rounded-xl gap-1">
       <button type="button" id="xp-tab-bonus" onclick="switchXpMode('bonus')" class="flex-1 py-2 text-xs font-black rounded-lg transition-all border-0 cursor-pointer bg-white text-slate-900 shadow-xs">
-        🎁 Поощрительный бонус (+XP)
+        Поощрительный бонус (+XP)
       </button>
       <button type="button" id="xp-tab-set" onclick="switchXpMode('set')" class="flex-1 py-2 text-xs font-black rounded-lg transition-all border-0 cursor-pointer bg-transparent text-slate-500">
-        ⚙️ Установить точный опыт
+        Установить точный опыт
       </button>
     </div>
 
@@ -2561,7 +2561,7 @@
           <div class="flex items-center pt-5">
             <label class="flex items-center gap-2 cursor-pointer select-none">
               <input type="checkbox" id="input-streak-frozen" {% if student_obj and student_obj.streak_frozen %}checked{% endif %} class="w-4 h-4 rounded text-orange-500 focus:ring-orange-400">
-              <span class="text-xs font-bold text-slate-700">Заморозка (щит) 🧊</span>
+              <span class="text-xs font-bold text-slate-700">Заморозка (щит)</span>
             </label>
           </div>
         </div>
@@ -2580,7 +2580,7 @@
           <div class="flex items-center pt-5">
             <label class="flex items-center gap-2 cursor-pointer select-none">
               <input type="checkbox" id="input-weeks-frozen" {% if student_obj and student_obj.streak_weeks_frozen %}checked{% endif %} class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-400">
-              <span class="text-xs font-bold text-slate-700">Заморозка недели 🛡</span>
+              <span class="text-xs font-bold text-slate-700">Заморозка недели</span>
             </label>
           </div>
         </div>
@@ -2624,10 +2624,10 @@
     <!-- Mode Switcher Tabs -->
     <div class="flex p-1 bg-slate-100 rounded-xl gap-1">
       <button type="button" id="time-tab-add" onclick="switchTimeMode('add')" class="flex-1 py-2 text-xs font-black rounded-lg transition-all border-0 cursor-pointer bg-white text-slate-900 shadow-xs">
-        ➕ Добавить время (+мин/ч)
+        Добавить время (+мин/ч)
       </button>
       <button type="button" id="time-tab-set" onclick="switchTimeMode('set')" class="flex-1 py-2 text-xs font-black rounded-lg transition-all border-0 cursor-pointer bg-transparent text-slate-500">
-        ⚙️ Установить точное
+        Установить точное
       </button>
     </div>
 
@@ -3700,7 +3700,9 @@ function toggleWeeklyGoal(itemId) {
       if (data.status === 'ok') {
         const badge = document.getElementById('goals-counter-badge');
         if (badge) badge.textContent = data.done_cnt + ' / ' + data.total_cnt + ' Готово';
-        window.location.reload();
+        if (window.BooLive && typeof window.BooLive.softRefresh === 'function') {
+          window.BooLive.softRefresh();
+        }
       }
     });
 }

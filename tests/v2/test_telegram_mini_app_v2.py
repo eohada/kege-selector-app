@@ -414,14 +414,14 @@ def test_bot_v3_mini_app_button_builder(monkeypatch):
     btn_https = build_mini_app_button("Кабинет")
     assert btn_https is not None
     assert btn_https.web_app is not None
-    assert btn_https.web_app.url == "https://boostudy.ru/tg-app"
+    assert btn_https.web_app.url.rstrip("/") == "https://boostudy.ru/tg-app"
 
     # 2. HTTP endpoint (local dev) -> fallback browser URL
     monkeypatch.setenv("APP_URL", "http://127.0.0.1:5000")
     btn_http = build_mini_app_button("Кабинет")
     assert btn_http is not None
     assert btn_http.web_app is None
-    assert btn_http.url == "http://127.0.0.1:5000/tg-app"
+    assert btn_http.url.rstrip("/") == "http://127.0.0.1:5000/tg-app"
     assert "(браузер)" in btn_http.text
 
 
@@ -666,7 +666,7 @@ def test_cmd_miniapp_pilot_allowlist_guard(monkeypatch):
     assert kwargs.get("reply_markup") is not None
     button = kwargs["reply_markup"].inline_keyboard[0][0]
     assert button.text == "📱 Открыть Mini App (Pilot)"
-    assert button.web_app.url == "https://boostudy.ru/tg-app"
+    assert button.web_app.url.rstrip("/") == "https://boostudy.ru/tg-app"
 
 
 

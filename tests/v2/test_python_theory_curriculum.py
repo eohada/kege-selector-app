@@ -1,4 +1,6 @@
 import pytest
+
+pytestmark = pytest.mark.live_infra
 from app.models import User, Student, Course, TheoryGroup, TheoryBlock, StudentTheoryState, db
 from tests.v2.conftest import login_as
 from scripts.seed_comprehensive_python_theory import MODULES_DEF, ALL_33_TOPICS

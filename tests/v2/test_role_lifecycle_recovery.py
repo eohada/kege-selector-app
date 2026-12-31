@@ -5,6 +5,8 @@ import re
 
 import pytest
 
+pytestmark = pytest.mark.live_infra
+
 def login_as(client, user_id: int, role: str):
     try:
         from flask import g

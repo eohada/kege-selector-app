@@ -364,10 +364,12 @@ def test_registration_approval_flow_honeypot_rbac_and_bulk():
             r_bulk = client.post("/admin/users/pending/bulk", json={"action": "approve", "user_ids": [b1.id, b2.id]})
             assert r_bulk.status_code == 200
             assert r_bulk.get_json()["count"] == 2
+            db.session.expire_all()
             assert db.session.get(User, b1.id).is_active is True
             assert db.session.get(User, b2.id).is_active is True
 
 
+@pytest.mark.live_infra
 def test_playwright_admin_users_pending_tab_light_and_dark():
     pw = pytest.importorskip("playwright.sync_api")
     from app.auth.registration_approval import PENDING_MARKER

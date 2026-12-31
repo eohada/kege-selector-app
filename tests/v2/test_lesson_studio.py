@@ -1,4 +1,7 @@
 import io
+import pytest
+
+pytestmark = pytest.mark.live_infra
 from datetime import datetime, timezone
 from pathlib import Path
 

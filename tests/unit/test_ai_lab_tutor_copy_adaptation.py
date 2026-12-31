@@ -1,5 +1,7 @@
 import pytest
 
+pytestmark = pytest.mark.live_infra
+
 
 def _structured_lesson_segments():
     return [

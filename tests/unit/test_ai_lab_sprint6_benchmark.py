@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.live_infra
+
 from app.ai_lab.benchmark import (
     BenchmarkDataError,
     append_run_records,

@@ -3,6 +3,8 @@ import uuid
 
 import pytest
 
+pytestmark = pytest.mark.live_infra
+
 def _login(client, user_id, role):
     client.delete_cookie("session")
     with client.session_transaction() as session:

@@ -7,6 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
+pytestmark = pytest.mark.live_infra
+
 from app.ai_lab.feedback_validation import (
     audit_feedback_claims,
     suppress_conflicting_comment,

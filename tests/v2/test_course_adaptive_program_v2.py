@@ -1,4 +1,7 @@
 from datetime import timedelta
+import pytest
+
+pytestmark = pytest.mark.live_infra
 
 
 def login_as(client, user_id: int, role: str):

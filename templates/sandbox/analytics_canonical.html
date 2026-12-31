@@ -532,7 +532,7 @@
                 <td class="p-4 text-slate-400 font-mono">INF-1921</td>
                 <td class="p-4 text-emerald-400 font-black">1600 ELO</td>
                 <td class="p-4"><span class="px-2 py-0.5 bg-emerald-900/40 border border-emerald-500/30 text-emerald-300 rounded text-[10px]">Максимальная</span></td>
-                <td class="p-4 text-amber-400">🔥 +12 Побед</td>
+                <td class="p-4 text-amber-400">+12 Побед</td>
               </tr>
 
               <tr class="hover:bg-slate-800/50 transition-colors">
@@ -542,7 +542,7 @@
                 <td class="p-4 text-slate-400 font-mono">INF-17</td>
                 <td class="p-4 text-indigo-400 font-black">1520 ELO</td>
                 <td class="p-4"><span class="px-2 py-0.5 bg-indigo-900/40 border border-indigo-500/30 text-indigo-300 rounded text-[10px]">Высокая</span></td>
-                <td class="p-4 text-amber-400">🔥 +8 Побед</td>
+                <td class="p-4 text-amber-400">+8 Побед</td>
               </tr>
 
               <tr class="hover:bg-slate-800/50 transition-colors">
@@ -946,7 +946,7 @@
       // 6. Дней практики
       const tdStreak = document.createElement('td');
       tdStreak.className = 'p-4 text-slate-600 font-bold';
-      tdStreak.textContent = item.streak ? `🔥 ${item.streak} дн.` : '—';
+      tdStreak.textContent = item.streak ? `${item.streak} дн.` : '—';
 
       tr.append(tdName, tdTask, tdCode, tdMmr, tdCalib, tdStreak);
       body.append(tr);

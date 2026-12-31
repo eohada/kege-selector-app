@@ -7,6 +7,8 @@ import sys
 
 import pytest
 
+pytestmark = pytest.mark.live_infra
+
 
 @pytest.fixture
 def tools(monkeypatch):

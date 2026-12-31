@@ -8,6 +8,8 @@ import tempfile
 
 import pytest
 
+pytestmark = pytest.mark.live_infra
+
 from scripts.qa.render_telegram_schema import FILES, render
 
 

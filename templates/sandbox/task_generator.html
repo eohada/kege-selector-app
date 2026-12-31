@@ -41,13 +41,13 @@
         <!-- 3 Навигационных Таба (Поток, Создание, Банк) -->
         <div class="flex items-center gap-2 bg-slate-100 p-1.5 rounded-2xl border border-slate-200/80">
           <button id="main-tab-tinder" onclick="switchMainTab('tinder')" class="main-nav-tab px-5 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer bg-indigo-600 text-white shadow-md border-none">
-            🔥 Поток (Tinder)
+            <i class="ph-bold ph-fire mr-1" aria-hidden="true"></i>Поток (Tinder)
           </button>
           <button id="main-tab-manual" onclick="switchMainTab('manual')" class="main-nav-tab px-5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer text-slate-600 hover:text-slate-900 border-none bg-transparent">
-            ✍️ Ручной ввод & Live
+            <i class="ph-bold ph-pencil-simple mr-1" aria-hidden="true"></i>Ручной ввод & Live
           </button>
           <button id="main-tab-bank" onclick="switchMainTab('bank')" class="main-nav-tab px-5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer text-slate-600 hover:text-slate-900 border-none bg-transparent">
-            📚 Центральный Банк
+            <i class="ph-bold ph-books mr-1" aria-hidden="true"></i>Центральный Банк
           </button>
         </div>
       </div>
@@ -355,7 +355,7 @@
   <div class="bg-white border-2 border-slate-200 rounded-[2.5rem] p-6 max-w-2xl w-full shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
     <div class="flex items-center justify-between pb-3 border-b border-slate-100">
       <h3 class="text-lg font-black text-slate-800 font-display">
-        ✏️ Редактирование задания #<span id="edit-modal-task-id"></span>
+        <i class="ph-bold ph-pencil-simple mr-1" aria-hidden="true"></i>Редактирование задания #<span id="edit-modal-task-id"></span>
       </h3>
       <button onclick="closeEditModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold bg-slate-100 hover:bg-slate-200 w-8 h-8 rounded-full flex items-center justify-center transition-colors border-none cursor-pointer">
         &times;
@@ -951,14 +951,14 @@ async function loadBankTasks() {
 
       const manageButtons = t.can_manage ? `
         <button onclick="openEditModal(${t.task_id})" class="px-3.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-bold border border-indigo-200 transition-colors cursor-pointer">
-          ✏️ Редактировать
+          <i class="ph-bold ph-pencil-simple mr-1" aria-hidden="true"></i>Редактировать
         </button>
         <button onclick="deleteBankTask(${t.task_id})" class="px-3.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl text-xs font-bold border border-rose-200 transition-colors cursor-pointer">
-          🗑️ Удалить
+          <i class="ph-bold ph-trash mr-1" aria-hidden="true"></i>Удалить
         </button>
       ` : `
         <span class="text-[10px] font-bold text-slate-400 bg-slate-100 px-3 py-1 rounded-xl border border-slate-200">
-          🔒 Системное (Только чтение)
+          <i class="ph-bold ph-lock-simple mr-1" aria-hidden="true"></i>Системное (Только чтение)
         </span>
       `;
 

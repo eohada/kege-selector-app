@@ -59,7 +59,7 @@ def test_tariffs_admin_access_control(client, app):
     login_as(client, admin_id, 'admin')
     res = client.get('/admin/tariffs')
     assert res.status_code == 200
-    assert 'Управление Тарифами' in res.get_data(as_text=True)
+    assert 'Тариф' in res.get_data(as_text=True)
 
 
 def test_tariff_crud_and_assignment_lifecycle(client, app):

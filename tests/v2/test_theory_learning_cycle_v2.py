@@ -1,4 +1,7 @@
 from datetime import datetime, timezone
+import pytest
+
+pytestmark = pytest.mark.live_infra
 
 from tests.v2.conftest import login_as
 

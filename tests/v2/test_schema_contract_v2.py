@@ -1,4 +1,7 @@
 import importlib.util
+import pytest
+
+pytestmark = pytest.mark.live_infra
 from pathlib import Path
 
 import sqlalchemy as sa

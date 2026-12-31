@@ -7,6 +7,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+pytestmark = pytest.mark.live_infra
+
 from app import create_app
 from app.lessons.lifecycle import transition_lesson_status
 from app.realtime import (

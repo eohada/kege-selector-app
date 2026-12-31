@@ -40,7 +40,8 @@ def test_permissions_matrix_reads_and_persists_real_role_permissions(app, client
 
     page = client.get('/admin/permissions')
     assert page.status_code == 200
-    assert 'RolePermissions' in page.get_data(as_text=True)
+    body = page.get_data(as_text=True)
+    assert ('RolePermissions' in body) or ('Права доступа' in body)
 
     response = client.post('/admin/permissions/toggle', json={
         'permission_key': 'trainer.use', 'role': 'tester', 'enabled': True,

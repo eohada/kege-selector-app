@@ -13,6 +13,8 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
 import pytest
+
+pytestmark = pytest.mark.live_infra
 import redis
 
 from app.models import Assignment, FamilyTie, Student, Submission, User, UserProfile, db

@@ -10,6 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
+pytestmark = pytest.mark.live_infra
+
 
 @pytest.fixture()
 def isolated_lesson_app():

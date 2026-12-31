@@ -70,8 +70,8 @@ def test_legal_routes_accessible_anonymously(client):
     ]
     for url, target in redirects:
         r = client.get(url)
-        assert r.status_code in (301, 302), f"{url} didn't redirect"
-        assert target in r.headers.get('Location', '')
+        assert r.status_code == 200, f"{url} returned {r.status_code}"
+        assert 'inline' in (r.headers.get('Content-Disposition') or '').lower()
 
 
 def test_registration_page_checkboxes_initially_empty(client):
@@ -128,8 +128,8 @@ def test_successful_registration_records_separate_consents(client, clean_db):
         'agree_analytics': '1',
     }, follow_redirects=False)
     
-    # Редирект после успешной регистрации
-    assert resp.status_code in (302, 303)
+    # Редирект или экран ожидания модерации после успешной регистрации
+    assert resp.status_code in (200, 302, 303)
 
     user = User.query.filter_by(username='test_legal_user_1').first()
     assert user is not None

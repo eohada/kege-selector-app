@@ -454,7 +454,7 @@ def test_v3331_rbac_block_skip_and_multiple_bugs_per_case(tmp_path, monkeypatch)
         assert "Фикс подтверждён (Закрыть)" in html_chief
         assert "Не починено (Вернуть в доработку)" in html_chief
         assert "Собрать промпт" not in html_chief
-        assert "Release Gate" not in html_chief
+        assert '<div class="qa-gate"' not in html_chief
         assert "В разработку" not in html_chief
 
         # tester workspace: Compact 2-tab workspace
@@ -464,4 +464,4 @@ def test_v3331_rbac_block_skip_and_multiple_bugs_per_case(tmp_path, monkeypatch)
         assert "Активные прогоны" in html_tester_qa
         assert "Мои баги и ретест" in html_tester_qa
         assert "Собрать промпт" not in html_tester_qa
-        assert "Release Gate" not in html_tester_qa
+        assert '<div class="qa-gate"' not in html_tester_qa

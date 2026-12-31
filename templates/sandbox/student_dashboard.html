@@ -32,7 +32,7 @@
       <div class="student-dashboard-hero-copy">
         <span class="student-dashboard-greeting"><i class="ph ph-sun" aria-hidden="true"></i> {{ dashboard_greeting|default('Добрый день') }},</span>
         <h1>{{ display_name }}!</h1>
-        <p>Продолжай подготовку — ты на правильном пути. Сегодня можно сделать ещё один шаг к цели! 💜</p>
+        <p>Продолжай подготовку — ты на правильном пути. Сегодня можно сделать ещё один шаг к цели!</p>
         <div class="student-dashboard-actions" data-boo-live-hero-actions>
           {% if active_lesson %}
             <a class="bs-button bs-button-primary" href="{{ url_for('lessons.lesson_interactive_room', lesson_id=active_lesson.lesson_id) }}"><span>Войти на урок</span> <i class="ph ph-arrow-right" aria-hidden="true"></i></a>
@@ -725,7 +725,7 @@ function updateChecklistProgress(save) {
   if (count) count.textContent = checked + ' из ' + total + ' выполнено';
   if (badge) {
     if (checked === total) {
-      badge.textContent = 'Отличная готовность! 🚀';
+      badge.textContent = 'Отличная готовность!';
       badge.style.color = '#16a34a';
       badge.style.background = '#f0fdf4';
     } else if (checked > 0) {
