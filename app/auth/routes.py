@@ -217,7 +217,10 @@ def login():
                         db.session.rollback()
                         raise
                     
-                    login_user(user, remember=True)
+                    remember_me = True
+                    if request.form.get('remember_present') == '1':
+                        remember_me = request.form.get('remember') in ('1', 'true', 'on', 'y', 'yes')
+                    login_user(user, remember=remember_me)
                     
                     audit_logger.log(
                         action='login',
