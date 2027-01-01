@@ -1083,15 +1083,15 @@ body.ls-body {
   transform: translate(0px, 0px);
 }
 
-/* Peek: show password toggled — right paw lowers slightly to peek with one eye */
+/* Peek: show password toggled — right paw lowers clearly to peek with one eye */
 .ls-mascot-svg[data-state="peek"] .ls-mascot-paw-left {
   transform: translate(17px, -22px) rotate(24deg);
 }
 .ls-mascot-svg[data-state="peek"] .ls-mascot-paw-right {
-  transform: translate(-12px, -11px) rotate(-10deg);
+  transform: translate(-10px, -6px) rotate(-6deg);
 }
 .ls-mascot-svg[data-state="peek"] .ls-mascot-eyes {
-  transform: translate(2px, 1.5px);
+  transform: translate(2.5px, 1.5px);
 }
 
 .ls-auth-title {
@@ -1561,8 +1561,30 @@ body.ls-body {
   }
 
   .ls-status-pill {
-    padding: 6px 10px;
-    font-size: 11.5px;
+    padding: 5px 9px;
+    font-size: 11px;
+    gap: 6px;
+  }
+
+  .ls-sandbox-pill {
+    padding: 5px 8px;
+    font-size: 11px;
+    gap: 4px;
+  }
+
+  .ls-topbar-right {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .ls-brand-name {
+    font-size: 16px;
+  }
+
+  .ls-brand-mark {
+    width: 34px;
+    height: 34px;
+    font-size: 18px;
   }
 
   .ls-brand-sub {
