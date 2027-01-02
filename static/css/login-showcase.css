@@ -292,7 +292,7 @@ body.ls-body {
 .ls-hero-band {
   position: relative;
   width: 100%;
-  padding: 44px 0 58px;
+  padding: 64px 0 78px;
   background-color: var(--ls-bg);
   background-image:
     radial-gradient(760px 520px at 14% 16%, rgba(99, 102, 241, 0.11), transparent 68%),
@@ -1223,8 +1223,8 @@ body.ls-body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
+  gap: 10px;
+  flex-wrap: nowrap;
 }
 
 .ls-bento-label {
@@ -1402,20 +1402,20 @@ body.ls-body {
 .ls-trainer-options {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
 .ls-opt-chip {
-  min-width: 48px;
-  height: 40px;
-  padding: 0 15px;
-  border-radius: 11px;
+  min-width: 40px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 10px;
   border: 1px solid var(--ls-border-strong);
   background: var(--ls-surface-2);
   color: var(--ls-text);
   font-family: inherit;
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
   transition: all 150ms var(--ls-ease);
@@ -1444,14 +1444,14 @@ body.ls-body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 40px;
-  padding: 0 12px;
-  border-radius: 11px;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 10px;
   border: 1px dashed var(--ls-border-strong);
   background: transparent;
   color: var(--ls-text-muted);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   transition: color 150ms var(--ls-ease), border-color 150ms var(--ls-ease);
