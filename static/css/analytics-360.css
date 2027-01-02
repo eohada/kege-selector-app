@@ -970,6 +970,19 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
+}
+
+.a360-field .a360-input,
+.a360-field .a360-select {
+  width: 100%;
+  min-width: 0;
+}
+
+.a360-field select[multiple] {
+  min-height: 96px;
+  height: auto;
+  padding: 6px 8px;
 }
 
 .a360-field label {
