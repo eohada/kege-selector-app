@@ -81,8 +81,10 @@
 
   let state = {
     open: false,
-    mode: 'navigate', // 'navigate' | 'picker'
+    mode: 'navigate', // 'navigate' | 'insert_link'
     onSelect: null,
+    contextStudentId: null,
+    contextLessonId: null,
     category: 'all',
     drillType: '',
     drillId: '',
@@ -171,9 +173,11 @@
     const h1 = el('span');
     h1.append(el('kbd', 'bus-kbd', '↑↓'), document.createTextNode(' выбор'));
     const h2 = el('span');
-    h2.append(el('kbd', 'bus-kbd', 'Enter'), document.createTextNode(' открыть'));
+    const h2Text = document.createTextNode(' открыть');
+    h2.append(el('kbd', 'bus-kbd', 'Enter'), h2Text);
     const h3 = el('span');
-    h3.append(el('kbd', 'bus-kbd', '→'), document.createTextNode(' внутрь'));
+    const h3Text = document.createTextNode(' внутрь');
+    h3.append(el('kbd', 'bus-kbd', '→'), h3Text);
     const h4 = el('span');
     h4.append(el('kbd', 'bus-kbd', 'Esc'), document.createTextNode(' закрыть'));
     hints.append(h1, h2, h3, h4);
@@ -183,7 +187,7 @@
     dialog.append(head, breadcrumb, cats, body, foot);
     overlay.appendChild(dialog);
 
-    dom = { overlay, dialog, input, modeBadge, countEl, clearBtn, closeBtn, breadcrumb, backBtn, crumbTitle, crumbSub, cats, body };
+    dom = { overlay, dialog, input, modeBadge, countEl, clearBtn, closeBtn, breadcrumb, backBtn, crumbTitle, crumbSub, cats, body, h2Text, h3Text };
 
     overlay.addEventListener('click', function (e) {
       if (e.target === overlay) close();
@@ -229,6 +233,8 @@
 
   function updateBreadcrumb() {
     if (!dom) return;
+    if (dom.h2Text) dom.h2Text.textContent = state.mode === 'insert_link' ? ' вставить чип' : ' открыть';
+    if (dom.h3Text) dom.h3Text.textContent = state.mode === 'insert_link' ? ' внутрь (урок / задача)' : ' внутрь';
     if (state.drillType && state.breadcrumb) {
       dom.breadcrumb.hidden = false;
       dom.crumbTitle.textContent = state.breadcrumb.title || '';
@@ -240,8 +246,8 @@
     } else {
       dom.breadcrumb.hidden = true;
       dom.cats.hidden = state.categories.length === 0;
-      dom.input.placeholder = state.mode === 'picker'
-        ? 'Найдите сущность для ссылки (урок, №7, задача, файл)…'
+      dom.input.placeholder = state.mode === 'insert_link'
+        ? 'Найдите конкретный урок, работу, задачу, №7 или файл…'
         : 'Поиск: ученик, урок 28.12, работа, №7, #12538, файл, раздел…';
     }
   }
@@ -265,9 +271,27 @@
     updateBreadcrumb();
   }
 
-  function selectItem(item) {
+  function browseCategory(catKey) {
+    state.category = catKey;
+    state.drillType = '';
+    state.drillId = '';
+    state.breadcrumb = null;
+    if (dom) {
+      dom.input.value = '';
+      dom.clearBtn.hidden = true;
+    }
+    renderCategories();
+    scheduleFetch(0);
+    if (dom) dom.input.focus();
+  }
+
+  function selectItem(item, forceInsert) {
     if (!item) return;
-    if (state.mode === 'picker' && typeof state.onSelect === 'function') {
+    if (state.mode === 'insert_link' && !forceInsert && item.type === 'page' && item.browse_category) {
+      browseCategory(item.browse_category);
+      return;
+    }
+    if (state.mode === 'insert_link' && typeof state.onSelect === 'function') {
       const cb = state.onSelect;
       close();
       cb(item);
@@ -303,7 +327,24 @@
       row.appendChild(el('span', 'bus-row-badge', item.badge));
     }
 
-    if (item.drillable) {
+    if (state.mode === 'insert_link' && item.type === 'page' && item.browse_category) {
+      const browseBtn = el('button', 'bus-drill-btn');
+      browseBtn.type = 'button';
+      browseBtn.setAttribute('title', 'Открыть список объектов этого раздела');
+      browseBtn.append(document.createTextNode('Выбрать '), el('i', 'ph-bold ph-arrow-right'));
+      browseBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        browseCategory(item.browse_category);
+      });
+      const rawLinkBtn = el('button', 'bus-page-link-btn', 'Ссылка');
+      rawLinkBtn.type = 'button';
+      rawLinkBtn.setAttribute('title', 'Вставить ссылку на сам общий раздел');
+      rawLinkBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        selectItem(item, true);
+      });
+      row.append(rawLinkBtn, browseBtn);
+    } else if (item.drillable) {
       const drillBtn = el('button', 'bus-drill-btn');
       drillBtn.type = 'button';
       drillBtn.setAttribute('title', 'Открыть содержимое (клавиша →)');
@@ -329,10 +370,9 @@
     dom.body.innerHTML = '';
     const flat = [];
 
-    if (payload.is_empty_query && !state.drillType) {
+    if (payload.is_empty_query && !state.drillType && state.category === 'all' && state.mode === 'navigate') {
       const recents = loadRecents();
-      if (recents.length && state.mode === 'navigate') {
-        dom.body.appendChild(el('div', 'bus-status', '')).remove();
+      if (recents.length) {
         dom.body.appendChild(el('p', 'bus-group-title', 'Недавние переходы'));
         recents.forEach(function (it) {
           const idx = flat.length;
@@ -358,7 +398,7 @@
     const items = payload.items || [];
     if (!items.length) {
       dom.countEl.hidden = true;
-      dom.body.appendChild(el('div', 'bus-status', 'Ничего не найдено. Попробуйте имя, тему, дату (28.12), №7 или #ID.'));
+      dom.body.appendChild(el('div', 'bus-status', 'В этой категории пока нет доступных записей. Попробуйте изменить запрос.'));
       state.items = [];
       state.activeIndex = -1;
       return;
@@ -366,6 +406,10 @@
 
     dom.countEl.hidden = false;
     dom.countEl.textContent = String(payload.total || items.length);
+
+    if (payload.is_empty_query && state.mode === 'insert_link' && state.category === 'all' && payload.context_student_name) {
+      dom.body.appendChild(el('p', 'bus-group-title', 'Контекст · ' + payload.context_student_name));
+    }
 
     if (state.drillType || state.category !== 'all') {
       items.forEach(function (it) {
@@ -452,9 +496,14 @@
       const input = dom.input;
       const atEnd = input.selectionStart === input.value.length && input.selectionEnd === input.value.length;
       const current = state.items[state.activeIndex];
-      if (atEnd && current && current.drillable) {
-        e.preventDefault();
-        enterDrill(current);
+      if (atEnd && current) {
+        if (state.mode === 'insert_link' && current.type === 'page' && current.browse_category) {
+          e.preventDefault();
+          browseCategory(current.browse_category);
+        } else if (current.drillable) {
+          e.preventDefault();
+          enterDrill(current);
+        }
       }
       return;
     }
@@ -474,9 +523,15 @@
     if (state.abortCtrl) state.abortCtrl.abort();
     state.abortCtrl = new AbortController();
 
+    dom.body.innerHTML = '';
+    dom.body.appendChild(el('div', 'bus-status is-loading', 'Загружаем…'));
+
     const params = new URLSearchParams();
     params.set('q', dom.input.value.trim());
     params.set('category', state.category);
+    params.set('mode', state.mode);
+    if (state.contextStudentId) params.set('context_student_id', String(state.contextStudentId));
+    if (state.contextLessonId) params.set('context_lesson_id', String(state.contextLessonId));
     if (state.drillType && state.drillId) {
       params.set('drill_type', state.drillType);
       params.set('drill_id', state.drillId);
@@ -512,14 +567,16 @@
     const d = ensureDom();
     state.returnFocus = document.activeElement;
     state.open = true;
-    state.mode = opts.mode === 'picker' ? 'picker' : 'navigate';
+    state.mode = (opts.mode === 'insert_link' || opts.mode === 'picker') ? 'insert_link' : 'navigate';
     state.onSelect = typeof opts.onSelect === 'function' ? opts.onSelect : null;
+    state.contextStudentId = opts.contextStudentId || null;
+    state.contextLessonId = opts.contextLessonId || null;
     state.category = opts.category || 'all';
     state.drillType = opts.drillType || '';
     state.drillId = opts.drillId || '';
     state.breadcrumb = null;
 
-    d.modeBadge.hidden = state.mode !== 'picker';
+    d.modeBadge.hidden = state.mode !== 'insert_link';
     d.input.value = opts.initialQuery || '';
     d.clearBtn.hidden = !d.input.value;
     d.overlay.hidden = false;

@@ -1075,11 +1075,545 @@ def _drill_student(user: User, student_id_str: str, pq: ParsedQuery) -> dict[str
 # Main universal search
 # ---------------------------------------------------------------------------
 
+_PAGE_TO_BROWSE_CATEGORY: dict[str, str] = {
+    'schedule': 'lessons',
+    'parent_schedule': 'lessons',
+    'assignments': 'assignments',
+    'submissions': 'assignments',
+    'parent_assignments': 'assignments',
+    'reviews_queue': 'assignments',
+    'analytics_360': 'analytics',
+    'student_analytics': 'analytics',
+    'parent_progress': 'analytics',
+    'theory_manage': 'theory',
+    'theory': 'theory',
+    'courses': 'theory',
+    'library': 'files',
+    'storage': 'files',
+    'workspace_files': 'files',
+    'students': 'students',
+    'groups': 'students',
+    'task_bank': 'tasks',
+    'templates': 'files',
+    'requests': 'requests',
+    'family_comments': 'notes',
+}
+
+
+def _page_item(p: dict[str, Any], score: int = 100) -> dict[str, Any]:
+    browse_cat = _PAGE_TO_BROWSE_CATEGORY.get(p['id'])
+    extra = {'browse_category': browse_cat} if browse_cat else None
+    return _item(
+        entity_type='page',
+        entity_id=p['id'],
+        category='pages',
+        title=p['title'],
+        subtitle=p['subtitle'],
+        url=p['url'],
+        icon=p['icon'],
+        badge='Раздел',
+        score=score,
+        extra=extra,
+    )
+
+
+def _browse_category_items(
+    user: User,
+    category: str,
+    *,
+    mode: str = 'navigate',
+    ctx_student: Student | None = None,
+    ctx_lesson: Lesson | None = None,
+    limit: int = 20,
+) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+    """Return real, fresh, RBAC-scoped entities for empty-query browsing & insert_link picker."""
+    role = _get_effective_role(user)
+    is_admin = is_admin_viewer(user)
+    is_teacher = is_teacher_like(user)
+    pks = get_scoped_student_pks(user)  # None = all active students
+    ctx_sid = int(ctx_student.student_id) if ctx_student else None
+    ctx_lid = int(ctx_lesson.lesson_id) if ctx_lesson else None
+
+    if category == 'pages':
+        pages = [_page_item(p, 100 - i) for i, p in enumerate(get_role_pages(user)[:limit])]
+        return pages, {'pages': pages}
+
+    if category == 'all' and mode != 'insert_link':
+        pages = [_page_item(p, 100 - i) for i, p in enumerate(get_role_pages(user)[:10])]
+        return pages, {'pages': pages}
+
+    want = (lambda k: True) if category == 'all' else (lambda k: category == k)
+    items: list[dict[str, Any]] = []
+    cap = (lambda n: n) if category == 'all' else (lambda _: limit)
+
+    # 1. Lessons
+    if want('lessons'):
+        lq = apply_active_lesson_user_filter(
+            apply_lesson_qa_filter(
+                Lesson.query.options(joinedload(Lesson.student)),
+                actor=user,
+            )
+        )
+        if not is_admin:
+            if role == 'tutor':
+                lq = lq.filter(Lesson.teacher_id == int(user.id))
+            else:
+                lq = lq.filter(Lesson.student_id.in_(pks)) if pks else lq.filter(False)
+        rows = lq.order_by(Lesson.lesson_date.desc(), Lesson.lesson_id.desc()).limit(60).all()
+        if ctx_sid is not None:
+            ctx_rows = [l for l in rows if l.student_id == ctx_sid]
+            other_rows = [l for l in rows if l.student_id != ctx_sid]
+            ordered_lessons = (ctx_rows if category == 'all' else (ctx_rows + other_rows))[:cap(6)]
+        else:
+            ordered_lessons = rows[:cap(6)]
+        for l_obj in ordered_lessons:
+            st_name = l_obj.student.name if l_obj.student else ''
+            d_short = l_obj.lesson_date.strftime('%d.%m.%Y %H:%M') if l_obj.lesson_date else ''
+            score = 120 if (ctx_lid and l_obj.lesson_id == ctx_lid) else (105 if (ctx_sid and l_obj.student_id == ctx_sid) else 80)
+            items.append(_item(
+                entity_type='lesson',
+                entity_id=str(l_obj.lesson_id),
+                category='lessons',
+                title=f'{l_obj.topic or f"Урок #{l_obj.lesson_id}"}',
+                subtitle=' · '.join(x for x in [st_name, d_short, _lesson_status_label(l_obj.status)] if x),
+                url=f'/lesson/{l_obj.lesson_id}/room',
+                icon='ph-video-camera',
+                badge='Урок',
+                score=score,
+                extra={
+                    'student_name': st_name,
+                    'student_id': l_obj.student_id,
+                    'topic': l_obj.topic,
+                    'date': d_short or None,
+                    'status': l_obj.status,
+                },
+            ))
+
+    # 2. Assignments (with drill-down into concrete assignment_task)
+    if want('assignments'):
+        aq = apply_assignment_qa_filter(
+            Assignment.query.options(joinedload(Assignment.submissions).joinedload(Submission.student)),
+            actor=user,
+        )
+        if not is_admin:
+            if role == 'tutor':
+                aq = aq.filter(Assignment.created_by_id == int(user.id))
+            else:
+                if pks:
+                    aq = aq.filter(exists().where(and_(
+                        Submission.assignment_id == Assignment.assignment_id,
+                        Submission.student_id.in_(pks),
+                        Submission.status != 'REVOKED',
+                    )))
+                else:
+                    aq = aq.filter(False)
+        a_rows = aq.order_by(Assignment.updated_at.desc(), Assignment.assignment_id.desc()).limit(40).all()
+        if ctx_sid is not None:
+            ctx_a = [a for a in a_rows if any(s.student_id == ctx_sid and s.status != 'REVOKED' for s in (a.submissions or []))]
+            other_a = [a for a in a_rows if a not in ctx_a]
+            ordered_a = (ctx_a + other_a)[:cap(5)] if (ctx_a or category != 'all') else a_rows[:cap(5)]
+        else:
+            ordered_a = a_rows[:cap(5)]
+        for a_obj in ordered_a:
+            st_names = sorted({
+                s.student.name for s in (a_obj.submissions or [])
+                if s.status != 'REVOKED' and s.student and s.student.is_active and s.student.name
+                and (pks is None or s.student_id in pks)
+            })
+            type_lbl = _assignment_type_label(a_obj.assignment_type)
+            dl_str = a_obj.deadline.strftime('%d.%m.%Y') if a_obj.deadline else ''
+            preferred_sub = None
+            if not is_teacher and pks:
+                for s in (a_obj.submissions or []):
+                    if s.student_id in pks and s.status != 'REVOKED':
+                        preferred_sub = s
+                        break
+            url = f'/submissions/{preferred_sub.submission_id}' if preferred_sub else f'/assignments/{a_obj.assignment_id}'
+            is_ctx = bool(ctx_sid is not None and any(s.student_id == ctx_sid and s.status != 'REVOKED' for s in (a_obj.submissions or [])))
+            items.append(_item(
+                entity_type='assignment',
+                entity_id=str(a_obj.assignment_id),
+                category='assignments',
+                title=a_obj.title or f'Работа #{a_obj.assignment_id}',
+                subtitle=' · '.join(x for x in [type_lbl, dl_str, ', '.join(st_names[:2])] if x),
+                url=url,
+                icon='ph-clipboard-text',
+                badge=type_lbl,
+                score=100 if is_ctx else 75,
+                drillable=True,
+                drill_label='Задачи',
+            ))
+
+    # 3. Analytics (checkpoints + real matrix numbers for ctx_student / active students)
+    if want('analytics'):
+        target_students: list[Student] = []
+        if ctx_student:
+            target_students = [ctx_student]
+        elif is_teacher and (pks is None or pks):
+            sq = _active_student_query(user)
+            if pks is not None:
+                sq = sq.filter(Student.student_id.in_(pks))
+            target_students = sq.order_by(Student.name.asc()).limit(3).all()
+
+        # Checkpoints first
+        if pks is None or pks:
+            cpq = StudentDiagnosticCheckpoint.query.options(
+                joinedload(StudentDiagnosticCheckpoint.student),
+                joinedload(StudentDiagnosticCheckpoint.course),
+            )
+            if pks is not None:
+                cpq = cpq.filter(StudentDiagnosticCheckpoint.student_id.in_(pks))
+            if not is_admin and role == 'tutor':
+                cpq = cpq.filter(or_(
+                    StudentDiagnosticCheckpoint.created_by_user_id == int(user.id),
+                    StudentDiagnosticCheckpoint.created_by_user_id.is_(None),
+                ))
+            cp_rows = cpq.order_by(StudentDiagnosticCheckpoint.created_at.desc()).limit(25).all()
+            if ctx_sid is not None:
+                cp_rows = [c for c in cp_rows if c.student_id == ctx_sid] + [c for c in cp_rows if c.student_id != ctx_sid]
+            for cp in cp_rows[:cap(2)]:
+                st_name = cp.student.name if cp.student else ''
+                d_str = cp.created_at.strftime('%d.%m.%Y') if cp.created_at else ''
+                url = f'/teacher/analytics?mode=custom&student_ids={cp.student_id}&tab=dossier' if is_teacher else f'/student/{cp.student_id}/diagnostics'
+                items.append(_item(
+                    entity_type='checkpoint',
+                    entity_id=str(cp.checkpoint_id),
+                    category='analytics',
+                    title=cp.title or 'Контрольная точка',
+                    subtitle=' · '.join(x for x in [st_name, d_str, cp.grade_text] if x),
+                    url=url,
+                    icon='ph-flag-checkered',
+                    badge='Точка',
+                    score=108 if (ctx_sid and cp.student_id == ctx_sid) else 82,
+                ))
+
+        # Matrix numbers & analytics tabs for target students
+        if is_teacher and target_students:
+            course_rows = Course.query.filter(Course.is_active.is_(True)).limit(5).all()
+            per_st_limit = cap(4) if len(target_students) == 1 else max(2, cap(4) // len(target_students))
+            for st in target_students:
+                sid = int(st.student_id)
+                def_ckey, def_clabel = _student_course_hint(st)
+                cat_low = (st.category or '').lower()
+                for cr in course_rows:
+                    tl = (cr.title or '').lower()
+                    if ('огэ' in cat_low and 'огэ' in tl) or ('егэ' in cat_low and 'егэ' in tl):
+                        def_ckey = f'ec:{cr.id}'
+                        def_clabel = cr.title
+                        break
+                if category == 'analytics':
+                    items.append(_item(
+                        entity_type='analytics_tab',
+                        entity_id=f'{sid}:matrix',
+                        category='analytics',
+                        title=f'{st.name} · Матрица экзамена',
+                        subtitle=f'{def_clabel} · Все номера в Аналитике 360°',
+                        url=f'/teacher/analytics?mode=custom&student_ids={sid}&tab=matrix',
+                        icon='ph-grid-four',
+                        badge='Матрица',
+                        score=104 if (ctx_sid and sid == ctx_sid) else 76,
+                    ))
+                seen_nums = [
+                    int(r[0]) for r in db.session.query(Tasks.task_number)
+                    .join(AssignmentTask, AssignmentTask.task_id == Tasks.task_id)
+                    .join(Submission, Submission.assignment_id == AssignmentTask.assignment_id)
+                    .filter(Submission.student_id == sid, Tasks.task_number > 0, Tasks.task_number <= 30)
+                    .distinct()
+                    .order_by(Tasks.task_number.asc())
+                    .limit(per_st_limit)
+                    .all()
+                    if r[0] is not None
+                ]
+                if not seen_nums and ctx_sid and sid == ctx_sid:
+                    seen_nums = [1, 2, 3, 4]
+                for num in seen_nums[:per_st_limit]:
+                    items.append(_item(
+                        entity_type='analytics_matrix',
+                        entity_id=f'{sid}:{def_ckey}:{num}',
+                        category='analytics',
+                        title=f'{st.name} · Аналитика №{num}',
+                        subtitle=f'{def_clabel} · Матрица заданий',
+                        url=f'/teacher/analytics?mode=custom&student_ids={sid}&tab=matrix&open_matrix={def_ckey}:{num}',
+                        icon='ph-hash',
+                        badge=f'№{num}',
+                        score=102 if (ctx_sid and sid == ctx_sid) else 72,
+                    ))
+        elif not is_teacher and ctx_student:
+            sid = int(ctx_student.student_id)
+            items.append(_item(
+                entity_type='student',
+                entity_id=str(sid),
+                category='analytics',
+                title=f'{ctx_student.name} · Моя аналитика',
+                subtitle='Статистика и прогресс по заданиям',
+                url=f'/student/{sid}/analytics',
+                icon='ph-chart-line-up',
+                badge='Аналитика',
+                score=90,
+            ))
+
+    # 4. Students & groups
+    if want('students') and role != 'student' and (category == 'students' or mode != 'insert_link' or not ctx_student):
+        if pks is None or pks:
+            sq = _active_student_query(user)
+            if pks is not None:
+                sq = sq.filter(Student.student_id.in_(pks))
+            for st in sq.order_by(Student.name.asc()).limit(cap(4)).all():
+                url = f'/teacher/students/{st.student_id}' if is_teacher else f'/student/{st.student_id}/analytics'
+                items.append(_item(
+                    entity_type='student',
+                    entity_id=str(st.student_id),
+                    category='students',
+                    title=st.name or f'Ученик #{st.student_id}',
+                    subtitle=f'{st.category or "Профиль ученика"}' + (f' · #{st.platform_id}' if st.platform_id else ''),
+                    url=url,
+                    icon='ph-user',
+                    badge='Ученик',
+                    score=106 if (ctx_sid and st.student_id == ctx_sid) else 70,
+                    drillable=True,
+                    drill_label='Внутрь',
+                ))
+        if category == 'students' and is_teacher:
+            gq = SchoolGroup.query
+            if not is_admin:
+                gq = gq.filter(SchoolGroup.owner_user_id == int(user.id))
+            for grp in gq.order_by(SchoolGroup.updated_at.desc()).limit(6).all():
+                items.append(_item(
+                    entity_type='group',
+                    entity_id=str(grp.group_id),
+                    category='students',
+                    title=grp.title,
+                    subtitle=f'Группа · {grp.subject or grp.tag or "Состав"}',
+                    url=f'/groups/{grp.group_id}',
+                    icon='ph-users-three',
+                    badge='Группа',
+                    score=65,
+                ))
+
+    # 5. Bank tasks
+    if want('tasks') and category == 'tasks' and is_teacher:
+        tq = Tasks.query.filter(Tasks.is_active.is_(True), Tasks.ingest_status != 'retired_2027')
+        if not is_admin:
+            tq = tq.filter(or_(
+                and_(
+                    or_(Tasks.bank_origin.is_(None), Tasks.bank_origin != 'manual'),
+                    or_(Tasks.site_task_id.is_(None), ~Tasks.site_task_id.like('manual:%')),
+                ),
+                Tasks.created_by_id == int(user.id),
+            ))
+        for t_obj in tq.order_by(Tasks.task_id.desc()).limit(limit).all():
+            preview = _strip_html(t_obj.content_html, 120)
+            num_lbl = f'№{t_obj.task_number}' if t_obj.task_number else 'Авторское'
+            items.append(_item(
+                entity_type='task',
+                entity_id=str(t_obj.task_id),
+                category='tasks',
+                title=f'Задача #{t_obj.task_id} · {num_lbl}',
+                subtitle=preview or 'Банк задач',
+                url=f'/task-generator/bank/{t_obj.task_id}',
+                icon='ph-file-code',
+                badge=num_lbl,
+                score=70,
+            ))
+
+    # 6. Theory & courses
+    if want('theory'):
+        th_q = TheoryBlock.query.options(joinedload(TheoryBlock.course))
+        if not is_teacher:
+            th_q = th_q.join(Course, Course.id == TheoryBlock.course_id).filter(Course.is_active.is_(True))
+        denied_pairs: set[tuple[int | None, int]] = set()
+        if not is_teacher and pks:
+            for row in StudentTheoryAccess.query.filter(
+                StudentTheoryAccess.student_id.in_(pks),
+                StudentTheoryAccess.can_view.is_(False),
+            ).all():
+                denied_pairs.add((row.course_id, int(row.task_number)))
+        th_count = 0
+        for blk in th_q.order_by(TheoryBlock.position.asc(), TheoryBlock.id.asc()).limit(60).all():
+            if not is_teacher:
+                if not _theory_is_published(blk.content):
+                    continue
+                if (blk.course_id, int(blk.task_number)) in denied_pairs or (None, int(blk.task_number)) in denied_pairs:
+                    continue
+            c_title = blk.course.title if blk.course else ''
+            items.append(_item(
+                entity_type='theory',
+                entity_id=str(blk.id),
+                category='theory',
+                title=blk.title or f'Теория по заданию №{blk.task_number}',
+                subtitle=' · '.join(x for x in [c_title, f'№{blk.task_number}' if blk.task_number else ''] if x) or 'Теория',
+                url=f'/theory/topic/{blk.id}' + (f'?course_id={blk.course_id}' if blk.course_id else ''),
+                icon='ph-notebook',
+                badge='Теория',
+                score=62,
+            ))
+            th_count += 1
+            if th_count >= cap(3):
+                break
+        if category == 'theory':
+            for cr in Course.query.filter(Course.is_active.is_(True)).order_by(Course.title.asc()).limit(6).all():
+                items.append(_item(
+                    entity_type='course',
+                    entity_id=str(cr.id),
+                    category='theory',
+                    title=cr.title,
+                    subtitle=cr.slug or 'Учебная программа',
+                    url=f'/courses/{cr.id}' if is_teacher else '/theory',
+                    icon='ph-graduation-cap',
+                    badge='Курс',
+                    score=58,
+                ))
+
+    # 7. Files & materials
+    if want('files'):
+        mq = LibraryMaterial.query
+        if not is_admin:
+            if role == 'tutor':
+                mq = mq.filter(LibraryMaterial.teacher_id == int(user.id))
+            else:
+                tutor_ids = _student_tutor_ids(user)
+                mq = mq.filter(LibraryMaterial.is_visible_to_students.is_(True), LibraryMaterial.teacher_id.in_(tutor_ids)) if tutor_ids else mq.filter(False)
+        for mat in mq.order_by(LibraryMaterial.created_at.desc()).limit(cap(3)).all():
+            url = f'/materials/download/{mat.id}' if mat.filename else ('/library' if is_teacher else '/storage')
+            items.append(_item(
+                entity_type='library_material',
+                entity_id=str(mat.id),
+                category='files',
+                title=mat.title or mat.original_filename or f'Материал #{mat.id}',
+                subtitle=' · '.join(x for x in [mat.category or 'Материал', mat.formatted_size] if x),
+                url=url,
+                icon='ph-file-pdf' if (mat.file_extension or '').lower() == 'pdf' else 'ph-folder-open',
+                badge='Материал',
+                score=60,
+            ))
+        if category == 'files' and is_teacher:
+            maq = MaterialAsset.query.filter(MaterialAsset.is_active.is_(True))
+            if not is_admin:
+                maq = maq.filter(or_(MaterialAsset.owner_user_id == int(user.id), MaterialAsset.visibility == 'shared'))
+            for asset in maq.order_by(MaterialAsset.updated_at.desc()).limit(8).all():
+                items.append(_item(
+                    entity_type='material_asset',
+                    entity_id=str(asset.asset_id),
+                    category='files',
+                    title=asset.title,
+                    subtitle=asset.file_name or 'Материал библиотеки',
+                    url=asset.file_url or '/library/materials',
+                    icon='ph-paperclip',
+                    badge='Библиотека',
+                    score=56,
+                ))
+        if category == 'files':
+            wfq = StudentWorkspaceFile.query
+            if not is_admin:
+                allowed_uids = [int(user.id)]
+                if pks:
+                    allowed_uids.extend(
+                        int(r[0]) for r in _active_student_query(user)
+                        .with_entities(Student.user_id)
+                        .filter(Student.student_id.in_(pks), Student.user_id.isnot(None))
+                        .all()
+                        if r[0] is not None
+                    )
+                wfq = wfq.filter(StudentWorkspaceFile.user_id.in_(list(set(allowed_uids))))
+            for wf in wfq.order_by(StudentWorkspaceFile.updated_at.desc()).limit(6).all():
+                fname = wf.original_filename or wf.current_filename or f'Файл #{wf.id}'
+                items.append(_item(
+                    entity_type='workspace_file',
+                    entity_id=str(wf.id),
+                    category='files',
+                    title=fname,
+                    subtitle=f'Файл · {wf.context_type or "workspace"}',
+                    url='/workspace/files' if is_teacher else '/storage',
+                    icon='ph-file',
+                    badge='Файл',
+                    score=54,
+                ))
+
+    # 8. Notes (private teacher notes & family comments)
+    if want('notes') and category == 'notes' and role != 'student':
+        if is_teacher:
+            niq = TeacherStudentNoteItem.query.options(joinedload(TeacherStudentNoteItem.student)).filter(
+                TeacherStudentNoteItem.deleted_at.is_(None),
+            )
+            if not is_admin:
+                niq = niq.filter(TeacherStudentNoteItem.teacher_id == int(user.id))
+            if pks is not None:
+                niq = niq.filter(TeacherStudentNoteItem.student_id.in_(pks)) if pks else niq.filter(False)
+            for ni in niq.order_by(TeacherStudentNoteItem.updated_at.desc()).limit(12).all():
+                if not ni.student or not ni.student.is_active:
+                    continue
+                items.append(_item(
+                    entity_type='note_item',
+                    entity_id=f'item-{ni.id}',
+                    category='notes',
+                    title=_strip_html(ni.body, 110) or f'Заметка #{ni.id}',
+                    subtitle=f'Личная заметка · {ni.student.name}',
+                    url=f'/teacher/analytics?mode=custom&student_ids={ni.student_id}&tab=dossier',
+                    icon='ph-lock-simple',
+                    badge='Личное',
+                    score=95 if (ctx_sid and ni.student_id == ctx_sid) else 66,
+                ))
+        fcq = FamilyLearningComment.query.filter(FamilyLearningComment.revoked_at.is_(None))
+        if not is_admin:
+            if role == 'tutor':
+                fcq = fcq.filter(FamilyLearningComment.author_id == int(user.id))
+                fcq = fcq.filter(FamilyLearningComment.student_id.in_(pks)) if pks else fcq.filter(False)
+            else:
+                fcq = fcq.filter(FamilyLearningComment.student_id.in_(pks)) if pks else fcq.filter(False)
+        for fc in fcq.order_by(FamilyLearningComment.created_at.desc()).limit(10).all():
+            st_obj = can_access_student_record(user, int(fc.student_id))
+            if not st_obj:
+                continue
+            url = f'/teacher/analytics?mode=custom&student_ids={fc.student_id}&tab=dossier' if is_teacher else '/family/learning-comments'
+            items.append(_item(
+                entity_type='family_comment',
+                entity_id=str(fc.id),
+                category='notes',
+                title=_strip_html(fc.body, 110) or f'Комментарий #{fc.id}',
+                subtitle=f'Семье · {st_obj.name}',
+                url=url,
+                icon='ph-chat-circle-text',
+                badge='Семье',
+                score=90 if (ctx_sid and fc.student_id == ctx_sid) else 60,
+            ))
+
+    # 9. Requests
+    if want('requests') and category == 'requests' and role != 'student':
+        rq = CallRequest.query.options(joinedload(CallRequest.student))
+        if not is_admin:
+            rq = rq.filter(CallRequest.student_id.in_(pks)) if pks else rq.filter(False)
+        for req in rq.order_by(CallRequest.created_at.desc()).limit(limit).all():
+            if not req.student or not req.student.is_active:
+                continue
+            d_str = req.created_at.strftime('%d.%m.%Y') if req.created_at else ''
+            items.append(_item(
+                entity_type='call_request',
+                entity_id=str(req.id),
+                category='requests',
+                title=_strip_html(req.message or req.teacher_response or f'Обращение #{req.id}', 110),
+                subtitle=' · '.join(x for x in [req.student.name, d_str, req.status] if x),
+                url=f'/requests?highlight={req.id}',
+                icon='ph-tray',
+                badge='Обращение',
+                score=88 if (ctx_sid and req.student_id == ctx_sid) else 60,
+            ))
+
+    items.sort(key=lambda x: (-x['score'], x['title'].lower()))
+    final_items = items[:limit]
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for it in final_items:
+        groups.setdefault(it['category'], []).append(it)
+    return final_items, groups
+
+
 def universal_search(
     user: User | None,
     query: str = '',
     *,
     category: str = 'all',
+    mode: str = 'navigate',
+    context_student_id: int | None = None,
+    context_lesson_id: int | None = None,
     drill_type: str = '',
     drill_id: str = '',
     limit_per_group: int = 8,
@@ -1088,11 +1622,17 @@ def universal_search(
     if not user or not getattr(user, 'is_active', False):
         return {'success': False, 'error': 'Требуется авторизация', 'items': [], 'groups': {}, 'total': 0}
 
+    norm_mode = 'insert_link' if str(mode or '').strip().lower() in ('insert_link', 'picker') else 'navigate'
     cat = str(category or 'all').strip().lower() or 'all'
     available_cats = get_available_categories(user)
     allowed_cat_keys = {c['key'] for c in available_cats}
     if cat not in allowed_cat_keys:
         cat = 'all'
+
+    ctx_lesson = can_access_lesson_record(user, int(context_lesson_id)) if context_lesson_id else None
+    ctx_student = can_access_student_record(user, int(context_student_id)) if context_student_id else None
+    if not ctx_student and ctx_lesson and ctx_lesson.student_id:
+        ctx_student = can_access_student_record(user, int(ctx_lesson.student_id))
 
     pq = parse_query(query)
 
@@ -1106,6 +1646,7 @@ def universal_search(
             res = {'success': False, 'error': 'Неизвестный тип перехода', 'items': [], 'breadcrumb': None}
         res['categories'] = available_cats
         res['query'] = pq.raw
+        res['mode'] = norm_mode
         res['drill_type'] = dt
         res['drill_id'] = str(drill_id)
         return res
@@ -1115,30 +1656,27 @@ def universal_search(
     is_teacher = is_teacher_like(user)
     pks = get_scoped_student_pks(user)  # None = all active students
 
-    # Empty query: return quick pages immediately
+    # Empty query: browse real entities for selected category / insert_link context!
     if not pq.raw:
-        quick_pages = [
-            _item(
-                entity_type='page',
-                entity_id=p['id'],
-                category='pages',
-                title=p['title'],
-                subtitle=p['subtitle'],
-                url=p['url'],
-                icon=p['icon'],
-                badge='Раздел',
-                score=100 - idx,
-            )
-            for idx, p in enumerate(get_role_pages(user)[:10])
-        ]
+        browse_items, browse_groups = _browse_category_items(
+            user,
+            cat,
+            mode=norm_mode,
+            ctx_student=ctx_student,
+            ctx_lesson=ctx_lesson,
+            limit=20,
+        )
         return {
             'success': True,
             'query': '',
             'category': cat,
+            'mode': norm_mode,
+            'context_student_id': int(ctx_student.student_id) if ctx_student else None,
+            'context_student_name': ctx_student.name if ctx_student else None,
             'categories': available_cats,
-            'items': quick_pages,
-            'groups': {'pages': quick_pages},
-            'total': len(quick_pages),
+            'items': browse_items,
+            'groups': browse_groups,
+            'total': len(browse_items),
             'is_empty_query': True,
         }
 
@@ -1151,17 +1689,7 @@ def universal_search(
         for p in get_role_pages(user):
             sc = _score_text_match(pq, title=p['title'], meta=p['keywords'], body=p['subtitle'], allow_partial_when_structured=False)
             if sc > 0:
-                page_hits.append(_item(
-                    entity_type='page',
-                    entity_id=p['id'],
-                    category='pages',
-                    title=p['title'],
-                    subtitle=p['subtitle'],
-                    url=p['url'],
-                    icon=p['icon'],
-                    badge='Раздел',
-                    score=sc,
-                ))
+                page_hits.append(_page_item(p, sc))
         page_hits.sort(key=lambda x: -x['score'])
         all_items.extend(page_hits[:limit_per_group])
 

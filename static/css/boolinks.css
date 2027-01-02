@@ -725,3 +725,113 @@ a.bl-chip:hover {
   color: #64748b;
   font-weight: 500;
 }
+
+/* ==========================================================================
+   v3.51.1 — Inline Rich-Chip Contenteditable Editor & Browse Mode Polish
+   ========================================================================== */
+
+.bl-hidden-textarea {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+  pointer-events: none !important;
+}
+
+.bl-rich-editor {
+  display: block;
+  width: 100%;
+  min-height: 78px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-y: auto;
+  cursor: text;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.bl-rich-editor:focus {
+  outline: none;
+  border-color: #6366f1;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.14);
+}
+.bl-rich-editor:empty::before,
+.bl-rich-editor.is-empty::before {
+  content: attr(data-placeholder);
+  color: #94a3b8;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+/* Inline chip inside editable field */
+.bl-chip--inline {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px 1px 6px;
+  margin: 0 2px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  vertical-align: middle;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.bl-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  margin-left: 2px;
+  padding: 0;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(15, 23, 42, 0.10);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity 100ms ease, background 100ms ease;
+}
+.bl-chip-remove:hover {
+  opacity: 1;
+  background: rgba(220, 38, 38, 0.18);
+  color: #b91c1c;
+}
+
+.bus-page-link-btn {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.bus-page-link-btn:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.bus-status.is-loading {
+  color: #4f46e5;
+}

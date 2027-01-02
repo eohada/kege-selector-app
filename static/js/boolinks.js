@@ -1,10 +1,16 @@
 /* ==========================================================================
-   BooStudy v3.51.0 — BooLinks & Backlinks Frontend Component
-   - Typing `[[` in any `<textarea data-boolinks="1">` opens BooUniversalSearch picker
-   - Adds a compact `+ Ссылка` button below/beside the textarea
-   - Renders `[[type:id|Label]]` into tactile colored chips with Phosphor icons
-   - Shows hover-preview card (220ms delay, in-memory cache, RBAC-safe)
-   - Loads backlinks («Упомянуто в…») into any container via API
+   BooStudy v3.51.1 — BooLinks Rich-Chip Editor & Backlinks Frontend
+   - Automatically upgrades every `<textarea data-boolinks="1">` to a clean
+     contenteditable rich-chip editor (`.bl-rich-editor`) while keeping the
+     original `<textarea>` hidden and 100% bidirectionally synced.
+   - Typing `[[` or clicking `+ Ссылка` opens BooUniversalSearch in
+     `mode: 'insert_link'` with current context (`studentId`, `lessonId`).
+   - Selecting an entity inserts a LIVE clickable inline chip
+     `<a class="bl-chip bl-chip--inline" contenteditable="false" ...>`
+     with Phosphor icon, hover-preview card (before saving!), target="_blank",
+     and remove `×` button. Zero raw `[[...]]` shown to the user!
+   - Plain-text-only paste, atomic Backspace/Delete chip removal, and
+     automatic re-hydration on programmatic `textarea.value = ...`.
    ========================================================================== */
 (function () {
   'use strict';
@@ -37,6 +43,27 @@
 
   const previewCache = new Map();
   const resolveCache = new Map();
+  const editorRegistry = new WeakMap();
+  const rawValueSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+  const rawValueGetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').get;
+
+  let globalContext = {
+    studentId: null,
+    lessonId: null,
+  };
+
+  function setContext(ctx) {
+    if (!ctx) return;
+    if ('studentId' in ctx) globalContext.studentId = ctx.studentId ? String(ctx.studentId) : null;
+    if ('lessonId' in ctx) globalContext.lessonId = ctx.lessonId ? String(ctx.lessonId) : null;
+  }
+
+  function getContextForTextarea(textarea) {
+    return {
+      studentId: (textarea && textarea.dataset && textarea.dataset.boolinksStudentId) || globalContext.studentId || null,
+      lessonId: (textarea && textarea.dataset && textarea.dataset.boolinksLessonId) || globalContext.lessonId || null,
+    };
+  }
 
   function escHtml(str) {
     return String(str == null ? '' : str)
@@ -61,44 +88,398 @@
     return '[[' + item.type + ':' + item.id + '|' + safeLabel + ']]';
   }
 
-  function insertAtCaret(textarea, token, replaceLen) {
-    const start = Math.max(0, (textarea.selectionStart || 0) - (replaceLen || 0));
-    const end = textarea.selectionEnd || 0;
-    const before = textarea.value.slice(0, start);
-    const after = textarea.value.slice(end);
-    const spacer = after && !after.startsWith(' ') && !after.startsWith('\n') ? ' ' : '';
-    textarea.value = before + token + spacer + after;
-    const newPos = before.length + token.length + spacer.length;
-    try {
-      textarea.focus();
-      textarea.setSelectionRange(newPos, newPos);
-    } catch (_) {}
-    textarea.dispatchEvent(new Event('input', { bubbles: true }));
-    textarea.dispatchEvent(new Event('change', { bubbles: true }));
+  function hasTokens(text) {
+    if (!text) return false;
+    BOOLINK_RE.lastIndex = 0;
+    return BOOLINK_RE.test(String(text));
   }
 
-  function openPickerForTextarea(textarea, replaceLen) {
+  function createInlineChip(item) {
+    const etype = String(item.type || '').toLowerCase();
+    const eid = String(item.id || '');
+    const safeLabel = String(item.title || item.label || (etype + ':' + eid))
+      .replace(/[\[\]|]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 120);
+    const token = '[[' + etype + ':' + eid + '|' + safeLabel + ']]';
+    const meta = ENTITY_META[etype] || { icon: 'ph-link-simple', tone: 'slate', label: 'Ссылка' };
+    const tone = item.tone || meta.tone;
+    const icon = item.icon || meta.icon;
+    const url = item.url || '';
+
+    const chip = document.createElement(url ? 'a' : 'span');
+    chip.className = 'bl-chip bl-chip--inline bl-tone-' + tone;
+    chip.setAttribute('contenteditable', 'false');
+    chip.setAttribute('data-boolink-token', token);
+    chip.setAttribute('data-boolink-type', etype);
+    chip.setAttribute('data-boolink-id', eid);
+    chip.setAttribute('data-boolink-label', safeLabel);
+    chip.setAttribute('data-bl-type', etype);
+    chip.setAttribute('data-bl-id', eid);
+    if (url) {
+      chip.setAttribute('href', url);
+      chip.setAttribute('target', '_blank');
+      chip.setAttribute('rel', 'noopener noreferrer');
+    }
+
+    const ic = document.createElement('i');
+    ic.className = 'ph-bold ' + icon;
+    ic.setAttribute('aria-hidden', 'true');
+    const lbl = document.createElement('span');
+    lbl.className = 'bl-chip-label';
+    lbl.textContent = safeLabel;
+    const rm = document.createElement('button');
+    rm.type = 'button';
+    rm.className = 'bl-chip-remove';
+    rm.setAttribute('tabindex', '-1');
+    rm.setAttribute('aria-label', 'Удалить ссылку');
+    rm.textContent = '×';
+
+    chip.append(ic, lbl, rm);
+    return chip;
+  }
+
+  function serializeEditor(editor) {
+    let out = '';
+    function walk(node) {
+      if (!node) return;
+      if (node.nodeType === 3) {
+        out += (node.nodeValue || '').replace(/\u00a0/g, ' ');
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      if (node.hasAttribute('data-boolink-token')) {
+        out += node.getAttribute('data-boolink-token') || '';
+        return;
+      }
+      const tag = node.tagName;
+      if (tag === 'BR') {
+        out += '\n';
+        return;
+      }
+      const isBlock = (tag === 'DIV' || tag === 'P');
+      if (isBlock && out.length > 0 && !out.endsWith('\n')) {
+        out += '\n';
+      }
+      for (let i = 0; i < node.childNodes.length; i += 1) {
+        walk(node.childNodes[i]);
+      }
+    }
+    for (let i = 0; i < editor.childNodes.length; i += 1) {
+      walk(editor.childNodes[i]);
+    }
+    return out.replace(/\r\n/g, '\n');
+  }
+
+  function updateEmptyState(editor) {
+    const hasChip = Boolean(editor.querySelector('[data-boolink-token]'));
+    const txt = (editor.textContent || '').replace(/\u200b/g, '').trim();
+    editor.classList.toggle('is-empty', !hasChip && !txt);
+  }
+
+  function syncEditorToTextarea(textarea, editor, emitEvent) {
+    const serialized = serializeEditor(editor);
+    rawValueSetter.call(textarea, serialized);
+    updateEmptyState(editor);
+    if (emitEvent) {
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      textarea.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  }
+
+  function populateEditorFromText(editor, text, resolvedMap) {
+    editor.innerHTML = '';
+    const raw = String(text == null ? '' : text);
+    const map = resolvedMap || {};
+    let lastIdx = 0;
+    BOOLINK_RE.lastIndex = 0;
+    let m;
+    while ((m = BOOLINK_RE.exec(raw)) !== null) {
+      const before = raw.slice(lastIdx, m.index);
+      if (before) appendPlainTextWithBreaks(editor, before);
+      const etype = m[1].toLowerCase();
+      const eid = m[2].trim();
+      const label = m[3].trim();
+      const key = etype + ':' + eid;
+      const info = map[key];
+      const chip = createInlineChip({
+        type: etype,
+        id: eid,
+        label: (info && info.label) || label,
+        url: (info && info.accessible !== false && info.url) ? info.url : '',
+        icon: info && info.icon,
+        tone: info && info.tone,
+      });
+      editor.appendChild(chip);
+      lastIdx = m.index + m[0].length;
+    }
+    const tail = raw.slice(lastIdx);
+    if (tail) appendPlainTextWithBreaks(editor, tail);
+    updateEmptyState(editor);
+  }
+
+  function appendPlainTextWithBreaks(container, text) {
+    const parts = String(text).split('\n');
+    parts.forEach(function (part, idx) {
+      if (idx > 0) container.appendChild(document.createElement('br'));
+      if (part) container.appendChild(document.createTextNode(part));
+    });
+  }
+
+  async function syncFromTextarea(textarea) {
+    const editor = editorRegistry.get(textarea);
+    if (!editor) return;
+    const val = rawValueGetter.call(textarea) || '';
+    if (!val) {
+      editor.innerHTML = '';
+      updateEmptyState(editor);
+      return;
+    }
+    // Render immediately with local metadata, then upgrade URLs via batch resolve
+    populateEditorFromText(editor, val, {});
+    if (hasTokens(val)) {
+      const map = await resolveBatch([val]);
+      if ((rawValueGetter.call(textarea) || '') === val) {
+        populateEditorFromText(editor, val, map);
+      }
+    }
+  }
+
+  function saveSelection(editor) {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return null;
+    const r = sel.getRangeAt(0);
+    if (!editor.contains(r.commonAncestorContainer)) return null;
+    return r.cloneRange();
+  }
+
+  function insertChipAtSavedRange(textarea, editor, savedRange, item, stripBrackets) {
+    editor.focus();
+    const sel = window.getSelection();
+    let range = savedRange && editor.contains(savedRange.commonAncestorContainer) ? savedRange.cloneRange() : null;
+    if (!range) {
+      range = document.createRange();
+      range.selectNodeContents(editor);
+      range.collapse(false);
+    }
+
+    if (stripBrackets) {
+      const sc = range.startContainer;
+      if (sc && sc.nodeType === 3 && range.startOffset >= 2) {
+        const prefix = (sc.nodeValue || '').slice(range.startOffset - 2, range.startOffset);
+        if (prefix === '[[') {
+          range.setStart(sc, range.startOffset - 2);
+          range.deleteContents();
+        }
+      }
+    } else {
+      range.deleteContents();
+    }
+
+    const chip = createInlineChip(item);
+    const space = document.createTextNode(' ');
+    range.insertNode(space);
+    range.insertNode(chip);
+
+    // Move caret right after trailing space
+    range.setStartAfter(space);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+
+    syncEditorToTextarea(textarea, editor, true);
+  }
+
+  function openPickerForTextarea(textarea, savedRange, stripBrackets) {
     if (!window.BooUniversalSearch) return;
+    const ctx = getContextForTextarea(textarea);
+    const editor = editorRegistry.get(textarea);
     window.BooUniversalSearch.open({
-      mode: 'picker',
+      mode: 'insert_link',
+      contextStudentId: ctx.studentId,
+      contextLessonId: ctx.lessonId,
       onSelect: function (item) {
-        insertAtCaret(textarea, formatToken(item), replaceLen || 0);
+        if (editor) {
+          insertChipAtSavedRange(textarea, editor, savedRange, item, Boolean(stripBrackets));
+        } else {
+          // Fallback for non-upgraded textarea
+          const token = formatToken(item);
+          const cur = rawValueGetter.call(textarea) || '';
+          rawValueSetter.call(textarea, cur ? (cur + ' ' + token) : token);
+          textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        }
       },
     });
+  }
+
+  function getPrevSiblingBeforeCaret(editor) {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || !sel.isCollapsed) return null;
+    const r = sel.getRangeAt(0);
+    if (!editor.contains(r.startContainer)) return null;
+    if (r.startContainer.nodeType === 3) {
+      if (r.startOffset > 0) return null;
+      let prev = r.startContainer.previousSibling;
+      while (prev && prev.nodeType === 3 && prev.nodeValue === '') prev = prev.previousSibling;
+      return prev;
+    }
+    if (r.startContainer === editor && r.startOffset > 0) {
+      return editor.childNodes[r.startOffset - 1];
+    }
+    return null;
+  }
+
+  function getNextSiblingAfterCaret(editor) {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || !sel.isCollapsed) return null;
+    const r = sel.getRangeAt(0);
+    if (!editor.contains(r.startContainer)) return null;
+    if (r.startContainer.nodeType === 3) {
+      if (r.startOffset < (r.startContainer.nodeValue || '').length) return null;
+      let nxt = r.startContainer.nextSibling;
+      while (nxt && nxt.nodeType === 3 && nxt.nodeValue === '') nxt = nxt.nextSibling;
+      return nxt;
+    }
+    if (r.startContainer === editor && r.startOffset < editor.childNodes.length) {
+      return editor.childNodes[r.startOffset];
+    }
+    return null;
   }
 
   function attach(textarea) {
     if (!textarea || textarea.dataset.boolinksBound === '1') return;
     textarea.dataset.boolinksBound = '1';
 
-    textarea.addEventListener('input', function () {
-      const pos = textarea.selectionStart || 0;
-      if (pos >= 2 && textarea.value.slice(pos - 2, pos) === '[[') {
-        openPickerForTextarea(textarea, 2);
+    const editor = document.createElement('div');
+    editor.className = 'bl-rich-editor';
+    editor.setAttribute('contenteditable', 'true');
+    editor.setAttribute('role', 'textbox');
+    editor.setAttribute('aria-multiline', 'true');
+    editor.setAttribute('data-placeholder', textarea.getAttribute('placeholder') || 'Введите текст… ([[ для ссылки)');
+    editor.setAttribute('data-for-textarea', textarea.id || '');
+    if (textarea.style.minHeight) {
+      editor.style.minHeight = textarea.style.minHeight;
+    }
+
+    // Visually hide original textarea while keeping it in DOM for forms/JS compatibility
+    textarea.classList.add('bl-hidden-textarea');
+    textarea.setAttribute('tabindex', '-1');
+    textarea.setAttribute('aria-hidden', 'true');
+    textarea.insertAdjacentElement('afterend', editor);
+    editorRegistry.set(textarea, editor);
+
+    // Intercept programmatic textarea.value = ... so clearing/loading updates rich editor automatically
+    const proto = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+    Object.defineProperty(textarea, 'value', {
+      configurable: true,
+      get: function () {
+        return proto.get.call(this);
+      },
+      set: function (v) {
+        const prev = proto.get.call(this);
+        proto.set.call(this, v);
+        if (String(v == null ? '' : v) !== String(prev == null ? '' : prev)) {
+          syncFromTextarea(this);
+        }
+      },
+    });
+
+    // Hydrate any initial value (e.g. inline edit or Lesson Drawer pre-filled text)
+    if (rawValueGetter.call(textarea)) {
+      syncFromTextarea(textarea);
+    } else {
+      updateEmptyState(editor);
+    }
+
+    // Click inside editor on chip remove button or chip link
+    editor.addEventListener('click', function (e) {
+      const rmBtn = e.target.closest('.bl-chip-remove');
+      if (rmBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const chip = rmBtn.closest('[data-boolink-token]');
+        if (chip) {
+          chip.remove();
+          syncEditorToTextarea(textarea, editor, true);
+        }
+        return;
+      }
+      const chipLink = e.target.closest('a.bl-chip--inline[href]');
+      if (chipLink) {
+        e.stopPropagation();
+        const href = chipLink.getAttribute('href');
+        if (href) {
+          e.preventDefault();
+          window.open(href, '_blank', 'noopener,noreferrer');
+        }
       }
     });
 
+    // Plain-text-only paste (no foreign HTML/styles)
+    editor.addEventListener('paste', function (e) {
+      e.preventDefault();
+      const plain = (e.clipboardData || window.clipboardData).getData('text/plain') || '';
+      if (!plain) return;
+      if (hasTokens(plain)) {
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount) {
+          const r = sel.getRangeAt(0);
+          r.deleteContents();
+          r.insertNode(document.createTextNode(plain));
+          r.collapse(false);
+        }
+        syncEditorToTextarea(textarea, editor, true);
+        syncFromTextarea(textarea);
+      } else {
+        document.execCommand('insertText', false, plain);
+        syncEditorToTextarea(textarea, editor, true);
+      }
+    });
+
+    // Atomic Backspace / Delete for chips + Ctrl/Enter hygiene
+    editor.addEventListener('keydown', function (e) {
+      if (e.key === 'Backspace') {
+        const prev = getPrevSiblingBeforeCaret(editor);
+        if (prev && prev.nodeType === 1 && prev.hasAttribute('data-boolink-token')) {
+          e.preventDefault();
+          prev.remove();
+          syncEditorToTextarea(textarea, editor, true);
+          return;
+        }
+      }
+      if (e.key === 'Delete') {
+        const nxt = getNextSiblingAfterCaret(editor);
+        if (nxt && nxt.nodeType === 1 && nxt.hasAttribute('data-boolink-token')) {
+          e.preventDefault();
+          nxt.remove();
+          syncEditorToTextarea(textarea, editor, true);
+          return;
+        }
+      }
+    });
+
+    // Detect `[[` trigger & sync to hidden textarea
+    editor.addEventListener('input', function () {
+      syncEditorToTextarea(textarea, editor, true);
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount && sel.isCollapsed) {
+        const r = sel.getRangeAt(0);
+        if (r.startContainer && r.startContainer.nodeType === 3 && r.startOffset >= 2) {
+          const txt = r.startContainer.nodeValue || '';
+          if (txt.slice(r.startOffset - 2, r.startOffset) === '[[') {
+            openPickerForTextarea(textarea, r.cloneRange(), true);
+          }
+        }
+      }
+    });
+
+    // Toolbar with `+ Ссылка` button
     if (textarea.dataset.boolinksNoBtn === '1') return;
+    let lastRange = null;
+    editor.addEventListener('keyup', function () { lastRange = saveSelection(editor); });
+    editor.addEventListener('mouseup', function () { lastRange = saveSelection(editor); });
+    editor.addEventListener('blur', function () { lastRange = saveSelection(editor) || lastRange; });
 
     const toolbar = document.createElement('div');
     toolbar.className = 'bl-toolbar';
@@ -106,26 +487,24 @@
     btn.type = 'button';
     btn.className = 'bl-add-btn';
     btn.innerHTML = '<i class="ph-bold ph-link-simple" aria-hidden="true"></i><span>+ Ссылка</span>';
-    btn.title = 'Вставить BooLink (или введите [[ в тексте)';
+    btn.title = 'Вставить живую ссылку BooLink (или введите [[)';
+    btn.addEventListener('mousedown', function (e) {
+      e.preventDefault(); // preserve editor caret selection
+      lastRange = saveSelection(editor) || lastRange;
+    });
     btn.addEventListener('click', function (e) {
       e.preventDefault();
-      openPickerForTextarea(textarea, 0);
+      openPickerForTextarea(textarea, lastRange, false);
     });
     const hint = document.createElement('span');
     hint.className = 'bl-add-hint';
-    hint.textContent = 'Подсказка: введите [[ для быстрой ссылки';
+    hint.textContent = 'Введите [[ или выберите реальный объект';
     toolbar.append(btn, hint);
-    textarea.insertAdjacentElement('afterend', toolbar);
+    editor.insertAdjacentElement('afterend', toolbar);
   }
 
   function attachAll(root) {
     (root || document).querySelectorAll('textarea[data-boolinks="1"]').forEach(attach);
-  }
-
-  function hasTokens(text) {
-    if (!text) return false;
-    BOOLINK_RE.lastIndex = 0;
-    return BOOLINK_RE.test(String(text));
   }
 
   async function resolveBatch(texts) {
@@ -215,7 +594,7 @@
     });
   }
 
-  // Hover preview controller
+  // Hover preview controller (works both on saved chips AND inline chips inside editor!)
   let previewCard = null;
   let previewTimer = 0;
   let hideTimer = 0;
@@ -325,7 +704,7 @@
     if (activeChip === chip) return;
     activeChip = chip;
     window.clearTimeout(previewTimer);
-    previewTimer = window.setTimeout(function () { showPreviewForChip(chip); }, 220);
+    previewTimer = window.setTimeout(function () { showPreviewForChip(chip); }, 200);
   });
   document.addEventListener('mouseout', function (e) {
     const chip = e.target.closest('.bl-chip[data-bl-type][data-bl-id]');
@@ -439,6 +818,8 @@
   window.BooLinks = {
     attach: attach,
     attachAll: attachAll,
+    setContext: setContext,
+    syncFromTextarea: syncFromTextarea,
     hasTokens: hasTokens,
     resolveBatch: resolveBatch,
     renderHtml: renderHtml,

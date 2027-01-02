@@ -530,3 +530,56 @@ def test_lesson_outcome_and_family_comment_boolinks(client_and_app):
     bl = client.get(f'/api/links/backlinks?type=theory&id={d["theory_pub"].id}').get_json()
     assert bl['success'] is True
     assert all(x['visibility'] == 'family_shared' for x in bl['backlinks'])
+
+
+def test_empty_query_category_browse_and_insert_link_context_v3_51_1(client_and_app):
+    client, _app = client_and_app
+    d = _seed_domain()
+    _login(client, d['tutor_a'])
+
+    # 1. Empty query + category=lessons returns REAL lessons (NO pages!)
+    rl = client.get('/api/search/universal?q=&category=lessons').get_json()
+    assert rl['success'] is True
+    assert rl['items'], 'Expected real lessons for empty query'
+    assert all(x['type'] == 'lesson' for x in rl['items'])
+    assert not any(x['type'] == 'page' for x in rl['items'])
+    assert any(x['id'] == str(d['lesson_a'].lesson_id) for x in rl['items'])
+    assert not any(x['id'] == str(d['lesson_b'].lesson_id) for x in rl['items'])
+
+    # 2. Empty query + category=analytics + context_student_id returns real checkpoints / matrix numbers (NO pages!)
+    ra = client.get(f'/api/search/universal?q=&category=analytics&context_student_id={d["st_vika"].student_id}').get_json()
+    assert ra['success'] is True
+    assert ra['items']
+    assert not any(x['type'] == 'page' for x in ra['items'])
+    assert any(x['type'] in ('analytics_matrix', 'checkpoint', 'analytics_tab') for x in ra['items'])
+    assert all(str(d['st_vika'].student_id) in x['id'] or x['type'] == 'checkpoint' for x in ra['items'])
+
+    # 3. Empty query + category=assignments returns real drillable assignments
+    rw = client.get('/api/search/universal?q=&category=assignments').get_json()
+    assert rw['success'] is True
+    assert any(x['type'] == 'assignment' and x['id'] == str(d['assign_a'].assignment_id) and x['drillable'] for x in rw['items'])
+    assert not any(x['id'] == str(d['assign_b'].assignment_id) for x in rw['items'])
+    assert not any(x['type'] == 'page' for x in rw['items'])
+
+    # 4. Empty query + category=all + mode=insert_link + context_student_id returns real entities, ZERO generic pages!
+    ri = client.get(f'/api/search/universal?q=&category=all&mode=insert_link&context_student_id={d["st_vika"].student_id}').get_json()
+    assert ri['success'] is True
+    assert ri['items']
+    assert not any(x['type'] == 'page' for x in ri['items']), f'Unexpected pages in insert_link: {ri["items"]}'
+    assert ri['context_student_id'] == d['st_vika'].student_id
+    types = {x['type'] for x in ri['items']}
+    assert 'lesson' in types
+    assert ('assignment' in types) or ('analytics_matrix' in types) or ('checkpoint' in types)
+
+    # 5. RBAC: Tutor A passing Tutor B's student as context_student_id gets IGNORED (zero leaks!)
+    rf = client.get(f'/api/search/universal?q=&category=all&mode=insert_link&context_student_id={d["st_bob"].student_id}').get_json()
+    assert rf['success'] is True
+    assert rf['context_student_id'] is None
+    assert not any(x['type'] == 'lesson' and x['id'] == str(d['lesson_b'].lesson_id) for x in rf['items'])
+    assert not any(x['type'] == 'student' and x['id'] == str(d['st_bob'].student_id) for x in rf['items'])
+
+    # 6. Page browse_category hint present when searching "Расписание" in insert_link mode
+    rp = client.get('/api/search/universal?q=Расписание&mode=insert_link').get_json()
+    sched = [x for x in rp['items'] if x['type'] == 'page' and x['id'] == 'schedule']
+    assert sched and sched[0].get('browse_category') == 'lessons'
+

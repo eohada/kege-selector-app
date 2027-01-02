@@ -672,12 +672,18 @@ def api_search_universal():
     from app.search import universal_search
     query = (request.args.get('q') or '').strip()
     category = (request.args.get('category') or 'all').strip().lower()
+    mode = (request.args.get('mode') or 'navigate').strip().lower()
+    context_student_id = request.args.get('context_student_id', type=int)
+    context_lesson_id = request.args.get('context_lesson_id', type=int)
     drill_type = (request.args.get('drill_type') or '').strip().lower()
     drill_id = (request.args.get('drill_id') or '').strip()
     payload = universal_search(
         current_user,
         query,
         category=category,
+        mode=mode,
+        context_student_id=context_student_id,
+        context_lesson_id=context_lesson_id,
         drill_type=drill_type,
         drill_id=drill_id,
     )

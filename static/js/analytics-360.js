@@ -940,6 +940,7 @@
 
     body.innerHTML = reschBlock + cwBlock + summaryBlock + editForm + '<div id="a360-lesson-backlinks"></div>';
     if (window.BooLinks) {
+      window.BooLinks.setContext({ studentId: l.student_id || (state.studentIds.length === 1 ? state.studentIds[0] : null), lessonId: l.lesson_id });
       window.BooLinks.attachAll(body);
       window.BooLinks.hydrateContainers(body);
       window.BooLinks.loadBacklinks(document.getElementById('a360-lesson-backlinks'), 'lesson', String(l.lesson_id));
@@ -1067,6 +1068,7 @@
     if (famBtn) famBtn.disabled = !canWriteNote;
 
     if (window.BooLinks) {
+      window.BooLinks.setContext({ studentId: state.studentIds.length === 1 ? state.studentIds[0] : null, lessonId: null });
       const dossierPanel = document.querySelector('[data-tab-panel="dossier"]');
       if (dossierPanel) {
         window.BooLinks.attachAll(dossierPanel);
