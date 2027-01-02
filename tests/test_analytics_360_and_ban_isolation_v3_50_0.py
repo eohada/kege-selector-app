@@ -857,3 +857,113 @@ def test_v3_50_4_event_dedup_and_exact_task_deeplink(client_and_app):
     r_red = client.get(f'/submissions/{sub.submission_id}/grade?assignment_task_id={at10.assignment_task_id}', follow_redirects=False)
     assert r_red.status_code in (301, 302)
     assert f'assignment_task_id={at10.assignment_task_id}' in (r_red.headers.get('Location') or '')
+
+
+def test_v3_50_5_author_tasks_importer_and_manual_number_patch(client_and_app):
+    client, _app = client_and_app
+    from app.models import db, Course, Tasks, Assignment, AssignmentTask, Submission, Answer, AnalyticsEvent
+    from app.assignments.ai_importer import _extract_task_number
+    from app.analytics import AnalyticsEngine
+
+    # 1. AI importer MUST NOT fall back to idx or digits in id
+    assert _extract_task_number({'id': '7.A.2', 'prompt': 'Convert 45 deg'}, 5) == 0
+    assert _extract_task_number({'prompt': 'No number here'}, 9) == 0
+    assert _extract_task_number({'task_number': 13, 'prompt': 'TCP/IP'}, 1) == 13
+    assert _extract_task_number({'exam_task_number': 0, 'prompt': 'Custom'}, 2) == 0
+
+    tutor = _mk_user('tut_505a', 'tutor', full_name='Tutor 505A')
+    other_tutor = _mk_user('tut_505b', 'tutor', full_name='Tutor 505B')
+    st_user = _mk_user('st_505', 'student', full_name='Student 505')
+    st = _mk_student(st_user, tutor, name='Student 505')
+
+    math_course = Course(title='ЕГЭ Математика — профиль', slug='ege_math_profile_505', is_active=True)
+    db.session.add(math_course)
+    db.session.flush()
+
+    t_num1 = Tasks(
+        task_number=1, course_id=math_course.id, site_task_id='fipi_505_1',
+        content_html='<p>Planimetry 1</p>', answer='5', is_active=True,
+    )
+    t_num10 = Tasks(
+        task_number=10, course_id=math_course.id, site_task_id='manual:505_custom',
+        created_by_id=tutor.id, content_html='<p>Математическое ожидание</p>', answer='20', is_active=True,
+    )
+    t_author = Tasks(
+        task_number=0, course_id=math_course.id, site_task_id='manual:505_auth0',
+        created_by_id=tutor.id, content_html='<p>Градусы в радианы</p>', answer='pi/4', is_active=True,
+    )
+    db.session.add_all([t_num1, t_num10, t_author])
+    db.session.flush()
+
+    now = datetime.now(timezone.utc)
+    asg = Assignment(
+        title='HW 505', assignment_type='homework', created_by_id=tutor.id,
+        is_active=True, exam_course_id=math_course.id,
+    )
+    db.session.add(asg)
+    db.session.flush()
+
+    at1 = AssignmentTask(assignment_id=asg.assignment_id, task_id=t_num1.task_id, order_index=0, max_score=1)
+    at2 = AssignmentTask(assignment_id=asg.assignment_id, task_id=t_author.task_id, order_index=1, max_score=1)
+    at3 = AssignmentTask(assignment_id=asg.assignment_id, task_id=t_num10.task_id, order_index=2, max_score=1)
+    db.session.add_all([at1, at2, at3])
+    db.session.flush()
+
+    sub = Submission(
+        assignment_id=asg.assignment_id, student_id=st.student_id,
+        status='GRADED', percentage=66.7, total_score=2, max_score=3, graded_at=now,
+    )
+    db.session.add(sub)
+    db.session.flush()
+
+    db.session.add_all([
+        Answer(submission_id=sub.submission_id, assignment_task_id=at1.assignment_task_id, value='5', is_correct=True, score=1, reviewed_at=now),
+        Answer(submission_id=sub.submission_id, assignment_task_id=at2.assignment_task_id, value='pi/4', is_correct=True, score=1, reviewed_at=now),
+        Answer(submission_id=sub.submission_id, assignment_task_id=at3.assignment_task_id, value='1', is_correct=False, score=0, reviewed_at=now),
+    ])
+    db.session.commit()
+
+    # 2. AnalyticsEngine writes real Tasks.task_number (0 and 10), never order_index+1
+    AnalyticsEngine.process_submission(user_id=st_user.id, task_id=t_author.task_id, is_correct=True, mode='homework_manual', submission_id=sub.submission_id)
+    AnalyticsEngine.process_submission(user_id=st_user.id, task_id=t_num10.task_id, is_correct=False, mode='homework_manual', submission_id=sub.submission_id)
+    db.session.commit()
+    ev_auth = AnalyticsEvent.query.filter_by(task_id=t_author.task_id).first()
+    ev_10 = AnalyticsEvent.query.filter_by(task_id=t_num10.task_id).first()
+    assert ev_auth.task_type == 0
+    assert ev_10.task_type == 10
+
+    # 3. Matrix displays task_number=0 as "Авторское" at the END of its course (never "№0")
+    _login(client, tutor)
+    r = client.get(f'/api/teacher/analytics/360?mode=custom&student_ids={st.student_id}&period=30d')
+    assert r.status_code == 200
+    mx = [row for row in r.get_json()['data']['task_matrix'] if row['course_key'] == f'ec:{math_course.id}']
+    assert [row['task_number'] for row in mx] == [1, 10, 0]
+    assert mx[-1]['is_author'] is True
+    assert mx[-1]['label'] == 'Авторское'
+    assert '№0' not in mx[-1]['label']
+
+    # 4. matrix-detail?task_number=0 works cleanly
+    rd0 = client.get(
+        f'/api/teacher/analytics/matrix-detail?mode=custom&student_ids={st.student_id}'
+        f'&period=30d&course_key=ec:{math_course.id}&task_number=0'
+    )
+    assert rd0.status_code == 200
+    d0 = rd0.get_json()['data']
+    assert d0['is_author'] is True
+    assert d0['label'] == 'Авторское'
+    assert len(d0['independent']) == 1
+    assert d0['independent'][0]['is_manual'] is True
+    assert d0['independent'][0]['can_edit_number'] is True
+
+    # 5. PATCH /api/teacher/analytics/manual-task/<id>/number RBAC & behavior
+    # Scraped FIPI task -> 403
+    assert client.patch(f'/api/teacher/analytics/manual-task/{t_num1.task_id}/number', json={'task_number': 5}).status_code == 403
+    # Foreign tutor -> 403
+    _login(client, other_tutor)
+    assert client.patch(f'/api/teacher/analytics/manual-task/{t_num10.task_id}/number', json={'task_number': 0}).status_code == 403
+    # Owner tutor changes manual task 10 -> 0 ("Авторское")
+    _login(client, tutor)
+    rp = client.patch(f'/api/teacher/analytics/manual-task/{t_num10.task_id}/number', json={'task_number': 0})
+    assert rp.status_code == 200
+    assert rp.get_json()['label'] == 'Авторское'
+    assert db.session.get(Tasks, t_num10.task_id).task_number == 0

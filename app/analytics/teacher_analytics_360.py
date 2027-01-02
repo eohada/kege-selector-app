@@ -1007,7 +1007,7 @@ def build_analytics_360(
         return entry
 
     def _touch_independent(ckey: str, clabel: str, num: int, is_correct: bool, wt: str | None, ts: Any, *, is_trainer: bool = False) -> None:
-        if num <= 0 or num > 100:
+        if num < 0 or num > 100:
             return
         entry = _get_entry(ckey, clabel, num)
         entry['total'] += 1
@@ -1031,8 +1031,10 @@ def build_analytics_360(
             continue
         at = ans.assignment_task
         task_obj = at.task if at else None
-        num = int(getattr(task_obj, 'task_number', 0) or 0) if task_obj else 0
-        if not num:
+        if task_obj is None:
+            continue
+        num = int(getattr(task_obj, 'task_number', 0) or 0)
+        if num < 0 or num > 100:
             continue
         sub = ans.submission
         asg_obj = getattr(sub, 'assignment', None)
@@ -1045,8 +1047,10 @@ def build_analytics_360(
     # 2. LessonTasks: classwork -> lesson_review_count ONLY; homework/test/exam graded -> independent
     for lt in lesson_tasks:
         task_obj = lt.task
-        num = int(getattr(task_obj, 'task_number', 0) or 0) if task_obj else 0
-        if not num or num > 100:
+        if task_obj is None:
+            continue
+        num = int(getattr(task_obj, 'task_number', 0) or 0)
+        if num < 0 or num > 100:
             continue
         lt_wt = _normalize_work_type(lt.assignment_type or 'homework')
         if wt_filter != 'all' and lt_wt != wt_filter:
@@ -1064,7 +1068,7 @@ def build_analytics_360(
             if is_checked:
                 _touch_independent(ckey, clabel, num, bool(lt.submission_correct is True), lt_wt, lt.date_assigned)
 
-    # 3. Active / unsubmitted / pending-review AssignmentTasks (so №11 appears in matrix!)
+    # 3. Active / unsubmitted / pending-review AssignmentTasks (so №11 and Авторское appear in matrix!)
     for sub_id, sub in open_sub_by_id.items():
         asg_obj = getattr(sub, 'assignment', None)
         wt = _normalize_work_type(getattr(asg_obj, 'assignment_type', None))
@@ -1075,8 +1079,10 @@ def build_analytics_360(
             if (sub_id, int(at.assignment_task_id)) in graded_answer_keys:
                 continue
             task_obj = at.task
-            num = int(getattr(task_obj, 'task_number', 0) or 0) if task_obj else 0
-            if not num or num > 100:
+            if task_obj is None:
+                continue
+            num = int(getattr(task_obj, 'task_number', 0) or 0)
+            if num < 0 or num > 100:
                 continue
             ckey, clabel = _resolve_course_meta(exam_courses_by_id, task_obj=task_obj, assignment_obj=asg_obj)
             entry = _get_entry(ckey, clabel, num)
@@ -1096,15 +1102,16 @@ def build_analytics_360(
             if not _is_genuine_trainer_event(ev):
                 continue
             t_obj = ev_tasks_by_id.get(int(ev.task_id)) if ev.task_id else None
-            tnum = int(getattr(t_obj, 'task_number', 0) or 0) if t_obj else 0
-            if not tnum:
-                tnum = int(ev.task_type or 0)
-            if not tnum or tnum > 100:
+            if t_obj is not None:
+                tnum = int(getattr(t_obj, 'task_number', 0) or 0)
+            else:
+                tnum = int(ev.task_type) if ev.task_type is not None else -1
+            if tnum < 0 or tnum > 100:
                 continue
             ckey, clabel = _resolve_course_meta(exam_courses_by_id, task_obj=t_obj)
             _touch_independent(ckey, clabel, tnum, bool(ev.is_correct), None, ev.timestamp, is_trainer=True)
 
-    # Sort courses cleanly & build matrix list (optionally filtered by course_key_filter)
+    # Sort courses cleanly & build matrix list (task_number == 0 "Авторское" sorts LAST within its course!)
     exam_courses_list = [
         {'key': k, 'label': v}
         for k, v in sorted(available_courses.items(), key=lambda kv: (kv[0] == 'general', kv[1]))
@@ -1115,7 +1122,10 @@ def build_analytics_360(
     task_matrix = []
     problem_topics = []
     strong_topics = []
-    for (ckey, num) in sorted(matrix_map.keys(), key=lambda x: (x[0] == 'general', available_courses.get(x[0], ''), x[1])):
+    for (ckey, num) in sorted(
+        matrix_map.keys(),
+        key=lambda x: (x[0] == 'general', available_courses.get(x[0], ''), x[1] == 0, x[1]),
+    ):
         if ck_filter != 'all' and ckey != ck_filter:
             continue
         e = matrix_map[(ckey, num)]
@@ -1134,11 +1144,14 @@ def build_analytics_360(
                 'pct': round((bt['correct'] / bt['total']) * 100) if bt['total'] > 0 else None,
             }
 
+        is_author = (num == 0)
         row_item = {
             'course_key': ckey,
             'course_label': e['course_label'],
             'task_number': num,
-            'label': f'№{num}',
+            'is_author': is_author,
+            'label': 'Авторское' if is_author else f'№{num}',
+            'sublabel': 'Без номера ЕГЭ' if is_author else '',
             'total': total,
             'correct': correct,
             'pct': pct,
@@ -1735,8 +1748,21 @@ def build_matrix_detail(
     if not selected_ids:
         return {
             'course_key': ck, 'course_label': course_label, 'task_number': tnum,
-            'summary': {'indep_correct': 0, 'indep_total': 0, 'indep_pct': None, 'lesson_reviews_count': 0, 'active_count': 0},
+            'is_author': tnum == 0,
+            'label': 'Авторское' if tnum == 0 else f'№{tnum}',
+            'summary': {'indep_correct': 0, 'indep_total': 0, 'indep_pct': None, 'lesson_reviews_count': 0, 'active_count': 0, 'trainer_count': 0},
             'independent': [], 'active_assignments': [], 'lesson_reviews': [], 'trainer_events': [],
+        }
+
+    task_num_filter = or_(Tasks.task_number == 0, Tasks.task_number.is_(None)) if tnum == 0 else (Tasks.task_number == tnum)
+
+    def _manual_meta(t_obj: Tasks | None) -> dict[str, Any]:
+        is_man = bool(t_obj is not None and str(getattr(t_obj, 'site_task_id', None) or '').startswith('manual:'))
+        can_edit = bool(is_man and (admin or getattr(t_obj, 'created_by_id', None) == actor.id))
+        return {
+            'is_manual': is_man,
+            'can_edit_number': can_edit,
+            'task_number': int(getattr(t_obj, 'task_number', 0) or 0) if t_obj is not None else tnum,
         }
 
     # 1. Submissions in scope
@@ -1784,7 +1810,7 @@ def build_matrix_detail(
                 joinedload(Answer.submission).joinedload(Submission.assignment),
                 joinedload(Answer.submission).joinedload(Submission.student),
             )
-            .filter(Answer.submission_id.in_(filtered_sub_ids), Tasks.task_number == tnum)
+            .filter(Answer.submission_id.in_(filtered_sub_ids), task_num_filter)
             .all()
         )
         for ans in ans_rows:
@@ -1813,6 +1839,7 @@ def build_matrix_detail(
                 'task_id': t_obj.task_id if t_obj else None,
                 'assignment_task_id': int(ans.assignment_task_id) if ans.assignment_task_id else None,
                 'task_topic': _task_topic_hint(t_obj),
+                **_manual_meta(t_obj),
                 'is_correct': bool(ans.is_correct),
                 'status_label': 'Верно' if ans.is_correct else 'Ошибка',
                 'score': ans.score,
@@ -1829,7 +1856,7 @@ def build_matrix_detail(
             AssignmentTask.query
             .join(Tasks, Tasks.task_id == AssignmentTask.task_id)
             .options(joinedload(AssignmentTask.task), joinedload(AssignmentTask.assignment))
-            .filter(AssignmentTask.assignment_id.in_(open_asg_ids), Tasks.task_number == tnum)
+            .filter(AssignmentTask.assignment_id.in_(open_asg_ids), task_num_filter)
             .all()
         )
         at_by_asg: dict[int, list[AssignmentTask]] = defaultdict(list)
@@ -1861,6 +1888,7 @@ def build_matrix_detail(
                     'task_id': t_obj.task_id if t_obj else None,
                     'assignment_task_id': int(at.assignment_task_id) if at.assignment_task_id else None,
                     'task_topic': _task_topic_hint(t_obj),
+                    **_manual_meta(t_obj),
                     'status_label': status_ru,
                     'link_url': _submission_task_review_url(sub.submission_id, at.assignment_task_id),
                 })
@@ -1880,7 +1908,7 @@ def build_matrix_detail(
             LessonTask.query
             .join(Tasks, Tasks.task_id == LessonTask.task_id)
             .options(joinedload(LessonTask.task), joinedload(LessonTask.lesson).joinedload(Lesson.student))
-            .filter(LessonTask.lesson_id.in_(scoped_lesson_ids), Tasks.task_number == tnum)
+            .filter(LessonTask.lesson_id.in_(scoped_lesson_ids), task_num_filter)
             .all()
         )
         for lt in lt_rows:
@@ -1900,6 +1928,7 @@ def build_matrix_detail(
                     'course_label': row_cl,
                     'task_id': t_obj.task_id if t_obj else None,
                     'task_topic': _task_topic_hint(t_obj),
+                    **_manual_meta(t_obj),
                     'teacher_comment': (lt.teacher_comment or '').strip(),
                     'status_label': 'Разобрано на уроке',
                     'link_url': f'/lesson/{lt.lesson_id}/room',
@@ -1917,6 +1946,7 @@ def build_matrix_detail(
                         'course_label': row_cl,
                         'task_id': t_obj.task_id if t_obj else None,
                         'task_topic': _task_topic_hint(t_obj),
+                        **_manual_meta(t_obj),
                         'is_correct': bool(lt.submission_correct is True),
                         'status_label': 'Верно' if lt.submission_correct else 'Ошибка',
                         'score': 1 if lt.submission_correct else 0,
@@ -1945,9 +1975,10 @@ def build_matrix_detail(
             if not _is_genuine_trainer_event(ev):
                 continue
             t_obj = ev_tasks.get(int(ev.task_id)) if ev.task_id else None
-            ev_tnum = int(getattr(t_obj, 'task_number', 0) or 0) if t_obj else 0
-            if not ev_tnum:
-                ev_tnum = int(ev.task_type or 0)
+            if t_obj is not None:
+                ev_tnum = int(getattr(t_obj, 'task_number', 0) or 0)
+            else:
+                ev_tnum = int(ev.task_type) if ev.task_type is not None else -1
             if ev_tnum != tnum:
                 continue
             row_ck, row_cl = _resolve_course_meta(exam_courses_by_id, task_obj=t_obj)
@@ -1959,6 +1990,7 @@ def build_matrix_detail(
                 'date_label': _format_local_dt(ev.timestamp, tz_name),
                 'task_id': ev.task_id,
                 'task_topic': _task_topic_hint(t_obj),
+                **_manual_meta(t_obj),
                 'course_label': row_cl,
                 'is_correct': bool(ev.is_correct),
                 'status_label': 'Верно' if ev.is_correct else 'Ошибка',
@@ -1977,6 +2009,8 @@ def build_matrix_detail(
         'course_key': ck,
         'course_label': course_label,
         'task_number': tnum,
+        'is_author': tnum == 0,
+        'label': 'Авторское' if tnum == 0 else f'№{tnum}',
         'period': period_key,
         'summary': {
             'indep_correct': indep_correct,

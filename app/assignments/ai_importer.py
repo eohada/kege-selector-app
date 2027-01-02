@@ -29,24 +29,22 @@ def _fix_tasks_pk_sequence():
         db.session.rollback()
 
 
-def _extract_task_number(raw_task: dict[str, Any], default_num: int) -> int:
-    """Извлечь или определить номер задания (из task_number, id или порядкового индекса)."""
-    if raw_task.get('task_number'):
+def _extract_task_number(raw_task: dict[str, Any], default_num: int = 0) -> int:
+    """Извлечь явный официальный номер задания ЕГЭ/ОГЭ; иначе 0 («Авторское без номера»).
+
+    Никогда не подставляет порядковый индекс задачи внутри работы или цифры из raw_task['id'].
+    """
+    for key in ('exam_task_number', 'fipi_number', 'task_number'):
+        val = raw_task.get(key)
+        if val is None or val == '' or isinstance(val, bool):
+            continue
         try:
-            return max(1, int(raw_task['task_number']))
+            n = int(val)
+            if 0 <= n <= 30:
+                return n
         except (ValueError, TypeError):
-            pass
-
-    task_id_str = str(raw_task.get('id') or '')
-    if task_id_str:
-        digits = re.findall(r'\d+', task_id_str)
-        if digits:
-            try:
-                return max(1, int(digits[-1]))
-            except (ValueError, TypeError):
-                pass
-
-    return default_num
+            continue
+    return 0
 
 
 def _build_task_content_html(title: str, prompt: str) -> str:

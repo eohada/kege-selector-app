@@ -2309,16 +2309,22 @@ def task_generator_bank_create():
         if not course:
             return jsonify({'success': False, 'error': 'Программа не найдена или неактивна'}), 404
 
-    try:
-        task_number = int(data.get('task_number'))
-    except (TypeError, ValueError):
-        return jsonify({'success': False, 'error': 'task_number обязателен'}), 400
+    raw_task_number = data.get('task_number')
+    if raw_task_number in (None, ''):
+        task_number = 0
+    else:
+        try:
+            task_number = int(raw_task_number)
+        except (TypeError, ValueError):
+            return jsonify({'success': False, 'error': 'Некорректный номер задания (укажите 0 для авторского или номер ЕГЭ/ОГЭ)'}), 400
+    if task_number < 0 or task_number > 30:
+        return jsonify({'success': False, 'error': 'Номер задания должен быть от 0 (авторское) до 30'}), 400
 
     valid_numbers = (
         {t.task_number for t in CourseTaskTemplate.query.filter_by(course_id=course_id).all()}
         if course_id is not None else set()
     )
-    if valid_numbers and task_number not in valid_numbers:
+    if task_number != 0 and valid_numbers and task_number not in valid_numbers:
         return jsonify({'success': False, 'error': f'Номер {task_number} не входит в спецификацию выбранной программы'}), 400
 
     content_html = _normalize_manual_content_html(data.get('content_html') or data.get('content') or '')

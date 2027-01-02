@@ -1,4 +1,4 @@
-/* BooStudy Analytics Center 360° (v3.50.4) — strict trainer dedup, exact task deep-links, topic hints */
+/* BooStudy Analytics Center 360° (v3.50.5) — Авторское (task_number=0) support, quick manual task number edit in Drawer */
 (function () {
   'use strict';
 
@@ -561,6 +561,9 @@
     }
     tbody.innerHTML = rows.map((r) => {
       const trainerBadge = r.trainer_count > 0 ? '<span class="a360-trainer-tag">Тренажёр: ' + r.trainer_count + '</span>' : '';
+      const numCell = r.is_author || r.task_number === 0
+        ? ('<span class="a360-author-badge">Авторское</span><span class="a360-author-sub">Без номера ЕГЭ</span>')
+        : ('<strong>' + esc(r.label) + '</strong>' + trainerBadge);
       const ratioTxt = r.total > 0 ? (r.correct + ' / ' + r.total) : '—';
       const pctCell = r.total > 0 ? cellHtml({ total: r.total, correct: r.correct, pct: Math.round(r.pct) }) : '<span class="a360-cell-pct a360-cell-none">—</span>';
       const lrTxt = r.lesson_review_count > 0 ? ('<span class="a360-cw-chip">' + r.lesson_review_count + ' зад.</span>') : '—';
@@ -571,7 +574,7 @@
       const bt = r.by_type || {};
       return (
         '<tr class="is-clickable" data-open-matrix-row="' + r.task_number + '" data-course-key="' + esc(r.course_key) + '">' +
-        '<td><strong>' + esc(r.label) + '</strong>' + trainerBadge + '</td>' +
+        '<td>' + numCell + '</td>' +
         '<td><span class="a360-badge a360-badge-course">' + esc(r.course_label) + '</span></td>' +
         '<td>' + ratioTxt + '</td>' +
         '<td>' + pctCell + '</td>' +
@@ -588,35 +591,81 @@
     }).join('');
   }
 
+  function manualNumEditorHtml(it) {
+    if (!it || !it.can_edit_number || !it.task_id) return '';
+    const cur = Number(it.task_number || 0);
+    let opts = '<option value="0"' + (cur === 0 ? ' selected' : '') + '>Авторское</option>';
+    for (let n = 1; n <= 27; n += 1) {
+      opts += '<option value="' + n + '"' + (cur === n ? ' selected' : '') + '>№' + n + '</option>';
+    }
+    return (
+      '<div class="a360-manual-num-editor" data-manual-num-wrap="' + it.task_id + '">' +
+      '<select class="a360-manual-num-select" data-manual-num-select="' + it.task_id + '" aria-label="Номер задания">' + opts + '</select>' +
+      '<button type="button" class="a360-btn a360-btn-sm a360-btn-soft" data-save-manual-num="' + it.task_id + '">Сохранить</button>' +
+      '</div>'
+    );
+  }
+
+  async function saveManualTaskNumber(taskId, newNum, btnEl) {
+    if (btnEl) btnEl.disabled = true;
+    try {
+      const resp = await fetch('/api/teacher/analytics/manual-task/' + taskId + '/number', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
+        credentials: 'same-origin',
+        body: JSON.stringify({ task_number: Number(newNum) }),
+      });
+      const json = await resp.json();
+      if (!resp.ok || !json.success) {
+        toast(json.error || 'Не удалось изменить номер задачи', 'error');
+        return;
+      }
+      toast('Задача #' + taskId + ' → ' + json.label, 'success');
+      await refreshData();
+      if (state.openMatrixCtx) {
+        await openMatrixDrilldown(state.openMatrixCtx.taskNumber, state.openMatrixCtx.courseKey);
+      }
+    } catch (_) {
+      toast('Ошибка сети при сохранении номера', 'error');
+    } finally {
+      if (btnEl) btnEl.disabled = false;
+    }
+  }
+
   async function openMatrixDrilldown(taskNumber, courseKey) {
     const titleEl = document.getElementById('a360-md-title');
     const subEl = document.getElementById('a360-md-sub');
     const bodyEl = document.getElementById('a360-md-body');
     const pracBtn = document.getElementById('a360-md-practice-btn');
     if (!bodyEl) return;
-    titleEl.textContent = 'Задание №' + taskNumber;
+    const tnum = Number(taskNumber);
+    const isAuthor = tnum === 0;
+    state.openMatrixCtx = { taskNumber: tnum, courseKey: courseKey || 'all' };
+    titleEl.textContent = isAuthor ? 'Авторские задания' : ('Задание №' + tnum);
     subEl.textContent = 'Загрузка деталей…';
     bodyEl.innerHTML = '<div class="a360-empty">Загружаем работы и разборы…</div>';
     if (pracBtn) {
-      pracBtn.href = '/assignments/create?task_number=' + taskNumber;
-      pracBtn.innerHTML = '<i class="ph-bold ph-plus"></i><span>Выдать практику по №' + taskNumber + '</span>';
+      pracBtn.href = isAuthor ? '/assignments/create' : ('/assignments/create?task_number=' + tnum);
+      pracBtn.innerHTML = isAuthor
+        ? '<i class="ph-bold ph-plus"></i><span>Выдать практику</span>'
+        : ('<i class="ph-bold ph-plus"></i><span>Выдать практику по №' + tnum + '</span>');
     }
     openOverlay('a360-matrix-drawer');
 
     const p = buildQueryParams();
-    p.set('task_number', String(taskNumber));
+    p.set('task_number', String(tnum));
     p.set('course_key', courseKey || 'all');
     try {
       const resp = await fetch('/api/teacher/analytics/matrix-detail?' + p.toString(), { credentials: 'same-origin' });
       const json = await resp.json();
       if (!resp.ok || !json.success) {
         bodyEl.innerHTML = '<div class="a360-empty"><i class="ph ph-warning-circle"></i><span>' + esc(json.error || 'Не удалось загрузить детали') + '</span>' +
-          '<button type="button" class="a360-btn a360-btn-sm a360-btn-soft" style="margin-top:8px;" data-open-matrix-row="' + taskNumber + '" data-course-key="' + esc(courseKey || 'all') + '">Повторить</button></div>';
+          '<button type="button" class="a360-btn a360-btn-sm a360-btn-soft" style="margin-top:8px;" data-open-matrix-row="' + tnum + '" data-course-key="' + esc(courseKey || 'all') + '">Повторить</button></div>';
         return;
       }
       const d = json.data;
       const sm = d.summary || {};
-      titleEl.textContent = 'Задание №' + d.task_number + ' · ' + (d.course_label || '');
+      titleEl.textContent = (d.is_author || Number(d.task_number) === 0 ? 'Авторские задания' : ('Задание №' + d.task_number)) + ' · ' + (d.course_label || '');
       subEl.textContent = 'Самостоятельно: ' + sm.indep_correct + ' из ' + sm.indep_total +
         (sm.indep_pct !== null ? (' (' + sm.indep_pct + '%)') : '') +
         ' · На уроках: ' + sm.lesson_reviews_count + ' · В акт. ДЗ: ' + sm.active_count;
@@ -635,10 +684,11 @@
           ? d.independent.map((it) => (
             '<div class="a360-md-row">' +
             '<div style="min-width:0;">' +
-            '<div style="font-size:13px;font-weight:700;">' + esc(it.title) + '</div>' +
+            '<div style="font-size:13px;font-weight:700;">' + esc(it.title) + (it.is_manual ? '<span class="a360-manual-tag">Ручная</span>' : '') + '</div>' +
             '<div class="a360-list-meta">' + esc(it.work_type_label) + (it.student_name ? (' · ' + esc(it.student_name)) : '') + ' · ' + esc(it.date_label) + (it.task_id ? (' · task #' + it.task_id) : '') + '</div>' +
             (it.task_topic ? ('<div class="a360-list-meta" style="color:#475569;margin-top:2px;">' + esc(it.task_topic) + '</div>') : '') +
             ((it.student_answer || it.correct_answer) ? ('<div class="a360-md-ans">Ответ: ' + esc(it.student_answer || '—') + ' · Эталон: ' + esc(it.correct_answer || '—') + '</div>') : '') +
+            manualNumEditorHtml(it) +
             '</div>' +
             '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0;">' +
             '<span class="a360-badge ' + (it.is_correct ? 'a360-badge-strong' : 'a360-badge-gap') + '">' + esc(it.status_label) + '</span>' +
@@ -652,9 +702,11 @@
         ? ('<div class="a360-drawer-section"><h4><i class="ph-bold ph-hourglass"></i><span>В активных работах (' + d.active_assignments.length + ')</span></h4>' +
           d.active_assignments.map((it) => (
             '<div class="a360-md-row">' +
-            '<div style="min-width:0;"><div style="font-size:13px;font-weight:700;">' + esc(it.title) + '</div>' +
+            '<div style="min-width:0;"><div style="font-size:13px;font-weight:700;">' + esc(it.title) + (it.is_manual ? '<span class="a360-manual-tag">Ручная</span>' : '') + '</div>' +
             '<div class="a360-list-meta">' + esc(it.work_type_label) + (it.student_name ? (' · ' + esc(it.student_name)) : '') + (it.is_deadline ? (' · дедлайн ' + esc(it.date_label)) : (' · ' + esc(it.date_label))) + (it.task_id ? (' · task #' + it.task_id) : '') + '</div>' +
-            (it.task_topic ? ('<div class="a360-list-meta" style="color:#475569;margin-top:2px;">' + esc(it.task_topic) + '</div>') : '') + '</div>' +
+            (it.task_topic ? ('<div class="a360-list-meta" style="color:#475569;margin-top:2px;">' + esc(it.task_topic) + '</div>') : '') +
+            manualNumEditorHtml(it) +
+            '</div>' +
             '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0;">' +
             '<span class="a360-badge a360-badge-assigned">' + esc(it.status_label) + '</span>' +
             (it.link_url ? '<a class="a360-btn a360-btn-sm" href="' + esc(it.link_url) + '">Открыть</a>' : '') +
@@ -666,10 +718,12 @@
         ? ('<div class="a360-drawer-section"><h4><i class="ph-bold ph-chalkboard-teacher"></i><span>Совместный разбор на уроках (' + d.lesson_reviews.length + ' · не влияет на %)</span></h4>' +
           d.lesson_reviews.map((it) => (
             '<div class="a360-md-row">' +
-            '<div style="min-width:0;"><div style="font-size:13px;font-weight:700;">' + esc(it.topic) + '</div>' +
+            '<div style="min-width:0;"><div style="font-size:13px;font-weight:700;">' + esc(it.topic) + (it.is_manual ? '<span class="a360-manual-tag">Ручная</span>' : '') + '</div>' +
             '<div class="a360-list-meta">' + (it.student_name ? (esc(it.student_name) + ' · ') : '') + esc(it.date_label) + (it.task_id ? (' · task #' + it.task_id) : '') + '</div>' +
             (it.task_topic ? ('<div class="a360-list-meta" style="color:#475569;margin-top:2px;">' + esc(it.task_topic) + '</div>') : '') +
-            (it.teacher_comment ? ('<div style="font-size:12px;color:#475569;margin-top:3px;">' + esc(it.teacher_comment) + '</div>') : '') + '</div>' +
+            (it.teacher_comment ? ('<div style="font-size:12px;color:#475569;margin-top:3px;">' + esc(it.teacher_comment) + '</div>') : '') +
+            manualNumEditorHtml(it) +
+            '</div>' +
             '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0;">' +
             '<span class="a360-badge a360-badge-lesson">' + esc(it.status_label) + '</span>' +
             (it.link_url ? '<a class="a360-btn a360-btn-sm" href="' + esc(it.link_url) + '">К уроку</a>' : '') +
@@ -680,10 +734,11 @@
       const evHtml = (d.trainer_events && d.trainer_events.length)
         ? ('<div class="a360-drawer-section"><h4><i class="ph-bold ph-lightning"></i><span>Тренажёр / события (' + d.trainer_events.length + ')</span></h4>' +
           d.trainer_events.map((it) => (
-            '<div class="a360-md-row"><div style="min-width:0;"><div style="font-size:13px;font-weight:600;">' + esc(it.source) + (it.task_id ? (' · task #' + it.task_id) : '') + '</div>' +
+            '<div class="a360-md-row"><div style="min-width:0;"><div style="font-size:13px;font-weight:600;">' + esc(it.source) + (it.task_id ? (' · task #' + it.task_id) : '') + (it.is_manual ? '<span class="a360-manual-tag">Ручная</span>' : '') + '</div>' +
             '<div class="a360-list-meta">' + esc(it.date_label) + (it.time_spent_sec ? (' · ' + it.time_spent_sec + ' сек') : '') + '</div>' +
             (it.task_topic ? ('<div class="a360-list-meta" style="color:#475569;margin-top:2px;">' + esc(it.task_topic) + '</div>') : '') +
             ((it.student_answer || it.correct_answer) ? ('<div class="a360-md-ans">Ответ: ' + esc(it.student_answer || '—') + (it.correct_answer ? (' · Эталон: ' + esc(it.correct_answer)) : '') + '</div>') : '') +
+            manualNumEditorHtml(it) +
             '</div>' +
             '<span class="a360-badge ' + (it.is_correct ? 'a360-badge-strong' : 'a360-badge-gap') + '">' + esc(it.status_label) + '</span></div>'
           )).join('') + '</div>')
@@ -692,7 +747,7 @@
       bodyEl.innerHTML = sumCards + indepHtml + activeHtml + lrHtml + evHtml;
     } catch (e) {
       bodyEl.innerHTML = '<div class="a360-empty"><i class="ph ph-wifi-slash"></i><span>Не удалось загрузить детали</span>' +
-        '<button type="button" class="a360-btn a360-btn-sm a360-btn-soft" style="margin-top:8px;" data-open-matrix-row="' + taskNumber + '" data-course-key="' + esc(courseKey || 'all') + '">Повторить</button></div>';
+        '<button type="button" class="a360-btn a360-btn-sm a360-btn-soft" style="margin-top:8px;" data-open-matrix-row="' + tnum + '" data-course-key="' + esc(courseKey || 'all') + '">Повторить</button></div>';
     }
   }
 
@@ -1398,6 +1453,15 @@
       return;
     }
 
+    const saveManBtn = e.target.closest('[data-save-manual-num]');
+    if (saveManBtn) {
+      const tid = Number(saveManBtn.dataset.saveManualNum);
+      const wrap = saveManBtn.closest('[data-manual-num-wrap]');
+      const sel = wrap ? wrap.querySelector('[data-manual-num-select]') : null;
+      if (tid && sel) saveManualTaskNumber(tid, sel.value, saveManBtn);
+      return;
+    }
+
     const focusSt = e.target.closest('[data-focus-student]');
     if (focusSt) {
       state.mode = 'custom';
@@ -1493,6 +1557,6 @@
     const parts = deepMatrix.split(':');
     const tn = Number(parts.pop());
     const ck = parts.join(':');
-    if (tn > 0) openMatrixDrilldown(tn, ck || 'all');
+    if (!Number.isNaN(tn) && tn >= 0) openMatrixDrilldown(tn, ck || 'all');
   }
 })();

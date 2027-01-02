@@ -1131,6 +1131,59 @@
   margin-left: 4px;
   vertical-align: middle;
 }
+.a360-author-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: #F1F5F9;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.a360-author-sub {
+  display: block;
+  font-size: 10.5px;
+  color: var(--a360-text-muted);
+  font-weight: 500;
+  margin-top: 2px;
+}
+.a360-manual-num-editor {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.a360-manual-num-select {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: #F8FAFC;
+  color: #0F172A;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.a360-manual-num-select:focus {
+  outline: none;
+  border-color: var(--a360-primary, #5B5BF6);
+  box-shadow: 0 0 0 2px rgba(91, 91, 246, 0.14);
+}
+.a360-manual-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: #EEF2FF;
+  color: #4338CA;
+  font-size: 10px;
+  font-weight: 700;
+  margin-left: 4px;
+}
 
 .a360-md-summary {
   display: grid;

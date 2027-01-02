@@ -4945,9 +4945,18 @@ def lesson_manual_create(lesson_id):
                         pass
                 starter = (task_data.get('starter_code') or '').strip() or None
                 sol_text = (task_data.get('solution') or '').strip()
+                raw_tnum = task_data.get('task_number')
+                if raw_tnum in (None, ''):
+                    raw_tnum = task_data.get('number')
+                try:
+                    resolved_tnum = int(raw_tnum) if raw_tnum not in (None, '') else 0
+                except (TypeError, ValueError):
+                    resolved_tnum = 0
+                if resolved_tnum < 0 or resolved_tnum > 30:
+                    resolved_tnum = 0
                 new_task = Tasks(
                     course_id=course_id,
-                    task_number=int(task_data.get('number', 1)),
+                    task_number=resolved_tnum,
                     content_html=f'<div class="task-text">{task_data.get("content", "")}</div>',
                     answer=task_data.get('answer', '') or '',
                     site_task_id=f'manual:{uuid.uuid4()}',

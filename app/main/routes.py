@@ -3486,6 +3486,53 @@ def api_teacher_analytics_matrix_detail():
     return jsonify({'success': True, 'data': detail}), 200
 
 
+@main_bp.route('/api/teacher/analytics/manual-task/<int:task_id>/number', methods=['PATCH'])
+@login_required
+def api_teacher_analytics_update_manual_task_number(task_id: int):
+    """Быстрая правка официального номера ЕГЭ/ОГЭ (или 0=«Авторское») строго для manual:% задач."""
+    active_role = get_active_role()
+    if active_role in ('student', 'parent'):
+        return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+
+    from app.models import Tasks
+    from app.utils.relationship_scope import is_creator_or_admin
+
+    task = db.session.get(Tasks, int(task_id))
+    if not task:
+        return jsonify({'success': False, 'error': 'Задача не найдена'}), 404
+
+    sid = str(getattr(task, 'site_task_id', None) or '')
+    if not sid.startswith('manual:'):
+        return jsonify({'success': False, 'error': 'Изменение номера разрешено только для ручных (manual) задач'}), 403
+
+    admin = is_creator_or_admin(current_user)
+    if not admin and getattr(task, 'created_by_id', None) != current_user.id:
+        return jsonify({'success': False, 'error': 'Нет прав на изменение этой ручной задачи'}), 403
+
+    payload = request.get_json(silent=True) or {}
+    raw_num = payload.get('task_number')
+    if raw_num is None or raw_num == '' or isinstance(raw_num, bool):
+        return jsonify({'success': False, 'error': 'Укажите task_number (0..27)'}), 400
+    try:
+        new_num = int(raw_num)
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'error': 'Некорректный task_number'}), 400
+    if new_num < 0 or new_num > 27:
+        return jsonify({'success': False, 'error': 'Номер задания должен быть от 0 (Авторское) до 27'}), 400
+
+    old_num = int(task.task_number or 0)
+    task.task_number = new_num
+    db.session.commit()
+    return jsonify({
+        'success': True,
+        'task_id': int(task.task_id),
+        'old_task_number': old_num,
+        'task_number': new_num,
+        'is_author': new_num == 0,
+        'label': 'Авторское' if new_num == 0 else f'№{new_num}',
+    }), 200
+
+
 @main_bp.route('/api/teacher/analytics/parent-report', methods=['GET'])
 @login_required
 def api_teacher_analytics_parent_report():
