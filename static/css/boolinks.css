@@ -754,9 +754,10 @@ a.bl-chip:hover {
   color: #0f172a;
   font-family: inherit;
   font-size: 13.5px;
-  line-height: 1.65;
+  line-height: 1.75;
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
   overflow-y: auto;
   cursor: text;
   transition: border-color 140ms ease, box-shadow 140ms ease;
@@ -774,35 +775,52 @@ a.bl-chip:hover {
   pointer-events: none;
 }
 
-/* Inline chip inside editable field */
+/* Inline chip inside editable field — strictly inline on the same baseline */
 .bl-chip--inline {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 1px 6px 1px 6px;
+  box-sizing: border-box;
+  height: 22px;
+  max-width: min(260px, 75%);
+  padding: 0 4px 0 6px;
   margin: 0 2px;
-  border-radius: 8px;
-  font-size: 12.5px;
-  line-height: 1.4;
-  vertical-align: middle;
+  border-radius: 7px;
+  font-size: 12px;
+  line-height: 1.2;
+  vertical-align: baseline;
+  white-space: nowrap;
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
+}
+.bl-chip--inline > i {
+  font-size: 12px;
+  line-height: 1;
+  flex: 0 0 auto;
+}
+.bl-chip--inline .bl-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  max-width: 200px;
 }
 .bl-chip-remove {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 15px;
-  height: 15px;
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
   margin-left: 2px;
   padding: 0;
   border-radius: 999px;
   border: 0;
   background: rgba(15, 23, 42, 0.10);
   color: inherit;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 800;
   line-height: 1;
   cursor: pointer;

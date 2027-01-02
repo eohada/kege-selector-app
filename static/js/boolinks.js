@@ -1,16 +1,13 @@
 /* ==========================================================================
-   BooStudy v3.51.1 — BooLinks Rich-Chip Editor & Backlinks Frontend
+   BooStudy v3.51.3 — BooLinks Rich-Chip Editor & Backlinks Frontend
    - Automatically upgrades every `<textarea data-boolinks="1">` to a clean
      contenteditable rich-chip editor (`.bl-rich-editor`) while keeping the
      original `<textarea>` hidden and 100% bidirectionally synced.
-   - Typing `[[` or clicking `+ Ссылка` opens BooUniversalSearch in
-     `mode: 'insert_link'` with current context (`studentId`, `lessonId`).
-   - Selecting an entity inserts a LIVE clickable inline chip
-     `<a class="bl-chip bl-chip--inline" contenteditable="false" ...>`
-     with Phosphor icon, hover-preview card (before saving!), target="_blank",
-     and remove `×` button. Zero raw `[[...]]` shown to the user!
-   - Plain-text-only paste, atomic Backspace/Delete chip removal, and
-     automatic re-hydration on programmatic `textarea.value = ...`.
+   - Flat inline chip flow (`height: 22px`, `vertical-align: baseline`),
+     preserved Range across `[[` / `+ Ссылка`, Enter inserts `<br>` (no div/p).
+   - Immediate preview teardown (`hidePreviewImmediate`) on chip delete,
+     input, blur, cut, undo/redo, or detached DOM node.
+   - Per-editor Undo/Redo stack (`Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y` / Cmd).
    ========================================================================== */
 (function () {
   'use strict';
@@ -43,7 +40,10 @@
 
   const previewCache = new Map();
   const resolveCache = new Map();
+  const chipMetaCache = new Map();
   const editorRegistry = new WeakMap();
+  const editorStateMap = new WeakMap();
+  const UNDO_LIMIT = 50;
   const rawValueSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
   const rawValueGetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').get;
 
@@ -104,9 +104,14 @@
       .slice(0, 120);
     const token = '[[' + etype + ':' + eid + '|' + safeLabel + ']]';
     const meta = ENTITY_META[etype] || { icon: 'ph-link-simple', tone: 'slate', label: 'Ссылка' };
-    const tone = item.tone || meta.tone;
-    const icon = item.icon || meta.icon;
-    const url = item.url || '';
+    const cached = chipMetaCache.get(etype + ':' + eid) || resolveCache.get(etype + ':' + eid);
+    const tone = item.tone || (cached && cached.tone) || meta.tone;
+    const icon = item.icon || (cached && cached.icon) || meta.icon;
+    const url = item.url || (cached && cached.accessible !== false && cached.url) || '';
+
+    if (url) {
+      chipMetaCache.set(etype + ':' + eid, { url: url, icon: icon, tone: tone, label: safeLabel });
+    }
 
     const chip = document.createElement(url ? 'a' : 'span');
     chip.className = 'bl-chip bl-chip--inline bl-tone-' + tone;
@@ -189,6 +194,7 @@
   }
 
   function populateEditorFromText(editor, text, resolvedMap) {
+    if (activeChip && editor.contains(activeChip)) hidePreviewImmediate();
     editor.innerHTML = '';
     const raw = String(text == null ? '' : text);
     const map = resolvedMap || {};
@@ -202,7 +208,7 @@
       const eid = m[2].trim();
       const label = m[3].trim();
       const key = etype + ':' + eid;
-      const info = map[key];
+      const info = map[key] || resolveCache.get(key) || chipMetaCache.get(key);
       const chip = createInlineChip({
         type: etype,
         id: eid,
@@ -227,21 +233,263 @@
     });
   }
 
+  // ---- Logical caret helpers (each chip = 1 logical unit, each char / <br> = 1) ----
+  function nodeLogicalLength(node) {
+    if (!node) return 0;
+    if (node.nodeType === 3) return (node.nodeValue || '').length;
+    if (node.nodeType !== 1) return 0;
+    if (node.hasAttribute('data-boolink-token')) return 1;
+    if (node.tagName === 'BR') return 1;
+    let sum = 0;
+    for (let i = 0; i < node.childNodes.length; i += 1) {
+      sum += nodeLogicalLength(node.childNodes[i]);
+    }
+    return sum;
+  }
+
+  function getLogicalCaretOffset(editor) {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return nodeLogicalLength(editor);
+    const range = sel.getRangeAt(0);
+    if (!editor.contains(range.startContainer)) return nodeLogicalLength(editor);
+    let offset = 0;
+    let done = false;
+    function walk(node) {
+      if (done || !node) return;
+      if (node === range.startContainer) {
+        if (node.nodeType === 3) {
+          offset += range.startOffset;
+        } else {
+          for (let i = 0; i < range.startOffset && i < node.childNodes.length; i += 1) {
+            offset += nodeLogicalLength(node.childNodes[i]);
+          }
+        }
+        done = true;
+        return;
+      }
+      if (node.nodeType === 3) {
+        offset += (node.nodeValue || '').length;
+        return;
+      }
+      if (node.nodeType === 1) {
+        if (node.hasAttribute('data-boolink-token') || node.tagName === 'BR') {
+          if (node.contains(range.startContainer)) {
+            done = true;
+            return;
+          }
+          offset += 1;
+          return;
+        }
+        for (let i = 0; i < node.childNodes.length; i += 1) {
+          walk(node.childNodes[i]);
+          if (done) return;
+        }
+      }
+    }
+    for (let i = 0; i < editor.childNodes.length; i += 1) {
+      walk(editor.childNodes[i]);
+      if (done) break;
+    }
+    return offset;
+  }
+
+  function setLogicalCaret(editor, targetOffset) {
+    const maxLen = nodeLogicalLength(editor);
+    const goal = Math.max(0, Math.min(targetOffset, maxLen));
+    const sel = window.getSelection();
+    if (!sel) return;
+    const range = document.createRange();
+    let cur = 0;
+    let placed = false;
+
+    function walk(node) {
+      if (placed || !node) return;
+      if (node.nodeType === 3) {
+        const len = (node.nodeValue || '').length;
+        if (cur + len >= goal) {
+          range.setStart(node, goal - cur);
+          range.collapse(true);
+          placed = true;
+          return;
+        }
+        cur += len;
+        return;
+      }
+      if (node.nodeType === 1) {
+        if (node.hasAttribute('data-boolink-token') || node.tagName === 'BR') {
+          if (cur === goal) {
+            range.setStartBefore(node);
+            range.collapse(true);
+            placed = true;
+            return;
+          }
+          if (cur + 1 === goal) {
+            range.setStartAfter(node);
+            range.collapse(true);
+            placed = true;
+            return;
+          }
+          cur += 1;
+          return;
+        }
+        for (let i = 0; i < node.childNodes.length; i += 1) {
+          walk(node.childNodes[i]);
+          if (placed) return;
+        }
+      }
+    }
+
+    for (let i = 0; i < editor.childNodes.length; i += 1) {
+      walk(editor.childNodes[i]);
+      if (placed) break;
+    }
+    if (!placed) {
+      range.selectNodeContents(editor);
+      range.collapse(false);
+    }
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+
+  // ---- Per-editor Undo/Redo snapshot stack ----
+  function getEditorState(editor) {
+    let st = editorStateMap.get(editor);
+    if (!st) {
+      st = {
+        undoStack: [],
+        redoStack: [],
+        typingTimer: 0,
+        lastCommittedText: '',
+        lastCommittedCaret: 0,
+        isRestoring: false,
+        lastRange: null,
+      };
+      editorStateMap.set(editor, st);
+    }
+    return st;
+  }
+
+  function captureSnapshot(editor) {
+    return {
+      text: serializeEditor(editor),
+      caret: getLogicalCaretOffset(editor),
+    };
+  }
+
+  function pushUndoSnapshot(st, snap, clearRedo) {
+    if (!snap) return;
+    const top = st.undoStack[st.undoStack.length - 1];
+    if (top && top.text === snap.text) {
+      top.caret = snap.caret;
+    } else {
+      st.undoStack.push({ text: snap.text, caret: snap.caret });
+      if (st.undoStack.length > UNDO_LIMIT) st.undoStack.shift();
+    }
+    if (clearRedo) st.redoStack.length = 0;
+  }
+
+  function resetEditorHistory(editor) {
+    const st = getEditorState(editor);
+    window.clearTimeout(st.typingTimer);
+    st.typingTimer = 0;
+    st.undoStack.length = 0;
+    st.redoStack.length = 0;
+    st.lastCommittedText = serializeEditor(editor);
+    st.lastCommittedCaret = getLogicalCaretOffset(editor);
+  }
+
+  function commitBeforeMutation(editor, explicitSnap) {
+    const st = getEditorState(editor);
+    if (st.isRestoring) return;
+    window.clearTimeout(st.typingTimer);
+    st.typingTimer = 0;
+    const snap = explicitSnap || captureSnapshot(editor);
+    pushUndoSnapshot(st, snap, true);
+  }
+
+  function markCommittedState(editor) {
+    const st = getEditorState(editor);
+    if (st.isRestoring) return;
+    st.lastCommittedText = serializeEditor(editor);
+    st.lastCommittedCaret = getLogicalCaretOffset(editor);
+  }
+
+  function restoreSnapshot(textarea, editor, snap) {
+    const st = getEditorState(editor);
+    st.isRestoring = true;
+    hidePreviewImmediate();
+    populateEditorFromText(editor, snap.text, {});
+    editor.focus();
+    setLogicalCaret(editor, snap.caret);
+    st.lastRange = saveSelection(editor);
+    syncEditorToTextarea(textarea, editor, true);
+    st.lastCommittedText = snap.text;
+    st.lastCommittedCaret = snap.caret;
+    st.isRestoring = false;
+  }
+
+  function performUndo(textarea, editor) {
+    const st = getEditorState(editor);
+    window.clearTimeout(st.typingTimer);
+    st.typingTimer = 0;
+    if (!st.undoStack.length) return false;
+    const current = captureSnapshot(editor);
+    const prev = st.undoStack.pop();
+    st.redoStack.push(current);
+    if (st.redoStack.length > UNDO_LIMIT) st.redoStack.shift();
+    restoreSnapshot(textarea, editor, prev);
+    return true;
+  }
+
+  function performRedo(textarea, editor) {
+    const st = getEditorState(editor);
+    window.clearTimeout(st.typingTimer);
+    st.typingTimer = 0;
+    if (!st.redoStack.length) return false;
+    const current = captureSnapshot(editor);
+    const next = st.redoStack.pop();
+    st.undoStack.push(current);
+    if (st.undoStack.length > UNDO_LIMIT) st.undoStack.shift();
+    restoreSnapshot(textarea, editor, next);
+    return true;
+  }
+
+  function ensureFlatInline(editor) {
+    let node = editor.firstChild;
+    while (node) {
+      const next = node.nextSibling;
+      if (node.nodeType === 1 && (node.tagName === 'DIV' || node.tagName === 'P')) {
+        const frag = document.createDocumentFragment();
+        if (node.previousSibling && !(node.previousSibling.nodeType === 1 && node.previousSibling.tagName === 'BR')) {
+          frag.appendChild(document.createElement('br'));
+        }
+        while (node.firstChild) frag.appendChild(node.firstChild);
+        editor.replaceChild(frag, node);
+      }
+      node = next;
+    }
+  }
+
   async function syncFromTextarea(textarea) {
     const editor = editorRegistry.get(textarea);
     if (!editor) return;
     const val = rawValueGetter.call(textarea) || '';
     if (!val) {
+      hidePreviewImmediate();
       editor.innerHTML = '';
       updateEmptyState(editor);
+      resetEditorHistory(editor);
       return;
     }
     // Render immediately with local metadata, then upgrade URLs via batch resolve
     populateEditorFromText(editor, val, {});
+    resetEditorHistory(editor);
     if (hasTokens(val)) {
       const map = await resolveBatch([val]);
       if ((rawValueGetter.call(textarea) || '') === val) {
+        const caret = document.activeElement === editor ? getLogicalCaretOffset(editor) : null;
         populateEditorFromText(editor, val, map);
+        if (caret !== null) setLogicalCaret(editor, caret);
       }
     }
   }
@@ -255,6 +503,8 @@
   }
 
   function insertChipAtSavedRange(textarea, editor, savedRange, item, stripBrackets) {
+    const st = getEditorState(editor);
+    hidePreviewImmediate();
     editor.focus();
     const sel = window.getSelection();
     let range = savedRange && editor.contains(savedRange.commonAncestorContainer) ? savedRange.cloneRange() : null;
@@ -264,6 +514,11 @@
       range.collapse(false);
     }
 
+    // Record pre-insert undo snapshot (without orphan `[[` when triggered via `[[`)
+    sel.removeAllRanges();
+    sel.addRange(range);
+    const rawCaret = getLogicalCaretOffset(editor);
+
     if (stripBrackets) {
       const sc = range.startContainer;
       if (sc && sc.nodeType === 3 && range.startOffset >= 2) {
@@ -271,24 +526,37 @@
         if (prefix === '[[') {
           range.setStart(sc, range.startOffset - 2);
           range.deleteContents();
+          commitBeforeMutation(editor, { text: serializeEditor(editor), caret: Math.max(0, rawCaret - 2) });
+        } else {
+          commitBeforeMutation(editor, { text: serializeEditor(editor), caret: rawCaret });
         }
+      } else {
+        commitBeforeMutation(editor, { text: serializeEditor(editor), caret: rawCaret });
       }
     } else {
+      commitBeforeMutation(editor, { text: serializeEditor(editor), caret: rawCaret });
       range.deleteContents();
     }
 
+    // Insert chip + single regular space inside the same flat inline flow
     const chip = createInlineChip(item);
     const space = document.createTextNode(' ');
-    range.insertNode(space);
-    range.insertNode(chip);
+    const frag = document.createDocumentFragment();
+    frag.appendChild(chip);
+    frag.appendChild(space);
+    range.insertNode(frag);
+    ensureFlatInline(editor);
 
-    // Move caret right after trailing space
-    range.setStartAfter(space);
-    range.collapse(true);
+    // Move caret right after trailing space on the same line
+    const afterRange = document.createRange();
+    afterRange.setStart(space, 1);
+    afterRange.collapse(true);
     sel.removeAllRanges();
-    sel.addRange(range);
+    sel.addRange(afterRange);
+    st.lastRange = afterRange.cloneRange();
 
     syncEditorToTextarea(textarea, editor, true);
+    markCommittedState(editor);
   }
 
   function openPickerForTextarea(textarea, savedRange, stripBrackets) {
@@ -390,18 +658,55 @@
       syncFromTextarea(textarea);
     } else {
       updateEmptyState(editor);
+      resetEditorHistory(editor);
     }
 
+    const st = getEditorState(editor);
+
+    // Track caret range continuously so `+ Ссылка` and `[[` insert in the exact line position
+    function rememberCaret() {
+      const saved = saveSelection(editor);
+      if (saved) st.lastRange = saved;
+    }
+    editor.addEventListener('keyup', rememberCaret);
+    editor.addEventListener('mouseup', rememberCaret);
+    editor.addEventListener('focus', rememberCaret);
+    editor.addEventListener('blur', function () {
+      rememberCaret();
+      hidePreviewImmediate();
+    });
+
     // Click inside editor on chip remove button or chip link
+    editor.addEventListener('mousedown', function (e) {
+      if (e.target.closest('.bl-chip-remove')) {
+        hidePreviewImmediate();
+      }
+    });
     editor.addEventListener('click', function (e) {
       const rmBtn = e.target.closest('.bl-chip-remove');
       if (rmBtn) {
         e.preventDefault();
         e.stopPropagation();
+        hidePreviewImmediate();
         const chip = rmBtn.closest('[data-boolink-token]');
         if (chip) {
+          // Record caret right before the removed chip so Undo restores it naturally
+          const sel = window.getSelection();
+          const preRange = document.createRange();
+          preRange.setStartBefore(chip);
+          preRange.collapse(true);
+          if (sel) {
+            sel.removeAllRanges();
+            sel.addRange(preRange);
+          }
+          const preCaret = getLogicalCaretOffset(editor);
+          commitBeforeMutation(editor, { text: serializeEditor(editor), caret: preCaret + 1 });
           chip.remove();
+          editor.focus();
+          setLogicalCaret(editor, preCaret);
+          st.lastRange = saveSelection(editor);
           syncEditorToTextarea(textarea, editor, true);
+          markCommittedState(editor);
         }
         return;
       }
@@ -419,32 +724,147 @@
     // Plain-text-only paste (no foreign HTML/styles)
     editor.addEventListener('paste', function (e) {
       e.preventDefault();
+      hidePreviewImmediate();
       const plain = (e.clipboardData || window.clipboardData).getData('text/plain') || '';
       if (!plain) return;
+      commitBeforeMutation(editor);
       if (hasTokens(plain)) {
         const sel = window.getSelection();
         if (sel && sel.rangeCount) {
           const r = sel.getRangeAt(0);
           r.deleteContents();
-          r.insertNode(document.createTextNode(plain));
-          r.collapse(false);
+          const frag = document.createDocumentFragment();
+          appendPlainTextWithBreaks(frag, plain);
+          const marker = document.createTextNode('');
+          frag.appendChild(marker);
+          r.insertNode(frag);
+          r.setStartAfter(marker);
+          r.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(r);
         }
+        ensureFlatInline(editor);
+        const targetCaret = getLogicalCaretOffset(editor);
+        const newText = serializeEditor(editor);
+        populateEditorFromText(editor, newText, {});
+        setLogicalCaret(editor, targetCaret);
         syncEditorToTextarea(textarea, editor, true);
-        syncFromTextarea(textarea);
+        markCommittedState(editor);
+        // Upgrade chip URLs async without wiping history
+        resolveBatch([newText]).then(function (map) {
+          if ((rawValueGetter.call(textarea) || '') === newText) {
+            const c = document.activeElement === editor ? getLogicalCaretOffset(editor) : null;
+            populateEditorFromText(editor, newText, map);
+            if (c !== null) setLogicalCaret(editor, c);
+          }
+        });
       } else {
         document.execCommand('insertText', false, plain);
+        ensureFlatInline(editor);
         syncEditorToTextarea(textarea, editor, true);
+        markCommittedState(editor);
       }
+      rememberCaret();
     });
 
-    // Atomic Backspace / Delete for chips + Ctrl/Enter hygiene
+    editor.addEventListener('cut', function () {
+      hidePreviewImmediate();
+      commitBeforeMutation(editor);
+      window.setTimeout(function () {
+        ensureFlatInline(editor);
+        syncEditorToTextarea(textarea, editor, true);
+        markCommittedState(editor);
+        rememberCaret();
+      }, 0);
+    });
+
+    // Custom Undo/Redo + flat Enter (<br>) + smooth Arrow navigation + atomic Backspace/Delete
     editor.addEventListener('keydown', function (e) {
+      const mod = e.ctrlKey || e.metaKey;
+      const isZ = (e.code === 'KeyZ' || (e.key && e.key.toLowerCase() === 'z'));
+      const isY = (e.code === 'KeyY' || (e.key && e.key.toLowerCase() === 'y'));
+
+      if (mod && !e.altKey && isZ && !e.shiftKey) {
+        e.preventDefault();
+        performUndo(textarea, editor);
+        return;
+      }
+      if (mod && !e.altKey && ((isZ && e.shiftKey) || (isY && !e.shiftKey))) {
+        e.preventDefault();
+        performRedo(textarea, editor);
+        return;
+      }
+
+      // Keep flat inline stream by inserting <br> instead of <div>/<p> on Enter
+      if (e.key === 'Enter' && !e.shiftKey && !mod && !e.altKey) {
+        e.preventDefault();
+        hidePreviewImmediate();
+        commitBeforeMutation(editor);
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount) {
+          const r = sel.getRangeAt(0);
+          r.deleteContents();
+          const br = document.createElement('br');
+          r.insertNode(br);
+          // Ensure trailing caret position exists when inserting <br> at the very end
+          if (!br.nextSibling) {
+            const zws = document.createTextNode('');
+            editor.appendChild(zws);
+          }
+          const nextR = document.createRange();
+          nextR.setStartAfter(br);
+          nextR.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(nextR);
+          st.lastRange = nextR.cloneRange();
+        }
+        syncEditorToTextarea(textarea, editor, true);
+        markCommittedState(editor);
+        return;
+      }
+
+      // Smooth inline ArrowLeft / ArrowRight across contenteditable="false" chips
+      if (e.key === 'ArrowLeft' && !e.shiftKey && !mod && !e.altKey) {
+        const prev = getPrevSiblingBeforeCaret(editor);
+        if (prev && prev.nodeType === 1 && prev.hasAttribute('data-boolink-token')) {
+          e.preventDefault();
+          const sel = window.getSelection();
+          const r = document.createRange();
+          r.setStartBefore(prev);
+          r.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(r);
+          st.lastRange = r.cloneRange();
+          return;
+        }
+      }
+      if (e.key === 'ArrowRight' && !e.shiftKey && !mod && !e.altKey) {
+        const nxt = getNextSiblingAfterCaret(editor);
+        if (nxt && nxt.nodeType === 1 && nxt.hasAttribute('data-boolink-token')) {
+          e.preventDefault();
+          const sel = window.getSelection();
+          const r = document.createRange();
+          r.setStartAfter(nxt);
+          r.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(r);
+          st.lastRange = r.cloneRange();
+          return;
+        }
+      }
+
       if (e.key === 'Backspace') {
         const prev = getPrevSiblingBeforeCaret(editor);
         if (prev && prev.nodeType === 1 && prev.hasAttribute('data-boolink-token')) {
           e.preventDefault();
+          hidePreviewImmediate();
+          const preCaret = getLogicalCaretOffset(editor);
+          commitBeforeMutation(editor, { text: serializeEditor(editor), caret: preCaret });
           prev.remove();
+          setLogicalCaret(editor, Math.max(0, preCaret - 1));
+          st.lastRange = saveSelection(editor);
           syncEditorToTextarea(textarea, editor, true);
+          markCommittedState(editor);
           return;
         }
       }
@@ -452,16 +872,35 @@
         const nxt = getNextSiblingAfterCaret(editor);
         if (nxt && nxt.nodeType === 1 && nxt.hasAttribute('data-boolink-token')) {
           e.preventDefault();
+          hidePreviewImmediate();
+          const preCaret = getLogicalCaretOffset(editor);
+          commitBeforeMutation(editor, { text: serializeEditor(editor), caret: preCaret });
           nxt.remove();
+          setLogicalCaret(editor, preCaret);
+          st.lastRange = saveSelection(editor);
           syncEditorToTextarea(textarea, editor, true);
+          markCommittedState(editor);
           return;
         }
       }
     });
 
-    // Detect `[[` trigger & sync to hidden textarea
+    // Detect `[[` trigger, debounce typing Undo snapshot (350ms), hide preview, sync textarea
     editor.addEventListener('input', function () {
+      hidePreviewImmediate();
+      if (!st.isRestoring) {
+        if (!st.typingTimer) {
+          pushUndoSnapshot(st, { text: st.lastCommittedText, caret: st.lastCommittedCaret }, true);
+        }
+        window.clearTimeout(st.typingTimer);
+        st.typingTimer = window.setTimeout(function () {
+          st.typingTimer = 0;
+          markCommittedState(editor);
+        }, 350);
+      }
+      ensureFlatInline(editor);
       syncEditorToTextarea(textarea, editor, true);
+      rememberCaret();
       const sel = window.getSelection();
       if (sel && sel.rangeCount && sel.isCollapsed) {
         const r = sel.getRangeAt(0);
@@ -476,10 +915,6 @@
 
     // Toolbar with `+ Ссылка` button
     if (textarea.dataset.boolinksNoBtn === '1') return;
-    let lastRange = null;
-    editor.addEventListener('keyup', function () { lastRange = saveSelection(editor); });
-    editor.addEventListener('mouseup', function () { lastRange = saveSelection(editor); });
-    editor.addEventListener('blur', function () { lastRange = saveSelection(editor) || lastRange; });
 
     const toolbar = document.createElement('div');
     toolbar.className = 'bl-toolbar';
@@ -490,11 +925,13 @@
     btn.title = 'Вставить живую ссылку BooLink (или введите [[)';
     btn.addEventListener('mousedown', function (e) {
       e.preventDefault(); // preserve editor caret selection
-      lastRange = saveSelection(editor) || lastRange;
+      hidePreviewImmediate();
+      st.lastRange = saveSelection(editor) || st.lastRange;
     });
     btn.addEventListener('click', function (e) {
       e.preventDefault();
-      openPickerForTextarea(textarea, lastRange, false);
+      hidePreviewImmediate();
+      openPickerForTextarea(textarea, st.lastRange, false);
     });
     const hint = document.createElement('span');
     hint.className = 'bl-add-hint';
@@ -611,6 +1048,18 @@
     return previewCard;
   }
 
+  function hidePreviewImmediate() {
+    window.clearTimeout(previewTimer);
+    window.clearTimeout(hideTimer);
+    previewTimer = 0;
+    hideTimer = 0;
+    activeChip = null;
+    if (previewCard) {
+      previewCard.hidden = true;
+      previewCard.innerHTML = '';
+    }
+  }
+
   function scheduleHidePreview() {
     window.clearTimeout(previewTimer);
     window.clearTimeout(hideTimer);
@@ -658,7 +1107,10 @@
         return;
       }
     }
-    if (activeChip !== chip) return;
+    if (activeChip !== chip || !chip.isConnected) {
+      hidePreviewImmediate();
+      return;
+    }
     const card = ensurePreviewCard();
     const meta = ENTITY_META[etype] || { icon: 'ph-link-simple', label: 'Объект' };
     card.innerHTML = '';
@@ -698,26 +1150,34 @@
   }
 
   document.addEventListener('mouseover', function (e) {
+    if (activeChip && !activeChip.isConnected) hidePreviewImmediate();
     const chip = e.target.closest('.bl-chip[data-bl-type][data-bl-id]');
     if (!chip) return;
+    if (e.target.closest('.bl-chip-remove')) {
+      hidePreviewImmediate();
+      return;
+    }
     window.clearTimeout(hideTimer);
     if (activeChip === chip) return;
     activeChip = chip;
     window.clearTimeout(previewTimer);
-    previewTimer = window.setTimeout(function () { showPreviewForChip(chip); }, 200);
+    previewTimer = window.setTimeout(function () {
+      if (!chip.isConnected) { hidePreviewImmediate(); return; }
+      showPreviewForChip(chip);
+    }, 200);
   });
   document.addEventListener('mouseout', function (e) {
+    if (activeChip && !activeChip.isConnected) { hidePreviewImmediate(); return; }
     const chip = e.target.closest('.bl-chip[data-bl-type][data-bl-id]');
     if (!chip) return;
     const related = e.relatedTarget;
     if (related && (chip.contains(related) || (previewCard && previewCard.contains(related)))) return;
     scheduleHidePreview();
   });
-  window.addEventListener('scroll', scheduleHidePreview, { passive: true, capture: true });
+  window.addEventListener('scroll', hidePreviewImmediate, { passive: true, capture: true });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && previewCard && !previewCard.hidden) {
-      previewCard.hidden = true;
-      activeChip = null;
+      hidePreviewImmediate();
     }
   });
 
