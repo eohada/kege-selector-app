@@ -1,13 +1,13 @@
 """Expand-only migration: teacher_student_note_items (v3.50.3).
 
-Revision ID: teacher_student_note_items_v3_50_3
+Revision ID: note_items_v3_50_3
 Revises: analytics_360_v3_50_0
 Create Date: 2027-01-02
 """
 from alembic import op
 import sqlalchemy as sa
 
-revision = 'teacher_student_note_items_v3_50_3'
+revision = 'note_items_v3_50_3'
 down_revision = 'analytics_360_v3_50_0'
 branch_labels = None
 depends_on = None
