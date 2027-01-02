@@ -1,22 +1,19 @@
-"""Analytics Center 360° aggregation service (v3.50.2).
+"""Analytics Center 360° aggregation service (v3.50.4).
 
-Upgrades over v3.50.1:
-- Subject/course split for task matrix: grouped by (course_key, task_number) so №6 Math != №6 Informatics
-- Active/unsubmitted assignment tasks (status ASSIGNED/IN_PROGRESS/SUBMITTED/NEEDS_MANUAL_REVIEW/RETURNED)
-  shown in matrix as 'Выдано в ДЗ' (never silently hidden)
-- Clickable Drill-Down API (`build_matrix_detail`) showing EVERY exact work, answer, lesson review,
-  active assignment, and direct link behind any matrix row (RBAC-protected)
-- Honest classwork semantics: LessonTasks(classwork) = joint lesson review with teacher (NEVER mixed
-  into independent % accuracy; never shows fake 'ждёт проверки' / 'не начато')
-- Unified clean lesson outcome parsing matching `lesson_studio_finish` (completed, repeat, homework,
-  private_note), deduplicating 'Итог индивидуального урока:' from Lesson.notes, and stripping ALL
-  internal '_' keys (`_studio`, `_os_workspace`, `_os_page_workspaces`, `task_provenance`) from UI
-- Honest cancellation stats with 'all_time_cancelled_count' hint when period has 0 cancellations
-- Parent report strictly excludes ALL private notes
+Upgrades over v3.50.3:
+- Strict source separation: AnalyticsEvent rows linked to submission_id/answer_id or with
+  homework/assignment/exam/test/classwork/manual/teacher_grade modes are NEVER counted as
+  trainer attempts and NEVER double-counted on top of Answers
+- Only genuine unlinked trainer modes (trainer/smart_trainer/practice/rematch/blitz) contribute
+  to trainer_count / trainer_events, resolving task_number from Tasks before ev.task_type
+- Exact deep-links in matrix-detail: pass assignment_task_id to /task-workspace/ so clicking
+  "Открыть" opens the exact clicked task instead of resetting to task #1
+- Concise task_topic snippet in matrix-detail items so mislabeled DB tasks are recognizable
 """
 from __future__ import annotations
 
 import csv
+import html as _html
 import io
 import logging
 import re
@@ -91,8 +88,50 @@ VALID_PERIODS = ('7d', '30d', 'month', 'year', 'all', 'custom')
 VALID_MODES = ('all', 'group', 'custom')
 OPEN_SUBMISSION_STATUSES = ('ASSIGNED', 'IN_PROGRESS', 'SUBMITTED', 'NEEDS_MANUAL_REVIEW', 'RETURNED')
 INTERNAL_REVIEW_SUMMARY_KEYS = {'task_provenance', 'room_state', 'meta', 'debug', 'version'}
+GENUINE_TRAINER_MODES = frozenset({'trainer', 'smart_trainer', 'practice', 'rematch', 'blitz'})
 
 _STUDIO_OUTCOME_PREFIX = 'Итог индивидуального урока:'
+_HTML_TAG_RE = re.compile(r'<[^>]+>')
+_WS_RE = re.compile(r'\s+')
+
+
+def _is_genuine_trainer_event(ev: AnalyticsEvent) -> bool:
+    """Return True ONLY for unlinked genuine trainer/practice attempts (never homework/grade/manual)."""
+    if getattr(ev, 'submission_id', None) is not None or getattr(ev, 'answer_id', None) is not None:
+        return False
+    mode = (getattr(ev, 'mode', None) or '').strip().lower()
+    return mode in GENUINE_TRAINER_MODES
+
+
+def _task_topic_hint(task_obj: Tasks | None, max_len: int = 84) -> str:
+    """Return concise human-readable topic/title snippet for a task (no HTML/PII, zero extra SQL)."""
+    if task_obj is None:
+        return ''
+    proto = (getattr(task_obj, 'source_prototype', None) or '').strip()
+    if proto:
+        return proto[:max_len]
+    raw_html = getattr(task_obj, 'content_html', None) or ''
+    if not raw_html:
+        return ''
+    plain = _WS_RE.sub(' ', _html.unescape(_HTML_TAG_RE.sub(' ', str(raw_html)))).strip()
+    if not plain:
+        return ''
+    if len(plain) <= max_len:
+        return plain
+    return plain[:max_len - 1].rstrip() + '…'
+
+
+def _submission_task_review_url(submission_id: int | None, assignment_task_id: int | None) -> str:
+    """Build exact deep-link to review a specific AssignmentTask inside BooStudy OS workspace."""
+    if submission_id and assignment_task_id:
+        return (
+            f'/task-workspace/?context_type=submission_task'
+            f'&context_id={int(submission_id)}'
+            f'&assignment_task_id={int(assignment_task_id)}&review=1'
+        )
+    if submission_id:
+        return f'/submissions/{int(submission_id)}/grade'
+    return ''
 
 
 def _to_utc_aware(dt: Any) -> datetime | None:
@@ -319,14 +358,12 @@ def _trainer_source_label(raw_mode: str | None) -> str:
     m = (raw_mode or '').strip().lower()
     mapping = {
         'trainer': 'Тренажёр',
+        'smart_trainer': 'Умный тренажёр',
         'practice': 'Тренажёр (практика)',
         'rematch': 'Реванш (ошибки)',
         'blitz': 'Блиц-тренажёр',
-        'exam': 'Пробник',
-        'homework': 'ДЗ',
-        'test': 'Контрольная',
     }
-    return mapping.get(m, 'Тренажёр' if not m else m.capitalize())
+    return mapping.get(m, 'Тренажёр')
 
 
 def _short_course_label(title: str) -> str:
@@ -755,10 +792,15 @@ def build_analytics_360(
         if a.is_correct is not None and a.submission_id and a.assignment_task_id
     }
 
-    # AnalyticsEvent for selected student user_ids
+    # Genuine unlinked trainer AnalyticsEvents ONLY (never homework/manual/grade duplicates)
     events: list[AnalyticsEvent] = []
     if selected_user_ids:
-        ev_q = AnalyticsEvent.query.filter(AnalyticsEvent.user_id.in_(selected_user_ids))
+        ev_q = AnalyticsEvent.query.filter(
+            AnalyticsEvent.user_id.in_(selected_user_ids),
+            AnalyticsEvent.submission_id.is_(None),
+            AnalyticsEvent.answer_id.is_(None),
+            func.lower(func.coalesce(AnalyticsEvent.mode, '')).in_(sorted(GENUINE_TRAINER_MODES)),
+        )
         if start_utc is not None:
             ev_q = ev_q.filter(AnalyticsEvent.timestamp >= start_utc)
         if end_utc is not None:
@@ -935,12 +977,12 @@ def build_analytics_360(
     debtors_top = debtors[:10]
 
     # ---- Subject-split Task Number Matrix: key = (course_key, task_number) ----
-    # Independent accuracy ONLY counts: Answers (hw/test/exam/classwork-assignment) + non-classwork LessonTasks + AnalyticsEvent.
+    # Independent accuracy counts: Answers (hw/test/exam/classwork-assignment) + non-classwork LessonTasks
+    # + genuine unlinked trainer AnalyticsEvents (NEVER homework_manual/homework_teacher_grade).
     # Joint LessonTasks(classwork) ONLY increment lesson_review_count!
     # Open/active AssignmentTasks increment active_hw_count / pending_review_count!
     matrix_map: dict[tuple[str, int], dict[str, Any]] = {}
     available_courses: dict[str, str] = {}
-    seen_answer_event_keys: set[tuple[int, int]] = set()
 
     def _get_entry(ckey: str, clabel: str, num: int) -> dict[str, Any]:
         available_courses[ckey] = clabel
@@ -999,7 +1041,6 @@ def build_analytics_360(
             continue
         ckey, clabel = _resolve_course_meta(exam_courses_by_id, task_obj=task_obj, assignment_obj=asg_obj)
         _touch_independent(ckey, clabel, num, bool(ans.is_correct), wt, ans.reviewed_at or ans.updated_at or ans.created_at)
-        seen_answer_event_keys.add((int(ans.answer_id), num))
 
     # 2. LessonTasks: classwork -> lesson_review_count ONLY; homework/test/exam graded -> independent
     for lt in lesson_tasks:
@@ -1044,21 +1085,22 @@ def build_analytics_360(
             else:
                 entry['active_hw_count'] += 1
 
-    # 4. AnalyticsEvents (skip duplicates of Answer)
-    if wt_filter == 'all':
+    # 4. Genuine unlinked trainer AnalyticsEvents ONLY (prefer Tasks.task_number over ev.task_type)
+    if wt_filter == 'all' and events:
         task_ids_from_ev = list({int(ev.task_id) for ev in events if ev.task_id})
         ev_tasks_by_id: dict[int, Tasks] = {}
         if task_ids_from_ev:
             for t in Tasks.query.filter(Tasks.task_id.in_(task_ids_from_ev)).all():
                 ev_tasks_by_id[int(t.task_id)] = t
         for ev in events:
-            if ev.answer_id is not None and ev.task_type is not None:
-                if (int(ev.answer_id), int(ev.task_type)) in seen_answer_event_keys:
-                    continue
-            tnum = int(ev.task_type or 0)
-            if not tnum or tnum > 100:
+            if not _is_genuine_trainer_event(ev):
                 continue
             t_obj = ev_tasks_by_id.get(int(ev.task_id)) if ev.task_id else None
+            tnum = int(getattr(t_obj, 'task_number', 0) or 0) if t_obj else 0
+            if not tnum:
+                tnum = int(ev.task_type or 0)
+            if not tnum or tnum > 100:
+                continue
             ckey, clabel = _resolve_course_meta(exam_courses_by_id, task_obj=t_obj)
             _touch_independent(ckey, clabel, tnum, bool(ev.is_correct), None, ev.timestamp, is_trainer=True)
 
@@ -1730,7 +1772,6 @@ def build_matrix_detail(
         if (s.status or '').upper() in OPEN_SUBMISSION_STATUSES:
             open_subs_by_id[int(s.submission_id)] = s
 
-    seen_answer_event_keys: set[tuple[int, int]] = set()
     graded_answer_keys: set[tuple[int, int]] = set()
 
     if filtered_sub_ids:
@@ -1759,7 +1800,6 @@ def build_matrix_detail(
             if ck == 'all' and course_label == 'Все предметы':
                 course_label = row_cl
             wt = _normalize_work_type(getattr(asg, 'assignment_type', None)) or 'homework'
-            seen_answer_event_keys.add((int(ans.answer_id), tnum))
             graded_answer_keys.add((int(ans.submission_id), int(ans.assignment_task_id)))
             ts = ans.reviewed_at or ans.updated_at or ans.created_at
             independent_items.append({
@@ -1771,13 +1811,15 @@ def build_matrix_detail(
                 'work_type_label': WORK_TYPE_LABELS_LONG.get(wt, wt),
                 'course_label': row_cl,
                 'task_id': t_obj.task_id if t_obj else None,
+                'assignment_task_id': int(ans.assignment_task_id) if ans.assignment_task_id else None,
+                'task_topic': _task_topic_hint(t_obj),
                 'is_correct': bool(ans.is_correct),
                 'status_label': 'Верно' if ans.is_correct else 'Ошибка',
                 'score': ans.score,
                 'max_score': getattr(at, 'max_score', None),
                 'student_answer': (ans.value or '').strip()[:120],
                 'correct_answer': (getattr(t_obj, 'answer', None) or '').strip()[:120],
-                'link_url': f'/submissions/{ans.submission_id}/grade',
+                'link_url': _submission_task_review_url(ans.submission_id, ans.assignment_task_id),
             })
 
     # Active/open assignments containing task_number
@@ -1817,8 +1859,10 @@ def build_matrix_detail(
                     'work_type_label': WORK_TYPE_LABELS_LONG.get(wt, wt),
                     'course_label': row_cl,
                     'task_id': t_obj.task_id if t_obj else None,
+                    'assignment_task_id': int(at.assignment_task_id) if at.assignment_task_id else None,
+                    'task_topic': _task_topic_hint(t_obj),
                     'status_label': status_ru,
-                    'link_url': f'/submissions/{sub.submission_id}/grade',
+                    'link_url': _submission_task_review_url(sub.submission_id, at.assignment_task_id),
                 })
 
     # Lesson reviews (classwork) and non-classwork graded LessonTasks
@@ -1855,6 +1899,7 @@ def build_matrix_detail(
                     'student_name': l_obj.student.name if l_obj and l_obj.student else '',
                     'course_label': row_cl,
                     'task_id': t_obj.task_id if t_obj else None,
+                    'task_topic': _task_topic_hint(t_obj),
                     'teacher_comment': (lt.teacher_comment or '').strip(),
                     'status_label': 'Разобрано на уроке',
                     'link_url': f'/lesson/{lt.lesson_id}/room',
@@ -1871,6 +1916,7 @@ def build_matrix_detail(
                         'work_type_label': WORK_TYPE_LABELS_LONG.get(lt_wt, lt_wt),
                         'course_label': row_cl,
                         'task_id': t_obj.task_id if t_obj else None,
+                        'task_topic': _task_topic_hint(t_obj),
                         'is_correct': bool(lt.submission_correct is True),
                         'status_label': 'Верно' if lt.submission_correct else 'Ошибка',
                         'score': 1 if lt.submission_correct else 0,
@@ -1880,23 +1926,30 @@ def build_matrix_detail(
                         'link_url': f'/lesson/{lt.lesson_id}/room',
                     })
 
-    # Analytics events (e.g. trainer)
+    # Genuine unlinked trainer AnalyticsEvents ONLY (never homework_manual/homework_teacher_grade)
     if wt_filter == 'all' and selected_user_ids:
         ev_q = AnalyticsEvent.query.filter(
             AnalyticsEvent.user_id.in_(selected_user_ids),
-            AnalyticsEvent.task_type == tnum,
+            AnalyticsEvent.submission_id.is_(None),
+            AnalyticsEvent.answer_id.is_(None),
+            func.lower(func.coalesce(AnalyticsEvent.mode, '')).in_(sorted(GENUINE_TRAINER_MODES)),
         )
         if start_utc is not None:
             ev_q = ev_q.filter(AnalyticsEvent.timestamp >= start_utc)
         if end_utc is not None:
             ev_q = ev_q.filter(AnalyticsEvent.timestamp <= end_utc)
-        evs = ev_q.order_by(AnalyticsEvent.timestamp.desc()).limit(100).all()
+        evs = ev_q.order_by(AnalyticsEvent.timestamp.desc()).limit(200).all()
         ev_tids = list({int(e.task_id) for e in evs if e.task_id})
         ev_tasks = {int(t.task_id): t for t in Tasks.query.filter(Tasks.task_id.in_(ev_tids)).all()} if ev_tids else {}
         for ev in evs:
-            if ev.answer_id is not None and (int(ev.answer_id), tnum) in seen_answer_event_keys:
+            if not _is_genuine_trainer_event(ev):
                 continue
             t_obj = ev_tasks.get(int(ev.task_id)) if ev.task_id else None
+            ev_tnum = int(getattr(t_obj, 'task_number', 0) or 0) if t_obj else 0
+            if not ev_tnum:
+                ev_tnum = int(ev.task_type or 0)
+            if ev_tnum != tnum:
+                continue
             row_ck, row_cl = _resolve_course_meta(exam_courses_by_id, task_obj=t_obj)
             if ck != 'all' and row_ck != ck:
                 continue
@@ -1905,6 +1958,7 @@ def build_matrix_detail(
             event_items.append({
                 'date_label': _format_local_dt(ev.timestamp, tz_name),
                 'task_id': ev.task_id,
+                'task_topic': _task_topic_hint(t_obj),
                 'course_label': row_cl,
                 'is_correct': bool(ev.is_correct),
                 'status_label': 'Верно' if ev.is_correct else 'Ошибка',
@@ -1930,6 +1984,7 @@ def build_matrix_detail(
             'indep_pct': indep_pct,
             'lesson_reviews_count': len(lesson_reviews),
             'active_count': len(active_items),
+            'trainer_count': len(event_items),
         },
         'independent': independent_items,
         'active_assignments': active_items,

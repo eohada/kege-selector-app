@@ -550,7 +550,10 @@ def test_v3_50_2_subject_split_active_hw_drilldown_and_garbage_filter(client_and
     md = r_md.get_json()['data']
     assert md['summary']['indep_correct'] == 1 and md['summary']['indep_total'] == 1
     assert md['summary']['lesson_reviews_count'] == 1
-    assert md['independent'][0]['link_url'] == f'/submissions/{sub_g.submission_id}/grade'
+    assert md['independent'][0]['link_url'] == (
+        f'/task-workspace/?context_type=submission_task&context_id={sub_g.submission_id}'
+        f'&assignment_task_id={at_inf6.assignment_task_id}&review=1'
+    )
     assert md['independent'][0]['student_answer'] == '42'
     assert md['independent'][0]['correct_answer'] == '42'
     assert md['lesson_reviews'][0]['link_url'] == f'/lesson/{lesson.lesson_id}/room'
@@ -703,3 +706,154 @@ def test_v3_50_3_matrix_detail_trainer_events_notes_crud_and_unified_outcome(cli
     assert l_db.review_summaries['_studio']['outcome']['next_action'] == 'Закрепить №24'
     assert l_db.review_summaries['_studio']['outcome']['mastery'] == 'in_progress'
     assert 'Итог индивидуального урока:' not in (l_db.notes or '')
+
+
+def test_v3_50_4_event_dedup_and_exact_task_deeplink(client_and_app):
+    client, _app = client_and_app
+    from app.models import db, Course, Tasks, Assignment, AssignmentTask, Submission, Answer, AnalyticsEvent
+
+    tutor = _mk_user('tutor_504', 'tutor', full_name='Tutor 504')
+    st_user = _mk_user('stud_504', 'student', full_name='Ученик 504')
+    st = _mk_student(st_user, tutor, name='Ученик 504')
+
+    math_course = Course(title='ЕГЭ Математика — профиль', slug='ege_math_profile_504')
+    db.session.add(math_course)
+    db.session.flush()
+
+    t1 = Tasks(
+        task_number=1,
+        course_id=math_course.id,
+        site_task_id='t504_1',
+        content_html='<p>Вписанная окружность в четырёхугольник</p>',
+        answer='10',
+    )
+    t2 = Tasks(
+        task_number=2,
+        course_id=math_course.id,
+        site_task_id='t504_2',
+        content_html='<p>Скалярное произведение векторов AB и AC</p>',
+        answer='5',
+    )
+    t10 = Tasks(
+        task_number=10,
+        course_id=math_course.id,
+        site_task_id='t504_10',
+        content_html='<p>Математическое ожидание в лотерее</p>',
+        answer='20',
+    )
+    db.session.add_all([t1, t2, t10])
+    db.session.flush()
+
+    now = datetime.now(timezone.utc)
+    asg = Assignment(
+        title='ДЗ Геометрия 504',
+        assignment_type='homework',
+        created_by_id=tutor.id,
+        is_active=True,
+        exam_course_id=math_course.id,
+    )
+    db.session.add(asg)
+    db.session.flush()
+
+    at1 = AssignmentTask(assignment_id=asg.assignment_id, task_id=t1.task_id, order_index=0, max_score=2)
+    at2 = AssignmentTask(assignment_id=asg.assignment_id, task_id=t2.task_id, order_index=1, max_score=2)
+    at10 = AssignmentTask(assignment_id=asg.assignment_id, task_id=t10.task_id, order_index=9, max_score=2)
+    db.session.add_all([at1, at2, at10])
+    db.session.flush()
+
+    sub = Submission(
+        assignment_id=asg.assignment_id,
+        student_id=st.student_id,
+        status='GRADED',
+        total_score=4,
+        max_score=6,
+        percentage=66.7,
+        graded_at=now,
+    )
+    db.session.add(sub)
+    db.session.flush()
+
+    ans1 = Answer(submission_id=sub.submission_id, assignment_task_id=at1.assignment_task_id, value='10', is_correct=True, score=2)
+    ans2 = Answer(submission_id=sub.submission_id, assignment_task_id=at2.assignment_task_id, value='5', is_correct=True, score=2)
+    ans10 = Answer(submission_id=sub.submission_id, assignment_task_id=at10.assignment_task_id, value='1', is_correct=False, score=0)
+    db.session.add_all([ans1, ans2, ans10])
+    db.session.flush()
+
+    # Fake/duplicate homework events — including scrambled task_type=10 for task #2!
+    db.session.add_all([
+        AnalyticsEvent(
+            user_id=st_user.id, task_id=t2.task_id, submission_id=sub.submission_id,
+            answer_id=ans2.answer_id, mode='homework_manual', task_type=10, is_correct=True, timestamp=now,
+        ),
+        AnalyticsEvent(
+            user_id=st_user.id, task_id=t2.task_id, submission_id=sub.submission_id,
+            answer_id=ans2.answer_id, mode='homework_teacher_grade', task_type=10, is_correct=True, timestamp=now,
+        ),
+        AnalyticsEvent(
+            user_id=st_user.id, task_id=t10.task_id, submission_id=sub.submission_id,
+            answer_id=ans10.answer_id, mode='homework_manual', task_type=10, is_correct=False, timestamp=now,
+        ),
+        AnalyticsEvent(
+            user_id=st_user.id, task_id=t10.task_id, submission_id=sub.submission_id,
+            answer_id=ans10.answer_id, mode=None, task_type=10, is_correct=False, timestamp=now,
+        ),
+        # Unlinked homework_manual (defensive check) must ALSO be excluded!
+        AnalyticsEvent(
+            user_id=st_user.id, task_id=t10.task_id, submission_id=None,
+            answer_id=None, mode='homework_manual', task_type=10, is_correct=False, timestamp=now,
+        ),
+        # Genuine unlinked trainer event (task_type intentionally wrong -> Tasks.task_number=2 wins!)
+        AnalyticsEvent(
+            user_id=st_user.id, task_id=t2.task_id, submission_id=None,
+            answer_id=None, mode='trainer', task_type=19, is_correct=False, timestamp=now,
+        ),
+    ])
+    db.session.commit()
+
+    _login(client, tutor)
+    r = client.get(f'/api/teacher/analytics/360?mode=custom&student_ids={st.student_id}&period=30d')
+    assert r.status_code == 200
+    matrix = r.get_json()['data']['task_matrix']
+    by_num = {row['task_number']: row for row in matrix}
+
+    # №10 must have ONLY 1 attempt (from Answer), 0 trainer attempts!
+    assert 10 in by_num
+    assert by_num[10]['total'] == 1
+    assert by_num[10]['correct'] == 0
+    assert by_num[10]['trainer_count'] == 0
+
+    # №2 must have 1 Answer (correct) + 1 genuine trainer event (incorrect) = 2 total, trainer_count=1
+    assert 2 in by_num
+    assert by_num[2]['total'] == 2
+    assert by_num[2]['correct'] == 1
+    assert by_num[2]['trainer_count'] == 1
+
+    # №19 must NOT exist (genuine trainer event used Tasks.task_number=2, not ev.task_type=19)
+    assert 19 not in by_num
+
+    # Matrix detail for №10: exact deep-link to at10 (NOT at1!), topic hint present, 0 trainer_events
+    ck = by_num[10]['course_key']
+    rd = client.get(
+        f'/api/teacher/analytics/matrix-detail?mode=custom&student_ids={st.student_id}'
+        f'&period=30d&course_key={ck}&task_number=10'
+    )
+    assert rd.status_code == 200
+    detail = rd.get_json()['data']
+    assert detail['summary']['indep_total'] == 1
+    assert detail['summary']['trainer_count'] == 0
+    assert detail['trainer_events'] == []
+    assert len(detail['independent']) == 1
+    item10 = detail['independent'][0]
+    assert item10['assignment_task_id'] == at10.assignment_task_id
+    assert f'assignment_task_id={at10.assignment_task_id}' in item10['link_url']
+    assert f'assignment_task_id={at1.assignment_task_id}' not in item10['link_url']
+    assert 'Математическое ожидание' in item10['task_topic']
+
+    # Direct navigation to exact deep-link opens workspace for at10
+    r_ws = client.get(item10['link_url'])
+    assert r_ws.status_code == 200
+
+    # Safety net: /submissions/<id>/grade?assignment_task_id=<at10> redirects to at10, not at1
+    r_red = client.get(f'/submissions/{sub.submission_id}/grade?assignment_task_id={at10.assignment_task_id}', follow_redirects=False)
+    assert r_red.status_code in (301, 302)
+    assert f'assignment_task_id={at10.assignment_task_id}' in (r_red.headers.get('Location') or '')

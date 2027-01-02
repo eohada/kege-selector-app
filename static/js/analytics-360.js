@@ -1,4 +1,4 @@
-/* BooStudy Analytics Center 360° (v3.50.3) — URL state sync, note/comment CRUD, retryable drill-down, expanded unified outcomes */
+/* BooStudy Analytics Center 360° (v3.50.4) — strict trainer dedup, exact task deep-links, topic hints */
 (function () {
   'use strict';
 
@@ -637,6 +637,7 @@
             '<div style="min-width:0;">' +
             '<div style="font-size:13px;font-weight:700;">' + esc(it.title) + '</div>' +
             '<div class="a360-list-meta">' + esc(it.work_type_label) + (it.student_name ? (' · ' + esc(it.student_name)) : '') + ' · ' + esc(it.date_label) + (it.task_id ? (' · task #' + it.task_id) : '') + '</div>' +
+            (it.task_topic ? ('<div class="a360-list-meta" style="color:#475569;margin-top:2px;">' + esc(it.task_topic) + '</div>') : '') +
             ((it.student_answer || it.correct_answer) ? ('<div class="a360-md-ans">Ответ: ' + esc(it.student_answer || '—') + ' · Эталон: ' + esc(it.correct_answer || '—') + '</div>') : '') +
             '</div>' +
             '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0;">' +
@@ -652,7 +653,8 @@
           d.active_assignments.map((it) => (
             '<div class="a360-md-row">' +
             '<div style="min-width:0;"><div style="font-size:13px;font-weight:700;">' + esc(it.title) + '</div>' +
-            '<div class="a360-list-meta">' + esc(it.work_type_label) + (it.student_name ? (' · ' + esc(it.student_name)) : '') + (it.is_deadline ? (' · дедлайн ' + esc(it.date_label)) : (' · ' + esc(it.date_label))) + (it.task_id ? (' · task #' + it.task_id) : '') + '</div></div>' +
+            '<div class="a360-list-meta">' + esc(it.work_type_label) + (it.student_name ? (' · ' + esc(it.student_name)) : '') + (it.is_deadline ? (' · дедлайн ' + esc(it.date_label)) : (' · ' + esc(it.date_label))) + (it.task_id ? (' · task #' + it.task_id) : '') + '</div>' +
+            (it.task_topic ? ('<div class="a360-list-meta" style="color:#475569;margin-top:2px;">' + esc(it.task_topic) + '</div>') : '') + '</div>' +
             '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0;">' +
             '<span class="a360-badge a360-badge-assigned">' + esc(it.status_label) + '</span>' +
             (it.link_url ? '<a class="a360-btn a360-btn-sm" href="' + esc(it.link_url) + '">Открыть</a>' : '') +
@@ -666,6 +668,7 @@
             '<div class="a360-md-row">' +
             '<div style="min-width:0;"><div style="font-size:13px;font-weight:700;">' + esc(it.topic) + '</div>' +
             '<div class="a360-list-meta">' + (it.student_name ? (esc(it.student_name) + ' · ') : '') + esc(it.date_label) + (it.task_id ? (' · task #' + it.task_id) : '') + '</div>' +
+            (it.task_topic ? ('<div class="a360-list-meta" style="color:#475569;margin-top:2px;">' + esc(it.task_topic) + '</div>') : '') +
             (it.teacher_comment ? ('<div style="font-size:12px;color:#475569;margin-top:3px;">' + esc(it.teacher_comment) + '</div>') : '') + '</div>' +
             '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0;">' +
             '<span class="a360-badge a360-badge-lesson">' + esc(it.status_label) + '</span>' +
@@ -679,6 +682,7 @@
           d.trainer_events.map((it) => (
             '<div class="a360-md-row"><div style="min-width:0;"><div style="font-size:13px;font-weight:600;">' + esc(it.source) + (it.task_id ? (' · task #' + it.task_id) : '') + '</div>' +
             '<div class="a360-list-meta">' + esc(it.date_label) + (it.time_spent_sec ? (' · ' + it.time_spent_sec + ' сек') : '') + '</div>' +
+            (it.task_topic ? ('<div class="a360-list-meta" style="color:#475569;margin-top:2px;">' + esc(it.task_topic) + '</div>') : '') +
             ((it.student_answer || it.correct_answer) ? ('<div class="a360-md-ans">Ответ: ' + esc(it.student_answer || '—') + (it.correct_answer ? (' · Эталон: ' + esc(it.correct_answer)) : '') + '</div>') : '') +
             '</div>' +
             '<span class="a360-badge ' + (it.is_correct ? 'a360-badge-strong' : 'a360-badge-gap') + '">' + esc(it.status_label) + '</span></div>'

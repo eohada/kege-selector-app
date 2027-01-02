@@ -6952,13 +6952,21 @@ def submission_grade_view(submission_id):
     # Редирект в BooStudy OS v3 (режим проверки), если явно не запрошен старый интерфейс
     if request.args.get('legacy') != '1':
         ordered_tasks = sorted(assignment.tasks or [], key=lambda t: (getattr(t, 'order_index', 0), t.assignment_task_id))
-        first_task = next((t for t in ordered_tasks if getattr(t, 'task', None) is not None), None)
-        if first_task:
+        requested_at_id = request.args.get('assignment_task_id', type=int)
+        target_task = None
+        if requested_at_id:
+            target_task = next(
+                (t for t in ordered_tasks if t.assignment_task_id == requested_at_id and getattr(t, 'task', None) is not None),
+                None,
+            )
+        if target_task is None:
+            target_task = next((t for t in ordered_tasks if getattr(t, 'task', None) is not None), None)
+        if target_task:
             return redirect(url_for(
                 'task_workspace.workspace_page',
                 context_type='submission_task',
                 context_id=submission.submission_id,
-                assignment_task_id=first_task.assignment_task_id,
+                assignment_task_id=target_task.assignment_task_id,
                 review=1,
             ))
     
