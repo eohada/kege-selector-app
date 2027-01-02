@@ -1644,16 +1644,68 @@
         if (btn) btn.disabled = false;
       }
     });
-    $('#os-finish')?.addEventListener('click', () => {const outcome=state.outcome||{};$('#os-outcome-completed').value=lines(outcome.completed);$('#os-outcome-repeat').value=lines(outcome.repeat);$('#os-outcome-homework').value=outcome.homework||$('#room-homework')?.value||'';$('#os-outcome-private-note').value=$('#room-teacher-note')?.value||state.teacher_private_note||'';setModalVisible($('#os-finish-modal'),true,$('#os-outcome-completed'))});
-    $('#os-finish-cancel')?.addEventListener('click', () => setModalVisible($('#os-finish-modal'),false));
+    const syncFinishChips = () => {
+      const mVal = $('#os-outcome-mastery')?.value || '';
+      const sVal = $('#os-outcome-score')?.value || '';
+      document.querySelectorAll('[data-finish-mastery]').forEach((b) => b.classList.toggle('is-active', b.dataset.finishMastery === mVal));
+      document.querySelectorAll('[data-finish-score]').forEach((b) => b.classList.toggle('is-active', sVal && Number(b.dataset.finishScore) === Number(sVal)));
+    };
+    document.querySelectorAll('[data-finish-mastery]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const inp = $('#os-outcome-mastery');
+        if (!inp) return;
+        inp.value = inp.value === btn.dataset.finishMastery ? '' : btn.dataset.finishMastery;
+        syncFinishChips();
+      });
+    });
+    document.querySelectorAll('[data-finish-score]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const inp = $('#os-outcome-score');
+        if (!inp) return;
+        inp.value = inp.value === btn.dataset.finishScore ? '' : btn.dataset.finishScore;
+        syncFinishChips();
+      });
+    });
+    $('#os-finish')?.addEventListener('click', () => {
+      const outcome = state.outcome || {};
+      if ($('#os-outcome-completed')) $('#os-outcome-completed').value = lines(outcome.completed);
+      if ($('#os-outcome-repeat')) $('#os-outcome-repeat').value = lines(outcome.repeat);
+      if ($('#os-outcome-homework')) $('#os-outcome-homework').value = outcome.homework || $('#room-homework')?.value || '';
+      if ($('#os-outcome-next-action')) $('#os-outcome-next-action').value = outcome.next_action || '';
+      if ($('#os-outcome-mastery')) $('#os-outcome-mastery').value = outcome.mastery || '';
+      if ($('#os-outcome-score')) $('#os-outcome-score').value = outcome.comprehension_score ? String(outcome.comprehension_score) : '';
+      if ($('#os-outcome-private-note')) $('#os-outcome-private-note').value = $('#room-teacher-note')?.value || state.teacher_private_note || '';
+      syncFinishChips();
+      document.documentElement.style.overflow = 'hidden';
+      document.body.style.overflow = 'hidden';
+      setModalVisible($('#os-finish-modal'), true, $('#os-outcome-completed'));
+    });
+    const closeFinishModal = () => {
+      document.documentElement.style.overflow = '';
+      document.body.style.overflow = '';
+      setModalVisible($('#os-finish-modal'), false);
+    };
+    $('#os-finish-cancel')?.addEventListener('click', closeFinishModal);
+    $('#os-finish-close-x')?.addEventListener('click', closeFinishModal);
+    $('#os-finish-modal')?.addEventListener('click', (e) => { if (e.target && e.target.id === 'os-finish-modal') closeFinishModal(); });
     $('#os-finish-confirm')?.addEventListener('click', async () => {
-      setModalVisible($('#os-finish-modal'),false);
-      const toList=value=>String(value||'').split(/\r?\n/).map(item=>item.trim()).filter(Boolean);
-      const outcome={completed:toList($('#os-outcome-completed')?.value),repeat:toList($('#os-outcome-repeat')?.value),homework:$('#os-outcome-homework')?.value||''};
-      const privateNote=$('#os-outcome-private-note')?.value||'';
-      if(privateNote!==String(state.teacher_private_note||'')){const noteSave=await save({teacher_private_note:privateNote});if(!noteSave?.success)return;}
-      const r = await post(`/lesson/${lessonId}/studio/finish`, {action:'save_outcome',outcome:{...outcome,private_note:privateNote}});
-      if(r.success){ toast('Педагогический итог сохранён'); state = r.state || state; render(); }
+      closeFinishModal();
+      const toList = value => String(value || '').split(/\r?\n/).map(item => item.trim()).filter(Boolean);
+      const outcome = {
+        completed: toList($('#os-outcome-completed')?.value),
+        repeat: toList($('#os-outcome-repeat')?.value),
+        homework: $('#os-outcome-homework')?.value || '',
+        next_action: $('#os-outcome-next-action')?.value || '',
+        mastery: $('#os-outcome-mastery')?.value || '',
+        comprehension_score: $('#os-outcome-score')?.value || '',
+      };
+      const privateNote = $('#os-outcome-private-note')?.value || '';
+      if (privateNote !== String(state.teacher_private_note || '')) {
+        const noteSave = await save({ teacher_private_note: privateNote });
+        if (!noteSave?.success) return;
+      }
+      const r = await post(`/lesson/${lessonId}/studio/finish`, { action: 'save_outcome', outcome: { ...outcome, private_note: privateNote } });
+      if (r.success) { toast('Единый итог урока сохранён'); state = r.state || state; render(); }
       else toast(r.error || 'Не удалось сохранить педагогический итог');
     });
     function bindAddTaskModal() {
@@ -1809,7 +1861,7 @@
     }
 
     bindAddTaskModal();
-    document.addEventListener('keydown',event=>{if(event.key==='Escape'){const finishModal=$('#os-finish-modal'),confirmModal=$('#room-confirm-modal'),addTaskModal=$('#room-add-task-modal');if(!finishModal?.classList.contains('hidden'))setModalVisible(finishModal,false);if(!confirmModal?.classList.contains('hidden'))$('#room-confirm-cancel')?.click();if(!addTaskModal?.classList.contains('hidden'))setModalVisible(addTaskModal,false);if(root.classList.contains('room-focus-mode'))$('#os-focus-toggle')?.click();return}const tag=document.activeElement?.tagName;if(['INPUT','TEXTAREA','SELECT'].includes(tag)||event.altKey||event.ctrlKey||event.metaKey)return;if(event.key==='1')activate('work');if(event.key==='2')activate('theory');if(event.key==='3')activate('board');if(event.key==='4')activate('materials');if(event.key.toLowerCase()==='v')setVideoOpen(!videoDock?.classList.contains('hidden'));if(event.key.toLowerCase()==='f'&&teacher)$('#os-follow')?.click()});
+    document.addEventListener('keydown',event=>{if(event.key==='Escape'){const finishModal=$('#os-finish-modal'),confirmModal=$('#room-confirm-modal'),addTaskModal=$('#room-add-task-modal');if(!finishModal?.classList.contains('hidden')){document.documentElement.style.overflow='';document.body.style.overflow='';setModalVisible(finishModal,false);}if(!confirmModal?.classList.contains('hidden'))$('#room-confirm-cancel')?.click();if(!addTaskModal?.classList.contains('hidden'))setModalVisible(addTaskModal,false);if(root.classList.contains('room-focus-mode'))$('#os-focus-toggle')?.click();return}const tag=document.activeElement?.tagName;if(['INPUT','TEXTAREA','SELECT'].includes(tag)||event.altKey||event.ctrlKey||event.metaKey)return;if(event.key==='1')activate('work');if(event.key==='2')activate('theory');if(event.key==='3')activate('board');if(event.key==='4')activate('materials');if(event.key.toLowerCase()==='v')setVideoOpen(!videoDock?.classList.contains('hidden'));if(event.key.toLowerCase()==='f'&&teacher)$('#os-follow')?.click()});
   }
 
   function handleLessonFinished(payload) {

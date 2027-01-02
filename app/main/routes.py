@@ -3700,12 +3700,12 @@ def api_teacher_analytics_checkpoint_item(checkpoint_id: int):
 @main_bp.route('/api/teacher/analytics/notes/private', methods=['POST'])
 @login_required
 def api_teacher_analytics_private_note():
-    """Сохранить приватную заметку преподавателя по ученику (НИКОГДА не уходит родителям)."""
+    """Создать новую отдельную приватную заметку преподавателя по ученику (НИКОГДА не уходит родителям)."""
     active_role = get_active_role()
     if active_role in ('student', 'parent'):
         return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
 
-    from core.db_models import TeacherStudentNote
+    from core.db_models import TeacherStudentNoteItem
     data = request.get_json(silent=True) or {}
     try:
         student_id = int(data.get('student_id') or 0)
@@ -3718,14 +3718,112 @@ def api_teacher_analytics_private_note():
     if not text:
         return jsonify({'success': False, 'error': 'Введите текст заметки'}), 400
 
-    row = TeacherStudentNote.query.filter_by(teacher_id=current_user.id, student_id=student_id).first()
-    if row:
-        row.notes = text
-    else:
-        row = TeacherStudentNote(teacher_id=current_user.id, student_id=student_id, notes=text)
-        db.session.add(row)
+    row = TeacherStudentNoteItem(teacher_id=current_user.id, student_id=student_id, body=text)
+    db.session.add(row)
     db.session.commit()
-    return jsonify({'success': True, 'id': row.id, 'student_id': student_id, 'body': row.notes}), 200
+    return jsonify({'success': True, 'id': f'item-{row.id}', 'raw_id': row.id, 'student_id': student_id, 'body': row.body}), 201
+
+
+@main_bp.route('/api/teacher/analytics/notes/private/<note_key>', methods=['PATCH', 'DELETE'])
+@login_required
+def api_teacher_analytics_private_note_item(note_key: str):
+    """Редактировать или удалить приватную заметку преподавателя (поддержка item-N, pair-N, legacy-N)."""
+    active_role = get_active_role()
+    if active_role in ('student', 'parent'):
+        return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+
+    from core.db_models import TeacherStudentNote, TeacherStudentNoteItem, utc_now
+    from app.utils.relationship_scope import is_creator_or_admin
+    admin = is_creator_or_admin(current_user)
+    key = (note_key or '').strip()
+
+    if key.startswith('pair-') and key[5:].isdigit():
+        row = db.session.get(TeacherStudentNote, int(key[5:]))
+        if not row:
+            return jsonify({'success': False, 'error': 'Заметка не найдена'}), 404
+        if not admin and (row.teacher_id != current_user.id or not _analytics_can_access_student_pk(current_user, int(row.student_id))):
+            return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+        if request.method == 'DELETE':
+            row.notes = ''
+            db.session.commit()
+            return jsonify({'success': True, 'deleted': True, 'id': key}), 200
+        text = str((request.get_json(silent=True) or {}).get('body') or '').strip()[:5000]
+        if not text:
+            return jsonify({'success': False, 'error': 'Введите текст заметки'}), 400
+        row.notes = text
+        db.session.commit()
+        return jsonify({'success': True, 'id': key, 'body': row.notes}), 200
+
+    if key.startswith('legacy-') and key[7:].isdigit():
+        st = db.session.get(Student, int(key[7:]))
+        if not st:
+            return jsonify({'success': False, 'error': 'Заметка не найдена'}), 404
+        if not admin and not _analytics_can_access_student_pk(current_user, int(st.student_id)):
+            return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+        if request.method == 'DELETE':
+            st.notes = None
+            db.session.commit()
+            return jsonify({'success': True, 'deleted': True, 'id': key}), 200
+        text = str((request.get_json(silent=True) or {}).get('body') or '').strip()[:5000]
+        if not text:
+            return jsonify({'success': False, 'error': 'Введите текст заметки'}), 400
+        st.notes = text
+        db.session.commit()
+        return jsonify({'success': True, 'id': key, 'body': st.notes}), 200
+
+    raw_id_str = key[5:] if key.startswith('item-') else key
+    if not raw_id_str.isdigit():
+        return jsonify({'success': False, 'error': 'Некорректный идентификатор заметки'}), 400
+    item = db.session.get(TeacherStudentNoteItem, int(raw_id_str))
+    if not item or item.deleted_at is not None:
+        return jsonify({'success': False, 'error': 'Заметка не найдена'}), 404
+    if not admin and (item.teacher_id != current_user.id or not _analytics_can_access_student_pk(current_user, int(item.student_id))):
+        return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+
+    if request.method == 'DELETE':
+        item.deleted_at = utc_now()
+        db.session.commit()
+        return jsonify({'success': True, 'deleted': True, 'id': f'item-{item.id}'}), 200
+
+    text = str((request.get_json(silent=True) or {}).get('body') or '').strip()[:5000]
+    if not text:
+        return jsonify({'success': False, 'error': 'Введите текст заметки'}), 400
+    item.body = text
+    item.updated_at = utc_now()
+    db.session.commit()
+    return jsonify({'success': True, 'id': f'item-{item.id}', 'body': item.body}), 200
+
+
+@main_bp.route('/api/teacher/analytics/notes/family/<int:comment_id>', methods=['PATCH', 'DELETE'])
+@login_required
+def api_teacher_analytics_family_note_item(comment_id: int):
+    """Редактировать или отозвать публичный комментарий семье (RBAC: только автор или admin)."""
+    active_role = get_active_role()
+    if active_role in ('student', 'parent'):
+        return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+
+    from app.family_comments import FamilyLearningComment
+    from core.db_models import utc_now
+    from app.utils.relationship_scope import is_creator_or_admin
+
+    comment = db.session.get(FamilyLearningComment, int(comment_id))
+    if not comment or comment.revoked_at is not None:
+        return jsonify({'success': False, 'error': 'Комментарий не найден'}), 404
+    if not is_creator_or_admin(current_user):
+        if comment.author_id != current_user.id or not _analytics_can_access_student_pk(current_user, int(comment.student_id)):
+            return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+
+    if request.method == 'DELETE':
+        comment.revoked_at = utc_now()
+        db.session.commit()
+        return jsonify({'success': True, 'revoked': True, 'id': comment.id}), 200
+
+    text = str((request.get_json(silent=True) or {}).get('body') or '').strip()[:2000]
+    if not text:
+        return jsonify({'success': False, 'error': 'Введите текст комментария'}), 400
+    comment.body = text
+    db.session.commit()
+    return jsonify({'success': True, 'id': comment.id, 'body': comment.body}), 200
 
 
 @main_bp.route('/api/teacher/analytics/notes/family', methods=['POST'])
@@ -3765,15 +3863,13 @@ def api_teacher_analytics_family_comment():
 @main_bp.route('/api/teacher/analytics/lessons/<int:lesson_id>/outcome', methods=['POST'])
 @login_required
 def api_teacher_analytics_lesson_outcome_save(lesson_id: int):
-    """Единое сохранение итога урока из Drawer'а Аналитики 360° (синхронно с lesson_studio_finish)."""
+    """Единое расширенное сохранение итога урока из Drawer'а Аналитики 360° (синхронно с lesson_studio_finish)."""
     active_role = get_active_role()
     if active_role in ('student', 'parent'):
         return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
 
-    from sqlalchemy.orm.attributes import flag_modified
-    from core.db_models import LessonOutcome
+    from app.lessons.outcome_service import save_unified_lesson_outcome
     from app.utils.relationship_scope import is_creator_or_admin
-    from app.analytics.teacher_analytics_360 import _strip_outcome_block_from_notes
 
     lesson = db.session.get(Lesson, int(lesson_id))
     if not lesson:
@@ -3785,69 +3881,13 @@ def api_teacher_analytics_lesson_outcome_save(lesson_id: int):
             return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
 
     data = request.get_json(silent=True) or {}
-
-    def _to_list(val):
-        if val is None:
-            return None
-        if isinstance(val, list):
-            return [str(x).strip()[:500] for x in val if str(x).strip()][:30]
-        return [x.strip()[:500] for x in str(val).replace('\n', ';').replace(',', ';').split(';') if x.strip()][:30]
-
-    completed = _to_list(data['completed']) if 'completed' in data else (_to_list(data['covered']) if 'covered' in data else None)
-    repeat = _to_list(data['repeat']) if 'repeat' in data else None
-    homework = str(data.get('homework') or '').strip()[:10000] if 'homework' in data else None
-    private_note = (
-        str(data.get('private_note') or '').strip()[:10000]
-        if 'private_note' in data
-        else (str(data.get('teacher_note') or '').strip()[:10000] if 'teacher_note' in data else None)
+    outcome, _st_outcome, _pub_text = save_unified_lesson_outcome(
+        lesson,
+        data,
+        actor_user_id=current_user.id,
+        save_content_snapshot=False,
+        deduplicate_notes=True,
     )
-
-    summaries = dict(lesson.review_summaries) if isinstance(lesson.review_summaries, dict) else {}
-    studio = dict(summaries.get('_studio')) if isinstance(summaries.get('_studio'), dict) else {}
-    st_outcome = dict(studio.get('outcome')) if isinstance(studio.get('outcome'), dict) else {}
-
-    if completed is not None:
-        st_outcome['completed'] = completed
-    if repeat is not None:
-        st_outcome['repeat'] = repeat
-    if homework is not None:
-        st_outcome['homework'] = homework
-        lesson.homework = homework or lesson.homework
-    if completed is not None or repeat is not None or homework is not None:
-        st_outcome['published'] = bool(st_outcome.get('completed') or st_outcome.get('repeat') or st_outcome.get('homework'))
-    studio['outcome'] = st_outcome
-    if private_note is not None:
-        studio['teacher_private_note'] = private_note
-    summaries['_studio'] = studio
-    lesson.review_summaries = summaries
-    flag_modified(lesson, 'review_summaries')
-
-    base_notes = _strip_outcome_block_from_notes(str(data.get('lesson_notes')) if 'lesson_notes' in data else (lesson.notes or ''))
-    comp_now = st_outcome.get('completed') or []
-    rep_now = st_outcome.get('repeat') or []
-    hw_now = (st_outcome.get('homework') or '').strip()
-    if comp_now or rep_now or hw_now:
-        block = '\n'.join(part for part in (
-            'Итог индивидуального урока:',
-            ('Освоено: ' + '; '.join(comp_now)) if comp_now else '',
-            ('Повторить: ' + '; '.join(rep_now)) if rep_now else '',
-            ('Домашнее задание: ' + hw_now) if hw_now else '',
-        ) if part)
-        lesson.notes = (base_notes + '\n\n' + block).strip() if base_notes else block
-    else:
-        lesson.notes = base_notes or None
-
-    outcome = LessonOutcome.query.filter_by(lesson_id=lesson.lesson_id).first()
-    if not outcome:
-        outcome = LessonOutcome(lesson_id=lesson.lesson_id, created_by_user_id=current_user.id)
-        db.session.add(outcome)
-    if completed is not None:
-        outcome.covered = completed
-    if homework is not None:
-        outcome.homework_assigned = bool(homework)
-    if private_note is not None:
-        outcome.teacher_note = private_note or None
-
     db.session.commit()
     return jsonify({
         'success': True,

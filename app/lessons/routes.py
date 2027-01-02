@@ -1267,49 +1267,34 @@ def lesson_studio_finish(lesson_id: int):
     if action != 'save_outcome':
         return jsonify({'success': False, 'error': 'Выберите действие: закрыть работу в комнате или отдельно сохранить педагогический итог.'}), 400
 
+    from app.lessons.outcome_service import save_unified_lesson_outcome
     outcome = payload.get('outcome') if isinstance(payload.get('outcome'), dict) else {}
     completed = [str(item).strip()[:500] for item in (outcome.get('completed') or []) if str(item).strip()][:30]
     repeat = [str(item).strip()[:500] for item in (outcome.get('repeat') or []) if str(item).strip()][:30]
     homework = str(outcome.get('homework') or '').strip()[:10_000]
+    next_action = str(outcome.get('next_action') or '').strip()[:300]
+    mastery = str(outcome.get('mastery') or '').strip()
+    comprehension_score = outcome.get('comprehension_score')
     private_note = str(outcome.get('private_note') or '').strip()[:10_000]
-    if not (completed or repeat or homework):
-        return jsonify({'success': False, 'error': 'Педагогический итог пуст. Заполните освоенные темы, вопросы для повтора или домашнее задание.'}), 400
-    state['outcome'] = {
-        'completed': completed,
-        'repeat': repeat,
-        'homework': homework,
-        'published': True,
-    }
-    if private_note:
-        state['teacher_private_note'] = private_note
-    lesson.homework = homework or lesson.homework
-    outcome_text = '\n'.join(
-        part for part in (
-            'Итог индивидуального урока:',
-            ('Освоено: ' + '; '.join(completed)) if completed else '',
-            ('Повторить: ' + '; '.join(repeat)) if repeat else '',
-            ('Домашнее задание: ' + homework) if homework else '',
-        ) if part
+    if not (completed or repeat or homework or next_action or mastery or comprehension_score):
+        return jsonify({'success': False, 'error': 'Педагогический итог пуст. Заполните освоенные темы, вопросы для повтора, ДЗ или оценку усвоения.'}), 400
+
+    structured_outcome, st_outcome, outcome_text = save_unified_lesson_outcome(
+        lesson,
+        {
+            'completed': completed,
+            'repeat': repeat,
+            'homework': homework,
+            'next_action': next_action,
+            'mastery': mastery,
+            'comprehension_score': comprehension_score,
+            'private_note': private_note,
+        },
+        actor_user_id=actor_id,
+        save_content_snapshot=True,
+        deduplicate_notes=True,
     )
-    if outcome_text and outcome_text not in (lesson.notes or ''):
-        lesson.notes = ((lesson.notes or '').rstrip() + '\n\n' + outcome_text).strip()
-    structured_outcome = LessonOutcome.query.filter_by(lesson_id=lesson.lesson_id).first()
-    if not structured_outcome:
-        structured_outcome = LessonOutcome(lesson_id=lesson.lesson_id, created_by_user_id=actor_id)
-        db.session.add(structured_outcome)
-    structured_outcome.homework_assigned = bool(homework)
-    structured_outcome.teacher_note = private_note or None
-    # Сохраняем именно тот контент и набор материалов, который был доступен
-    # на момент завершения: будущие изменения живых ссылок не меняют историю.
-    structured_outcome.content_snapshot = {
-        'topic': lesson.topic,
-        'content': lesson.content,
-        'content_blocks': lesson.content_blocks,
-        'materials': lesson.materials,
-        'review_summaries': lesson.review_summaries,
-        'task_ids': [item.task_id for item in lesson.homework_tasks],
-    }
-    db.session.flush()
+    state = _lesson_studio_state(lesson)
     record_lesson_outcome_saved(
         lesson, structured_outcome.outcome_id,
         actor_user_id=actor_id,

@@ -1,4 +1,4 @@
-/* BooStudy Analytics Center 360° (v3.50.2) — subject-split matrix, drill-down drawer, honest classwork, unified outcomes */
+/* BooStudy Analytics Center 360° (v3.50.3) — URL state sync, note/comment CRUD, retryable drill-down, expanded unified outcomes */
 (function () {
   'use strict';
 
@@ -29,6 +29,12 @@
     'exam': 'Пробники',
   };
 
+  const VALID_TABS = ['summary', 'matrix', 'checkpoints', 'lessons', 'dossier'];
+  const urlInit = new URLSearchParams(window.location.search || '');
+  const initTab = VALID_TABS.includes(urlInit.get('tab')) ? urlInit.get('tab') : 'summary';
+  const initLessonFilter = urlInit.get('lesson_filter') || 'all';
+  const initMatrixFilter = urlInit.get('matrix_filter') || 'all';
+
   const state = {
     mode: data.mode || 'all',
     groupId: data.selected_group_id || null,
@@ -38,17 +44,41 @@
     dateTo: data.date_to || '',
     workType: data.work_type || 'all',
     courseKey: data.course_key || 'all',
-    activeTab: 'summary',
-    matrixFilter: 'all',
-    lessonsFilter: 'all',
+    activeTab: initTab,
+    matrixFilter: initMatrixFilter,
+    lessonsFilter: initLessonFilter,
     lessonsSearch: '',
     studentSearch: '',
     editingCheckpointId: null,
-    pendingDeleteCheckpointId: null,
+    editingNoteId: null,
+    editingFamilyCommentId: null,
+    pendingConfirm: null,
     activeLessonId: null,
     lastParentReport: null,
     openOverlays: new Set(),
   };
+
+  function syncUrlState() {
+    try {
+      const p = new URLSearchParams();
+      if (state.activeTab && state.activeTab !== 'summary') p.set('tab', state.activeTab);
+      if (state.mode && state.mode !== 'all') p.set('mode', state.mode);
+      if (state.mode === 'group' && state.groupId) p.set('group_id', String(state.groupId));
+      if (state.mode === 'custom' && state.studentIds.length > 0) p.set('student_ids', state.studentIds.join(','));
+      if (state.period && state.period !== '30d') p.set('period', state.period);
+      if (state.period === 'custom') {
+        if (state.dateFrom) p.set('date_from', state.dateFrom);
+        if (state.dateTo) p.set('date_to', state.dateTo);
+      }
+      if (state.workType && state.workType !== 'all') p.set('work_type', state.workType);
+      if (state.courseKey && state.courseKey !== 'all') p.set('course_key', state.courseKey);
+      if (state.lessonsFilter && state.lessonsFilter !== 'all') p.set('lesson_filter', state.lessonsFilter);
+      if (state.matrixFilter && state.matrixFilter !== 'all') p.set('matrix_filter', state.matrixFilter);
+      const qs = p.toString();
+      const nextUrl = window.location.pathname + (qs ? ('?' + qs) : '') + (window.location.hash || '');
+      window.history.replaceState(null, '', nextUrl);
+    } catch (_) { /* ignore history errors */ }
+  }
 
   const shell = document.getElementById('a360-shell');
   const csrfToken = () => {
@@ -125,6 +155,7 @@
 
   async function refreshData() {
     if (!shell) return;
+    const savedY = window.scrollY;
     shell.classList.add('is-loading');
     try {
       const resp = await fetch('/api/teacher/analytics/360?' + buildQueryParams().toString(), {
@@ -146,9 +177,15 @@
       state.workType = data.work_type || 'all';
       state.courseKey = data.course_key || 'all';
       renderAll();
+      syncUrlState();
       if (state.activeLessonId && state.openOverlays.has('a360-lesson-drawer')) {
         renderLessonDrawerContent(state.activeLessonId);
       }
+      requestAnimationFrame(() => {
+        if (!window.BooModalScrollLock || !window.BooModalScrollLock.isLocked()) {
+          window.scrollTo(0, savedY);
+        }
+      });
     } catch (err) {
       toast('Ошибка сети при загрузке аналитики', 'error');
     } finally {
@@ -523,6 +560,7 @@
       return;
     }
     tbody.innerHTML = rows.map((r) => {
+      const trainerBadge = r.trainer_count > 0 ? '<span class="a360-trainer-tag">Тренажёр: ' + r.trainer_count + '</span>' : '';
       const ratioTxt = r.total > 0 ? (r.correct + ' / ' + r.total) : '—';
       const pctCell = r.total > 0 ? cellHtml({ total: r.total, correct: r.correct, pct: Math.round(r.pct) }) : '<span class="a360-cell-pct a360-cell-none">—</span>';
       const lrTxt = r.lesson_review_count > 0 ? ('<span class="a360-cw-chip">' + r.lesson_review_count + ' зад.</span>') : '—';
@@ -533,7 +571,7 @@
       const bt = r.by_type || {};
       return (
         '<tr class="is-clickable" data-open-matrix-row="' + r.task_number + '" data-course-key="' + esc(r.course_key) + '">' +
-        '<td><strong>' + esc(r.label) + '</strong></td>' +
+        '<td><strong>' + esc(r.label) + '</strong>' + trainerBadge + '</td>' +
         '<td><span class="a360-badge a360-badge-course">' + esc(r.course_label) + '</span></td>' +
         '<td>' + ratioTxt + '</td>' +
         '<td>' + pctCell + '</td>' +
@@ -572,7 +610,8 @@
       const resp = await fetch('/api/teacher/analytics/matrix-detail?' + p.toString(), { credentials: 'same-origin' });
       const json = await resp.json();
       if (!resp.ok || !json.success) {
-        bodyEl.innerHTML = '<div class="a360-empty">' + esc(json.error || 'Не удалось загрузить детали') + '</div>';
+        bodyEl.innerHTML = '<div class="a360-empty"><i class="ph ph-warning-circle"></i><span>' + esc(json.error || 'Не удалось загрузить детали') + '</span>' +
+          '<button type="button" class="a360-btn a360-btn-sm a360-btn-soft" style="margin-top:8px;" data-open-matrix-row="' + taskNumber + '" data-course-key="' + esc(courseKey || 'all') + '">Повторить</button></div>';
         return;
       }
       const d = json.data;
@@ -638,15 +677,18 @@
       const evHtml = (d.trainer_events && d.trainer_events.length)
         ? ('<div class="a360-drawer-section"><h4><i class="ph-bold ph-lightning"></i><span>Тренажёр / события (' + d.trainer_events.length + ')</span></h4>' +
           d.trainer_events.map((it) => (
-            '<div class="a360-md-row"><div><div style="font-size:13px;font-weight:600;">' + esc(it.source) + (it.task_id ? (' · task #' + it.task_id) : '') + '</div>' +
-            '<div class="a360-list-meta">' + esc(it.date_label) + '</div></div>' +
+            '<div class="a360-md-row"><div style="min-width:0;"><div style="font-size:13px;font-weight:600;">' + esc(it.source) + (it.task_id ? (' · task #' + it.task_id) : '') + '</div>' +
+            '<div class="a360-list-meta">' + esc(it.date_label) + (it.time_spent_sec ? (' · ' + it.time_spent_sec + ' сек') : '') + '</div>' +
+            ((it.student_answer || it.correct_answer) ? ('<div class="a360-md-ans">Ответ: ' + esc(it.student_answer || '—') + (it.correct_answer ? (' · Эталон: ' + esc(it.correct_answer)) : '') + '</div>') : '') +
+            '</div>' +
             '<span class="a360-badge ' + (it.is_correct ? 'a360-badge-strong' : 'a360-badge-gap') + '">' + esc(it.status_label) + '</span></div>'
           )).join('') + '</div>')
         : '';
 
       bodyEl.innerHTML = sumCards + indepHtml + activeHtml + lrHtml + evHtml;
     } catch (e) {
-      bodyEl.innerHTML = '<div class="a360-empty">Ошибка сети при загрузке разбора</div>';
+      bodyEl.innerHTML = '<div class="a360-empty"><i class="ph ph-wifi-slash"></i><span>Не удалось загрузить детали</span>' +
+        '<button type="button" class="a360-btn a360-btn-sm a360-btn-soft" style="margin-top:8px;" data-open-matrix-row="' + taskNumber + '" data-course-key="' + esc(courseKey || 'all') + '">Повторить</button></div>';
     }
   }
 
@@ -773,45 +815,64 @@
     ) : '';
 
     const currentRows = [];
-    if (od.completed_text) currentRows.push('<div class="a360-outcome-row"><div><strong>Освоено:</strong> ' + esc(od.completed_text) + '</div>' + visFamily + '</div>');
-    if (od.repeat_text) currentRows.push('<div class="a360-outcome-row"><div><strong>Повторить:</strong> ' + esc(od.repeat_text) + '</div>' + visFamily + '</div>');
-    if (od.homework) currentRows.push('<div class="a360-outcome-row"><div><strong>Домашнее задание:</strong> ' + esc(od.homework) + '</div>' + visFamily + '</div>');
+    const oRow = (label, val, badge) =>
+      '<div class="a360-outcome-row"><div class="a360-outcome-field"><span class="a360-outcome-lbl">' + esc(label) + '</span><div class="a360-outcome-val">' + esc(val) + '</div></div>' + badge + '</div>';
+
+    if (od.completed_text) currentRows.push(oRow('Освоено', od.completed_text, visFamily));
+    if (od.repeat_text) currentRows.push(oRow('Повторить', od.repeat_text, visFamily));
+    if (od.homework) currentRows.push(oRow('Домашнее задание', od.homework, visFamily));
+    if (od.next_action) currentRows.push(oRow('Следующий шаг', od.next_action, visFamily));
+    if (od.mastery_label || od.comprehension_score) {
+      const mVal = [od.mastery_label, od.comprehension_score ? ('Понимание ' + od.comprehension_score + '/5') : ''].filter(Boolean).join(' · ');
+      currentRows.push(oRow('Усвоение материала', mVal, visFamily));
+    }
     if (od.homework_result_percent !== null && od.homework_result_percent !== undefined) {
-      currentRows.push('<div class="a360-outcome-row"><div><strong>Результат ДЗ на уроке:</strong> ' + od.homework_result_percent + '%</div>' + visFamily + '</div>');
+      currentRows.push(oRow('Результат ДЗ на уроке', od.homework_result_percent + '%', visFamily));
     }
-    if (od.review_summary_text) {
-      currentRows.push('<div class="a360-outcome-row"><div><strong>Сводка:</strong> ' + esc(od.review_summary_text) + '</div>' + visPrivate + '</div>');
-    }
-    if (od.private_note) {
-      currentRows.push('<div class="a360-outcome-row"><div><strong>Личная заметка:</strong> ' + esc(od.private_note) + '</div>' + visPrivate + '</div>');
-    }
-    if (od.lesson_notes) {
-      currentRows.push('<div class="a360-outcome-row"><div><strong>Заметки урока:</strong> ' + esc(od.lesson_notes) + '</div>' + visPrivate + '</div>');
-    }
-    if (od.homework_result_notes) {
-      currentRows.push('<div class="a360-outcome-row"><div><strong>Проверка ДЗ:</strong> ' + esc(od.homework_result_notes) + '</div>' + visPrivate + '</div>');
-    }
+    if (od.review_summary_text) currentRows.push(oRow('Сводка', od.review_summary_text, visPrivate));
+    if (od.private_note) currentRows.push(oRow('Личная заметка', od.private_note, visPrivate));
+    if (od.lesson_notes) currentRows.push(oRow('Заметки урока', od.lesson_notes, visPrivate));
+    if (od.homework_result_notes) currentRows.push(oRow('Проверка ДЗ', od.homework_result_notes, visPrivate));
     if (od.family_comments && od.family_comments.length) {
-      od.family_comments.forEach((fc) => {
-        currentRows.push('<div class="a360-outcome-row"><div><strong>Комментарий семье:</strong> ' + esc(fc.body) + '</div>' + visFamily + '</div>');
-      });
+      od.family_comments.forEach((fc) => currentRows.push(oRow('Комментарий семье', fc.body, visFamily)));
     }
 
     const summaryBlock = '<div class="a360-drawer-section"><h4><i class="ph-bold ph-notebook"></i><span>Текущий итог урока</span></h4>' +
       (currentRows.length ? currentRows.join('') : '<div class="a360-list-meta">Итог урока ещё не заполнен — заполните единый формат ниже.</div>') + '</div>';
 
+    const mCur = od.mastery || '';
+    const csCur = od.comprehension_score || '';
+    const masteryChips = [
+      ['confident', 'Уверенно'],
+      ['in_progress', 'В процессе'],
+      ['needs_practice', 'Нужна практика'],
+    ].map(([k, lbl]) =>
+      '<button type="button" class="a360-choice-chip' + (mCur === k ? ' is-active' : '') + '" data-drw-mastery="' + k + '">' + lbl + '</button>'
+    ).join('');
+    const scoreChips = [1, 2, 3, 4, 5].map((n) =>
+      '<button type="button" class="a360-choice-chip is-score' + (Number(csCur) === n ? ' is-active' : '') + '" data-drw-score="' + n + '">' + n + '</button>'
+    ).join('');
+
     const editForm =
       '<div class="a360-drawer-section"><h4><i class="ph-bold ph-pencil-simple"></i><span>Единый итог урока</span></h4>' +
-      '<div class="a360-list-meta" style="margin-bottom:8px;">Тот же формат, что и при завершении урока в комнате — без дублирования.</div>' +
+      '<div class="a360-list-meta" style="margin-bottom:9px;">Синхронно с окном завершения урока в комнате — без дублирования.</div>' +
       '<div style="display:flex;flex-direction:column;gap:10px;">' +
       '<div class="a360-field"><label style="display:flex;justify-content:space-between;align-items:center;gap:6px;" for="drw-completed"><span>Освоено (через «;» или с новой строки)</span>' + visFamily + '</label>' +
-      '<textarea id="drw-completed" class="a360-textarea" style="min-height:60px;" placeholder="Правило произведения; задачи №8">' + esc(od.completed_text || '') + '</textarea></div>' +
+      '<textarea id="drw-completed" class="a360-textarea" style="min-height:56px;" placeholder="Правило произведения; задачи №8">' + esc(od.completed_text || '') + '</textarea></div>' +
       '<div class="a360-field"><label style="display:flex;justify-content:space-between;align-items:center;gap:6px;" for="drw-repeat"><span>Повторить</span>' + visFamily + '</label>' +
-      '<textarea id="drw-repeat" class="a360-textarea" style="min-height:54px;" placeholder="Условия с ограничениями; перестановки">' + esc(od.repeat_text || '') + '</textarea></div>' +
+      '<textarea id="drw-repeat" class="a360-textarea" style="min-height:50px;" placeholder="Условия с ограничениями; перестановки">' + esc(od.repeat_text || '') + '</textarea></div>' +
       '<div class="a360-field"><label style="display:flex;justify-content:space-between;align-items:center;gap:6px;" for="drw-homework"><span>Домашнее задание</span>' + visFamily + '</label>' +
-      '<textarea id="drw-homework" class="a360-textarea" style="min-height:54px;" placeholder="Решить вариант №5...">' + esc(od.homework || '') + '</textarea></div>' +
+      '<textarea id="drw-homework" class="a360-textarea" style="min-height:50px;" placeholder="Решить вариант №5...">' + esc(od.homework || '') + '</textarea></div>' +
+      '<div class="a360-field"><label style="display:flex;justify-content:space-between;align-items:center;gap:6px;" for="drw-next-action"><span>Следующий шаг / рекомендация</span>' + visFamily + '</label>' +
+      '<input id="drw-next-action" class="a360-input" value="' + esc(od.next_action || '') + '" placeholder="Закрепить №8 в тренажёре и перейти к №11"></div>' +
+      '<div class="a360-field"><label style="display:flex;justify-content:space-between;align-items:center;gap:6px;"><span>Степень усвоения</span>' + visFamily + '</label>' +
+      '<input type="hidden" id="drw-mastery-val" value="' + esc(mCur) + '">' +
+      '<div class="a360-chip-group">' + masteryChips + '</div></div>' +
+      '<div class="a360-field"><label style="display:flex;justify-content:space-between;align-items:center;gap:6px;"><span>Понимание материала (1–5)</span>' + visFamily + '</label>' +
+      '<input type="hidden" id="drw-score-val" value="' + esc(csCur) + '">' +
+      '<div class="a360-chip-group">' + scoreChips + '</div></div>' +
       '<div class="a360-field"><label style="display:flex;justify-content:space-between;align-items:center;gap:6px;" for="drw-private-note"><span>Личная заметка преподавателя</span>' + visPrivate + '</label>' +
-      '<textarea id="drw-private-note" class="a360-textarea" style="min-height:60px;" placeholder="Рабочие наблюдения, которые видит только преподаватель...">' + esc(od.private_note || '') + '</textarea></div>' +
+      '<textarea id="drw-private-note" class="a360-textarea" style="min-height:56px;" placeholder="Рабочие наблюдения, которые видит только преподаватель...">' + esc(od.private_note || '') + '</textarea></div>' +
       '</div></div>';
 
     body.innerHTML = reschBlock + cwBlock + summaryBlock + editForm;
@@ -823,6 +884,9 @@
       completed: document.getElementById('drw-completed')?.value || '',
       repeat: document.getElementById('drw-repeat')?.value || '',
       homework: document.getElementById('drw-homework')?.value || '',
+      next_action: document.getElementById('drw-next-action')?.value || '',
+      mastery: document.getElementById('drw-mastery-val')?.value || '',
+      comprehension_score: document.getElementById('drw-score-val')?.value || '',
       private_note: document.getElementById('drw-private-note')?.value || '',
     };
     try {
@@ -853,24 +917,60 @@
     if (privList) {
       const notes = data.private_notes || [];
       privList.innerHTML = notes.length
-        ? notes.map((n) => (
-          '<div class="a360-note-item">' +
-          '<div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;" class="a360-list-meta">' +
-          '<span><strong>' + esc(n.student_name) + '</strong> · ' + esc(n.updated_at) + '</span>' +
-          '<span class="a360-badge a360-badge-muted">' + esc(n.source_label || 'Заметка') + '</span></div>' +
-          '<div>' + esc(n.body) + '</div></div>'
-        )).join('')
+        ? notes.map((n) => {
+          const isEditing = state.editingNoteId === String(n.id);
+          const actions = n.can_edit ? (
+            '<span class="a360-note-actions">' +
+            '<button type="button" class="a360-note-icon-btn" data-edit-note="' + esc(n.id) + '" aria-label="Редактировать"><i class="ph ph-pencil-simple"></i></button>' +
+            '<button type="button" class="a360-note-icon-btn is-danger" data-del-note="' + esc(n.id) + '" aria-label="Удалить"><i class="ph ph-trash"></i></button>' +
+            '</span>'
+          ) : '';
+          const bodyHtml = isEditing
+            ? ('<div class="a360-note-edit-box">' +
+              '<textarea class="a360-textarea" data-note-edit-input="' + esc(n.id) + '">' + esc(n.body) + '</textarea>' +
+              '<div style="display:flex;gap:6px;justify-content:flex-end;">' +
+              '<button type="button" class="a360-btn a360-btn-sm" data-cancel-note-edit="1">Отмена</button>' +
+              '<button type="button" class="a360-btn a360-btn-sm a360-btn-primary" data-save-note-edit="' + esc(n.id) + '">Сохранить</button>' +
+              '</div></div>')
+            : ('<div style="white-space:pre-wrap;">' + esc(n.body) + '</div>');
+          return (
+            '<div class="a360-note-item" data-note-card="' + esc(n.id) + '">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;" class="a360-list-meta">' +
+            '<span><strong>' + esc(n.student_name) + '</strong> · ' + esc(n.updated_at) + '</span>' +
+            '<span style="display:inline-flex;align-items:center;gap:4px;">' +
+            '<span class="a360-badge a360-badge-muted">' + esc(n.source_label || 'Заметка') + '</span>' + actions + '</span></div>' +
+            bodyHtml + '</div>'
+          );
+        }).join('')
         : '<div class="a360-empty"><i class="ph ph-lock-simple"></i><span>Личных заметок пока нет</span></div>';
     }
 
     if (famList) {
       const fcs = data.family_comments || [];
       famList.innerHTML = fcs.length
-        ? fcs.map((c) => (
-          '<div class="a360-note-item">' +
-          '<div class="a360-list-meta"><strong>' + esc(c.author_name) + '</strong> · ' + esc(c.created_at) + '</div>' +
-          '<div>' + esc(c.body) + '</div></div>'
-        )).join('')
+        ? fcs.map((c) => {
+          const isEditing = state.editingFamilyCommentId === Number(c.id);
+          const actions = c.can_edit ? (
+            '<span class="a360-note-actions">' +
+            '<button type="button" class="a360-note-icon-btn" data-edit-fam="' + c.id + '" aria-label="Редактировать"><i class="ph ph-pencil-simple"></i></button>' +
+            '<button type="button" class="a360-note-icon-btn is-danger" data-del-fam="' + c.id + '" aria-label="Отозвать"><i class="ph ph-trash"></i></button>' +
+            '</span>'
+          ) : '';
+          const bodyHtml = isEditing
+            ? ('<div class="a360-note-edit-box">' +
+              '<textarea class="a360-textarea" data-fam-edit-input="' + c.id + '">' + esc(c.body) + '</textarea>' +
+              '<div style="display:flex;gap:6px;justify-content:flex-end;">' +
+              '<button type="button" class="a360-btn a360-btn-sm" data-cancel-fam-edit="1">Отмена</button>' +
+              '<button type="button" class="a360-btn a360-btn-sm a360-btn-primary" data-save-fam-edit="' + c.id + '">Сохранить</button>' +
+              '</div></div>')
+            : ('<div style="white-space:pre-wrap;">' + esc(c.body) + '</div>');
+          return (
+            '<div class="a360-note-item" data-fam-card="' + c.id + '">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;" class="a360-list-meta">' +
+            '<span><strong>' + esc(c.author_name) + '</strong> · ' + esc(c.created_at) + '</span>' + actions + '</div>' +
+            bodyHtml + '</div>'
+          );
+        }).join('')
         : '<div class="a360-empty"><i class="ph ph-chats"></i><span>Комментариев для семьи пока нет</span></div>';
     }
 
@@ -926,10 +1026,32 @@
     renderDossier();
   }
 
-  function switchTab(tab) {
-    state.activeTab = tab;
-    document.querySelectorAll('[data-tab-btn]').forEach((b) => b.classList.toggle('is-active', b.dataset.tabBtn === tab));
-    document.querySelectorAll('[data-tab-panel]').forEach((p) => p.classList.toggle('is-active', p.dataset.tabPanel === tab));
+  function switchTab(tab, skipUrlSync) {
+    state.activeTab = VALID_TABS.includes(tab) ? tab : 'summary';
+    document.querySelectorAll('[data-tab-btn]').forEach((b) => b.classList.toggle('is-active', b.dataset.tabBtn === state.activeTab));
+    document.querySelectorAll('[data-tab-panel]').forEach((p) => p.classList.toggle('is-active', p.dataset.tabPanel === state.activeTab));
+    if (!skipUrlSync) syncUrlState();
+  }
+
+  async function askConfirm(title, description, dangerLabel) {
+    if (window.BooLive && typeof window.BooLive.confirm === 'function') {
+      try {
+        return await window.BooLive.confirm({
+          title: title,
+          message: description,
+          confirmText: dangerLabel || 'Удалить',
+          cancelText: 'Отмена',
+          danger: true,
+        });
+      } catch (_) { /* fall back to local modal */ }
+    }
+    return new Promise((resolve) => {
+      document.getElementById('a360-confirm-title').textContent = title;
+      document.getElementById('a360-confirm-desc').textContent = description;
+      document.getElementById('a360-confirm-yes').textContent = dangerLabel || 'Удалить';
+      state.pendingConfirm = resolve;
+      openOverlay('a360-confirm-modal');
+    });
   }
 
   function openCheckpointModal(cp) {
@@ -992,20 +1114,13 @@
   }
 
   async function confirmDeleteCheckpoint() {
-    if (!state.pendingDeleteCheckpointId) return;
-    try {
-      const resp = await fetch('/api/teacher/analytics/checkpoints/' + state.pendingDeleteCheckpointId, {
-        method: 'DELETE',
-        headers: { 'X-CSRFToken': csrfToken() },
-        credentials: 'same-origin',
-      });
-      const json = await resp.json();
-      if (!resp.ok || !json.success) return toast(json.error || 'Не удалось удалить', 'error');
+    if (typeof state.pendingConfirm === 'function') {
+      const fn = state.pendingConfirm;
+      state.pendingConfirm = null;
       closeOverlay('a360-confirm-modal');
-      state.pendingDeleteCheckpointId = null;
-      toast('Контрольная точка удалена', 'success');
-      await refreshData();
-    } catch (e) { toast('Ошибка сети', 'error'); }
+      fn(true);
+      return;
+    }
   }
 
   async function openParentReport() {
@@ -1167,10 +1282,110 @@
     }
 
     const mFilter = e.target.closest('[data-matrix-filter]');
-    if (mFilter) { state.matrixFilter = mFilter.dataset.matrixFilter; renderMatrix(); return; }
+    if (mFilter) { state.matrixFilter = mFilter.dataset.matrixFilter; renderMatrix(); syncUrlState(); return; }
 
     const lFilter = e.target.closest('[data-lessons-filter]');
-    if (lFilter) { state.lessonsFilter = lFilter.dataset.lessonsFilter; renderLessons(); return; }
+    if (lFilter) { state.lessonsFilter = lFilter.dataset.lessonsFilter; renderLessons(); syncUrlState(); return; }
+
+    const mChip = e.target.closest('[data-drw-mastery]');
+    if (mChip) {
+      const hidden = document.getElementById('drw-mastery-val');
+      const val = mChip.dataset.drwMastery;
+      if (hidden) hidden.value = hidden.value === val ? '' : val;
+      mChip.closest('.a360-chip-group')?.querySelectorAll('[data-drw-mastery]').forEach((b) => {
+        b.classList.toggle('is-active', hidden && hidden.value === b.dataset.drwMastery);
+      });
+      return;
+    }
+
+    const sChip = e.target.closest('[data-drw-score]');
+    if (sChip) {
+      const hidden = document.getElementById('drw-score-val');
+      const val = sChip.dataset.drwScore;
+      if (hidden) hidden.value = hidden.value === val ? '' : val;
+      sChip.closest('.a360-chip-group')?.querySelectorAll('[data-drw-score]').forEach((b) => {
+        b.classList.toggle('is-active', hidden && hidden.value === b.dataset.drwScore);
+      });
+      return;
+    }
+
+    const editNoteBtn = e.target.closest('[data-edit-note]');
+    if (editNoteBtn) { state.editingNoteId = editNoteBtn.dataset.editNote; renderDossier(); return; }
+    if (e.target.closest('[data-cancel-note-edit]')) { state.editingNoteId = null; renderDossier(); return; }
+    const saveNoteEditBtn = e.target.closest('[data-save-note-edit]');
+    if (saveNoteEditBtn) {
+      const nid = saveNoteEditBtn.dataset.saveNoteEdit;
+      const val = (document.querySelector('[data-note-edit-input="' + nid + '"]')?.value || '').trim();
+      if (!val) { toast('Введите текст заметки', 'error'); return; }
+      fetch('/api/teacher/analytics/notes/private/' + encodeURIComponent(nid), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
+        credentials: 'same-origin',
+        body: JSON.stringify({ body: val }),
+      }).then((r) => r.json().then((j) => ({ ok: r.ok, j }))).then(({ ok, j }) => {
+        if (!ok || !j.success) return toast(j.error || 'Не удалось обновить заметку', 'error');
+        state.editingNoteId = null;
+        toast('Заметка обновлена', 'success');
+        refreshData();
+      }).catch(() => toast('Ошибка сети', 'error'));
+      return;
+    }
+    const delNoteBtn = e.target.closest('[data-del-note]');
+    if (delNoteBtn) {
+      const nid = delNoteBtn.dataset.delNote;
+      askConfirm('Удалить заметку?', 'Личная заметка будет удалена из досье ученика.', 'Удалить').then((ok) => {
+        if (!ok) return;
+        fetch('/api/teacher/analytics/notes/private/' + encodeURIComponent(nid), {
+          method: 'DELETE',
+          headers: { 'X-CSRFToken': csrfToken() },
+          credentials: 'same-origin',
+        }).then((r) => r.json().then((j) => ({ ok: r.ok, j }))).then(({ ok: rok, j }) => {
+          if (!rok || !j.success) return toast(j.error || 'Не удалось удалить заметку', 'error');
+          toast('Заметка удалена', 'success');
+          refreshData();
+        }).catch(() => toast('Ошибка сети', 'error'));
+      });
+      return;
+    }
+
+    const editFamBtn = e.target.closest('[data-edit-fam]');
+    if (editFamBtn) { state.editingFamilyCommentId = Number(editFamBtn.dataset.editFam); renderDossier(); return; }
+    if (e.target.closest('[data-cancel-fam-edit]')) { state.editingFamilyCommentId = null; renderDossier(); return; }
+    const saveFamEditBtn = e.target.closest('[data-save-fam-edit]');
+    if (saveFamEditBtn) {
+      const fid = Number(saveFamEditBtn.dataset.saveFamEdit);
+      const val = (document.querySelector('[data-fam-edit-input="' + fid + '"]')?.value || '').trim();
+      if (!val) { toast('Введите текст комментария', 'error'); return; }
+      fetch('/api/teacher/analytics/notes/family/' + fid, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
+        credentials: 'same-origin',
+        body: JSON.stringify({ body: val }),
+      }).then((r) => r.json().then((j) => ({ ok: r.ok, j }))).then(({ ok, j }) => {
+        if (!ok || !j.success) return toast(j.error || 'Не удалось обновить комментарий', 'error');
+        state.editingFamilyCommentId = null;
+        toast('Комментарий обновлён', 'success');
+        refreshData();
+      }).catch(() => toast('Ошибка сети', 'error'));
+      return;
+    }
+    const delFamBtn = e.target.closest('[data-del-fam]');
+    if (delFamBtn) {
+      const fid = Number(delFamBtn.dataset.delFam);
+      askConfirm('Отозвать комментарий семье?', 'Родитель больше не увидит этот комментарий.', 'Отозвать').then((ok) => {
+        if (!ok) return;
+        fetch('/api/teacher/analytics/notes/family/' + fid, {
+          method: 'DELETE',
+          headers: { 'X-CSRFToken': csrfToken() },
+          credentials: 'same-origin',
+        }).then((r) => r.json().then((j) => ({ ok: r.ok, j }))).then(({ ok: rok, j }) => {
+          if (!rok || !j.success) return toast(j.error || 'Не удалось отозвать комментарий', 'error');
+          toast('Комментарий отозван', 'success');
+          refreshData();
+        }).catch(() => toast('Ошибка сети', 'error'));
+      });
+      return;
+    }
 
     const openLesson = e.target.closest('[data-open-lesson]');
     if (openLesson) {
@@ -1198,10 +1413,31 @@
     }
 
     const delCp = e.target.closest('[data-del-cp]');
-    if (delCp) { state.pendingDeleteCheckpointId = Number(delCp.dataset.delCp); openOverlay('a360-confirm-modal'); return; }
+    if (delCp) {
+      const cpId = Number(delCp.dataset.delCp);
+      askConfirm('Удалить контрольную точку?', 'Связанная запись в журнале оценок также будет удалена.', 'Удалить').then((ok) => {
+        if (!ok) return;
+        fetch('/api/teacher/analytics/checkpoints/' + cpId, {
+          method: 'DELETE',
+          headers: { 'X-CSRFToken': csrfToken() },
+          credentials: 'same-origin',
+        }).then((r) => r.json().then((j) => ({ ok: r.ok, j }))).then(({ ok: rok, j }) => {
+          if (!rok || !j.success) return toast(j.error || 'Не удалось удалить', 'error');
+          toast('Контрольная точка удалена', 'success');
+          refreshData();
+        }).catch(() => toast('Ошибка сети', 'error'));
+      });
+      return;
+    }
 
     const closeBtn = e.target.closest('[data-close-overlay]');
-    if (closeBtn) { closeOverlay(closeBtn.dataset.closeOverlay); return; }
+    if (closeBtn) {
+      if (closeBtn.dataset.closeOverlay === 'a360-confirm-modal' && typeof state.pendingConfirm === 'function') {
+        const fn = state.pendingConfirm; state.pendingConfirm = null; fn(false);
+      }
+      closeOverlay(closeBtn.dataset.closeOverlay);
+      return;
+    }
 
     // Click directly on backdrop closes overlay
     if (e.target.classList && (e.target.classList.contains('a360-modal-backdrop') || e.target.classList.contains('a360-drawer-backdrop'))) {
@@ -1246,4 +1482,13 @@
   });
 
   renderAll();
+  switchTab(state.activeTab, true);
+  syncUrlState();
+  const deepMatrix = urlInit.get('open_matrix');
+  if (deepMatrix && deepMatrix.includes(':')) {
+    const parts = deepMatrix.split(':');
+    const tn = Number(parts.pop());
+    const ck = parts.join(':');
+    if (tn > 0) openMatrixDrilldown(tn, ck || 'all');
+  }
 })();

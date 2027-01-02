@@ -564,3 +564,142 @@ def test_v3_50_2_subject_split_active_hw_drilldown_and_garbage_filter(client_and
         assert 'title=' not in m.group(0), f'Native title found on help btn: {m.group(0)}'
     assert 'title="Перейти к истории уроков"' not in html_txt
     assert 'title="Открыть проблемные номера"' not in html_txt
+
+
+def test_v3_50_3_matrix_detail_trainer_events_notes_crud_and_unified_outcome(client_and_app):
+    client, _app = client_and_app
+    from app.models import (
+        AnalyticsEvent, Course, Lesson, LessonOutcome, Tasks, db,
+    )
+
+    tutor = _mk_user('tut_503a', 'tutor', full_name='Tutor 503A')
+    tutor2 = _mk_user('tut_503b', 'tutor', full_name='Tutor 503B')
+    u_st = _mk_user('st_503', 'student', full_name='Maria Volkova')
+    st = _mk_student(u_st, tutor, name='Maria Volkova')
+
+    ec10 = Course(title='ЕГЭ Информатика (QA Приёмка)', slug='qa-ege-inf-503', is_active=True)
+    db.session.add(ec10)
+    db.session.flush()
+    t24 = Tasks(task_number=24, course_id=ec10.id, content_html='<p>Task 24</p>', answer='1234', is_active=True)
+    db.session.add(t24)
+    db.session.flush()
+
+    now = datetime.now(timezone.utc)
+    # Reproduce the exact prod 500: AnalyticsEvent without assignment (previously crashed on ev.event_type!)
+    db.session.add(AnalyticsEvent(
+        user_id=u_st.id,
+        task_id=t24.task_id,
+        is_correct=False,
+        task_type=24,
+        mode='trainer',
+        time_spent_sec=95,
+        behavior_flags={'student_answer': '999'},
+        timestamp=now - timedelta(days=1),
+    ))
+    lesson = Lesson(
+        student_id=st.student_id,
+        teacher_id=tutor.id,
+        topic='Строки №24',
+        status='in_progress',
+        lesson_date=(now - timedelta(hours=2)).replace(tzinfo=None),
+    )
+    db.session.add(lesson)
+    db.session.commit()
+
+    # 1. matrix-detail returns 200 (NO 500!) for ec:<id>, general, and none
+    _login(client, tutor)
+    r_md = client.get(f'/api/teacher/analytics/matrix-detail?mode=custom&student_ids={st.student_id}&period=30d&course_key=ec:{ec10.id}&task_number=24')
+    assert r_md.status_code == 200
+    md = r_md.get_json()['data']
+    assert md['summary']['indep_total'] == 1 and md['summary']['indep_correct'] == 0
+    assert len(md['trainer_events']) == 1
+    assert md['trainer_events'][0]['source'] == 'Тренажёр'
+    assert md['trainer_events'][0]['student_answer'] == '999'
+    assert md['trainer_events'][0]['correct_answer'] == '1234'
+    assert md['trainer_events'][0]['time_spent_sec'] == 95
+    assert client.get(f'/api/teacher/analytics/matrix-detail?mode=custom&student_ids={st.student_id}&period=30d&course_key=none&task_number=24').status_code == 200
+
+    # Matrix row carries trainer_count
+    r_360 = client.get(f'/api/teacher/analytics/360?mode=custom&student_ids={st.student_id}&period=30d')
+    assert r_360.status_code == 200
+    row24 = next(r for r in r_360.get_json()['data']['task_matrix'] if r['task_number'] == 24)
+    assert row24['trainer_count'] == 1
+
+    # 2. Private Notes CRUD + RBAC 403 for foreign tutor
+    r_create = client.post('/api/teacher/analytics/notes/private', json={'student_id': st.student_id, 'body': 'First note'})
+    assert r_create.status_code == 201
+    note_id = r_create.get_json()['id']
+
+    r_create2 = client.post('/api/teacher/analytics/notes/private', json={'student_id': st.student_id, 'body': 'Second note'})
+    assert r_create2.status_code == 201
+    note_id2 = r_create2.get_json()['id']
+    assert note_id != note_id2
+
+    # Foreign tutor cannot edit or delete
+    _login(client, tutor2)
+    assert client.patch(f'/api/teacher/analytics/notes/private/{note_id}', json={'body': 'hack'}).status_code == 403
+    assert client.delete(f'/api/teacher/analytics/notes/private/{note_id}').status_code == 403
+
+    # Owner tutor edits note 1 and deletes note 2
+    _login(client, tutor)
+    assert client.patch(f'/api/teacher/analytics/notes/private/{note_id}', json={'body': 'Edited first note'}).status_code == 200
+    assert client.delete(f'/api/teacher/analytics/notes/private/{note_id2}').status_code == 200
+    notes_after = client.get(f'/api/teacher/analytics/360?mode=custom&student_ids={st.student_id}&period=30d').get_json()['data']['private_notes']
+    assert len(notes_after) == 1
+    assert notes_after[0]['body'] == 'Edited first note'
+
+    # 3. Family Comment CRUD + RBAC
+    r_fc = client.post('/api/teacher/analytics/notes/family', json={'student_id': st.student_id, 'body': 'Hello family'})
+    assert r_fc.status_code == 201
+    fc_id = r_fc.get_json()['id']
+    _login(client, tutor2)
+    assert client.patch(f'/api/teacher/analytics/notes/family/{fc_id}', json={'body': 'hack'}).status_code == 403
+    assert client.delete(f'/api/teacher/analytics/notes/family/{fc_id}').status_code == 403
+    _login(client, tutor)
+    assert client.patch(f'/api/teacher/analytics/notes/family/{fc_id}', json={'body': 'Updated family comment'}).status_code == 200
+    assert client.delete(f'/api/teacher/analytics/notes/family/{fc_id}').status_code == 200
+    assert client.get(f'/api/teacher/analytics/360?mode=custom&student_ids={st.student_id}&period=30d').get_json()['data']['family_comments'] == []
+
+    # 4. Unified expanded outcome sync between lesson_studio_finish AND Analytics Lesson Drawer
+    r_fin = client.post(f'/lesson/{lesson.lesson_id}/studio/finish', json={
+        'action': 'save_outcome',
+        'outcome': {
+            'completed': ['Срезы строк', 'Два указателя'],
+            'repeat': ['Рекурсия'],
+            'homework': 'ДЗ №24 (5 задач)',
+            'next_action': 'Перейти к №26',
+            'mastery': 'confident',
+            'comprehension_score': 5,
+            'private_note': 'PRIVATE_STUDIO_503',
+        },
+    })
+    assert r_fin.status_code == 200
+    od = client.get(f'/api/teacher/analytics/360?mode=custom&student_ids={st.student_id}&period=30d').get_json()['data']['lesson_history'][0]['outcome_detail']
+    assert 'Два указателя' in od['completed_text']
+    assert od['repeat_text'] == 'Рекурсия'
+    assert od['homework'] == 'ДЗ №24 (5 задач)'
+    assert od['next_action'] == 'Перейти к №26'
+    assert od['mastery'] == 'confident' and od['mastery_label'] == 'Уверенно'
+    assert od['comprehension_score'] == 5
+    assert od['private_note'] == 'PRIVATE_STUDIO_503'
+    assert 'Итог индивидуального урока:' not in (od['lesson_notes'] or '')
+
+    # Reverse sync: update from Analytics Drawer -> reflected in LessonOutcome + _studio.outcome
+    r_an = client.post(f'/api/teacher/analytics/lessons/{lesson.lesson_id}/outcome', json={
+        'completed': 'Срезы; Маски',
+        'repeat': 'Жадные алгоритмы',
+        'homework': 'Вариант №8',
+        'next_action': 'Закрепить №24',
+        'mastery': 'in_progress',
+        'comprehension_score': 4,
+        'private_note': 'PRIVATE_UPDATED_503',
+    })
+    assert r_an.status_code == 200
+    lo_db = LessonOutcome.query.filter_by(lesson_id=lesson.lesson_id).first()
+    assert lo_db.mastery == 'in_progress'
+    assert lo_db.comprehension_score == 4
+    assert lo_db.teacher_note == 'PRIVATE_UPDATED_503'
+    l_db = db.session.get(Lesson, lesson.lesson_id)
+    assert l_db.review_summaries['_studio']['outcome']['next_action'] == 'Закрепить №24'
+    assert l_db.review_summaries['_studio']['outcome']['mastery'] == 'in_progress'
+    assert 'Итог индивидуального урока:' not in (l_db.notes or '')

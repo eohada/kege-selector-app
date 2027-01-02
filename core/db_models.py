@@ -4823,6 +4823,22 @@ class TeacherStudentNote(db.Model):
     student = db.relationship('Student', foreign_keys=[student_id])
 
 
+class TeacherStudentNoteItem(db.Model):
+    """Список отдельных редактируемых и удаляемых приватных заметок преподавателя по ученику (v3.50.3)."""
+    __tablename__ = 'teacher_student_note_items'
+
+    id = db.Column(db.Integer, primary_key=True)
+    teacher_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='CASCADE'), nullable=False, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('Students.student_id', ondelete='CASCADE'), nullable=False, index=True)
+    body = db.Column(db.Text, nullable=False, default='')
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+    deleted_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+    teacher = db.relationship('User', foreign_keys=[teacher_id])
+    student = db.relationship('Student', foreign_keys=[student_id])
+
+
 class TeacherTodo(db.Model):
     """Персональный список задач преподавателя в БД (вместо локального JSON-файла)."""
     __tablename__ = 'teacher_todos'

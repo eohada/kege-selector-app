@@ -2,7 +2,7 @@
 {% block title %}Аналитика 360° — BooStudy{% endblock %}
 
 {% block extra_head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/analytics-360.css') }}?v=3.50.2b">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/analytics-360.css') }}?v=3.50.3">
 {% endblock %}
 
 {% block sandbox_content %}
@@ -501,11 +501,11 @@
 <div id="a360-confirm-modal" class="a360-modal-backdrop" role="dialog" aria-modal="true">
   <div class="a360-modal a360-modal-sm">
     <div class="a360-modal-head">
-      <h3 class="a360-modal-title">Удалить контрольную точку?</h3>
+      <h3 id="a360-confirm-title" class="a360-modal-title">Подтверждение</h3>
       <button type="button" class="a360-btn a360-btn-icon" data-close-overlay="a360-confirm-modal" aria-label="Закрыть"><i class="ph-bold ph-x"></i></button>
     </div>
     <div class="a360-modal-body" data-boo-scroll-area>
-      <p style="margin:0;font-size:13px;color:var(--a360-text-muted);">Связанная запись в журнале оценок также будет удалена.</p>
+      <p id="a360-confirm-desc" style="margin:0;font-size:13px;color:var(--a360-text-muted);">Вы уверены?</p>
     </div>
     <div class="a360-modal-foot">
       <button type="button" class="a360-btn" data-close-overlay="a360-confirm-modal">Отмена</button>
@@ -519,5 +519,5 @@
 
 {% block extra_scripts %}
 <script id="a360-initial-data" type="application/json">{{ initial_analytics | tojson }}</script>
-<script src="{{ url_for('static', filename='js/analytics-360.js') }}?v=3.50.2b" defer></script>
+<script src="{{ url_for('static', filename='js/analytics-360.js') }}?v=3.50.3" defer></script>
 {% endblock %}

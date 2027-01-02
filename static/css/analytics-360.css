@@ -1041,6 +1041,97 @@
 .a360-matrix-table th:last-child,
 .a360-matrix-table td:last-child { padding-right: 10px; }
 
+/* v3.50.3: Calm Lesson Drawer typography, tactile outcome chips, note CRUD actions */
+.a360-outcome-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: #FFFFFF;
+  border: 1px solid var(--a360-border);
+}
+.a360-outcome-field { min-width: 0; flex: 1 1 auto; }
+.a360-outcome-lbl {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--a360-text-muted);
+  margin-bottom: 2px;
+}
+.a360-outcome-val {
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--a360-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.a360-chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.a360-choice-chip {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--a360-border-strong);
+  background: #F8FAFC;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.a360-choice-chip:hover { border-color: rgba(79, 70, 229, 0.35); color: var(--a360-text); }
+.a360-choice-chip.is-active {
+  background: var(--a360-indigo-soft);
+  border-color: var(--a360-indigo);
+  color: var(--a360-indigo);
+}
+.a360-choice-chip.is-score { min-width: 34px; padding: 0 9px; text-align: center; }
+
+.a360-note-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.a360-note-icon-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--a360-text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+}
+.a360-note-icon-btn:hover { background: #F1F5F9; color: var(--a360-text); }
+.a360-note-icon-btn.is-danger:hover { background: var(--a360-rose-soft); color: var(--a360-rose); }
+.a360-note-edit-box { display: flex; flex-direction: column; gap: 7px; margin-top: 6px; }
+.a360-trainer-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #F5F3FF;
+  color: #6D28D9;
+  font-size: 10px;
+  font-weight: 700;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
 .a360-md-summary {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

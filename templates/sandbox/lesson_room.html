@@ -1,7 +1,7 @@
 {% extends "sandbox/layout_teacher.html" if is_studio_teacher else "sandbox/layout_student.html" %}
 
 {% block sandbox_content %}
-<link rel="stylesheet" href="{{ url_for('static', filename='lesson-studio-os.css') }}?v=20260922-mockup-v1">
+<link rel="stylesheet" href="{{ url_for('static', filename='lesson-studio-os.css') }}?v=3.50.3">
 
 <main class="room-v3-page {% if is_studio_teacher %}room-v3-page-teacher{% else %}room-v3-page-student{% endif %}">
   <div id="lesson-studio-os" class="room-v3 room-redesign room-canvas-redesign" data-lesson-id="{{ lesson_id }}" data-teacher="{{ 'true' if is_studio_teacher else 'false' }}"{% if is_demo_preview %} data-demo-preview="true"{% endif %}>
@@ -632,23 +632,93 @@
 </main>
 
 <!-- Модальные окна завершения урока и подтверждений -->
-<div id="os-finish-modal" class="os-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="os-finish-title" aria-hidden="true">
-  <div class="os-modal room-completion-modal">
-    <div>
-      <span class="room-eyebrow">{% if is_studio_teacher %}ЗАВЕРШЕНИЕ УРОКА{% else %}ИТОГИ УРОКА{% endif %}</span>
-      <h2 id="os-finish-title">{% if is_studio_teacher %}Зафиксируем результат{% else %}Итоги занятия{% endif %}</h2>
-      <p>{% if is_studio_teacher %}Ученик получит итог, домашнее задание и уведомление после сохранения.{% else %}Итоги, домашнее задание и рекомендации преподавателя.{% endif %}</p>
+<div id="os-finish-modal" class="os-modal-overlay os-finish-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="os-finish-title" aria-hidden="true">
+  <div class="os-modal room-completion-modal room-completion-v2">
+    <div class="rcm-head">
+      <div>
+        <span class="room-eyebrow">{% if is_studio_teacher %}ЗАВЕРШЕНИЕ УРОКА{% else %}ИТОГИ УРОКА{% endif %}</span>
+        <h2 id="os-finish-title">{% if is_studio_teacher %}Единый итог занятия{% else %}Итоги занятия{% endif %}</h2>
+        <p>{% if is_studio_teacher %}Тот же формат, что и в Аналитике 360° — сохраняется без дублирования.{% else %}Итоги, домашнее задание и рекомендации преподавателя.{% endif %}</p>
+      </div>
+      <button type="button" id="os-finish-close-x" class="rcm-close-btn" aria-label="Закрыть"><i class="ph-bold ph-x"></i></button>
     </div>
-    <label>Освоено<textarea id="os-outcome-completed" placeholder="По одному пункту с новой строки" {% if not is_studio_teacher %}readonly disabled{% endif %}></textarea></label>
-    <label>Повторить / разобрать<textarea id="os-outcome-repeat" placeholder="По одному пункту с новой строки" {% if not is_studio_teacher %}readonly disabled{% endif %}></textarea></label>
-    <label>Домашнее задание<textarea id="os-outcome-homework" placeholder="Что сделать до следующего занятия" {% if not is_studio_teacher %}readonly disabled{% endif %}></textarea></label>
-    {% if is_studio_teacher %}
-    <label id="os-outcome-private-note-wrap">Приватная заметка преподавателя<textarea id="os-outcome-private-note" placeholder="Не попадёт ученику"></textarea></label>
-    {% endif %}
-    <div class="os-modal-actions">
+
+    <div class="rcm-body">
+      <div class="rcm-field">
+        <div class="rcm-lbl-row">
+          <label for="os-outcome-completed">Освоено</label>
+          <span class="rcm-vis rcm-vis-family"><i class="ph-bold ph-eye"></i>Видно ученику и родителю</span>
+        </div>
+        <textarea id="os-outcome-completed" placeholder="По одному пункту с новой строки" {% if not is_studio_teacher %}readonly disabled{% endif %}></textarea>
+      </div>
+
+      <div class="rcm-field">
+        <div class="rcm-lbl-row">
+          <label for="os-outcome-repeat">Повторить / разобрать</label>
+          <span class="rcm-vis rcm-vis-family"><i class="ph-bold ph-eye"></i>Видно ученику и родителю</span>
+        </div>
+        <textarea id="os-outcome-repeat" placeholder="По одному пункту с новой строки" {% if not is_studio_teacher %}readonly disabled{% endif %}></textarea>
+      </div>
+
+      <div class="rcm-field">
+        <div class="rcm-lbl-row">
+          <label for="os-outcome-homework">Домашнее задание</label>
+          <span class="rcm-vis rcm-vis-family"><i class="ph-bold ph-eye"></i>Видно ученику и родителю</span>
+        </div>
+        <textarea id="os-outcome-homework" placeholder="Что сделать до следующего занятия" {% if not is_studio_teacher %}readonly disabled{% endif %}></textarea>
+      </div>
+
+      <div class="rcm-field">
+        <div class="rcm-lbl-row">
+          <label for="os-outcome-next-action">Следующий шаг / рекомендация</label>
+          <span class="rcm-vis rcm-vis-family"><i class="ph-bold ph-eye"></i>Видно ученику и родителю</span>
+        </div>
+        <input id="os-outcome-next-action" type="text" placeholder="Закрепить тему в тренажёре и перейти к следующему номеру" {% if not is_studio_teacher %}readonly disabled{% endif %}>
+      </div>
+
+      <div class="rcm-row-2">
+        <div class="rcm-field">
+          <div class="rcm-lbl-row">
+            <label>Степень усвоения</label>
+            <span class="rcm-vis rcm-vis-family">Видно семье</span>
+          </div>
+          <input type="hidden" id="os-outcome-mastery" value="">
+          <div class="rcm-chips" role="group" aria-label="Степень усвоения">
+            <button type="button" class="rcm-chip" data-finish-mastery="confident" {% if not is_studio_teacher %}disabled{% endif %}>Уверенно</button>
+            <button type="button" class="rcm-chip" data-finish-mastery="in_progress" {% if not is_studio_teacher %}disabled{% endif %}>В процессе</button>
+            <button type="button" class="rcm-chip" data-finish-mastery="needs_practice" {% if not is_studio_teacher %}disabled{% endif %}>Нужна практика</button>
+          </div>
+        </div>
+
+        <div class="rcm-field">
+          <div class="rcm-lbl-row">
+            <label>Понимание (1–5)</label>
+            <span class="rcm-vis rcm-vis-family">Видно семье</span>
+          </div>
+          <input type="hidden" id="os-outcome-score" value="">
+          <div class="rcm-chips" role="group" aria-label="Понимание материала">
+            {% for n in (1, 2, 3, 4, 5) %}
+            <button type="button" class="rcm-chip rcm-chip-score" data-finish-score="{{ n }}" {% if not is_studio_teacher %}disabled{% endif %}>{{ n }}</button>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+      {% if is_studio_teacher %}
+      <div class="rcm-field" id="os-outcome-private-note-wrap">
+        <div class="rcm-lbl-row">
+          <label for="os-outcome-private-note">Личная заметка преподавателя</label>
+          <span class="rcm-vis rcm-vis-private"><i class="ph-bold ph-lock-simple"></i>Только вы</span>
+        </div>
+        <textarea id="os-outcome-private-note" placeholder="Рабочие наблюдения — не попадут ученику и родителю"></textarea>
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="rcm-foot">
       {% if is_studio_teacher %}
       <button type="button" id="os-finish-cancel" class="room-action">Продолжить урок</button>
-      <button type="button" id="os-finish-confirm" class="room-action room-action-primary">Завершить урок</button>
+      <button type="button" id="os-finish-confirm" class="room-action room-action-primary"><i class="ph-bold ph-check"></i> Сохранить итог</button>
       {% else %}
       <button type="button" id="os-finish-cancel" class="room-action">Закрыть</button>
       <a href="{{ url_for('schedule.schedule') }}" class="room-action room-action-primary">К расписанию</a>
@@ -749,5 +819,5 @@
 <script src="{{ url_for('static', filename='js/socket.io.min.js') }}?v=4.7.2"></script>
 <script crossorigin src="https://unpkg.com/@daily-co/daily-js"></script>
 <script src="https://meet.jit.si/external_api.js"></script>
-<script src="{{ url_for('static', filename='lesson-studio-os.js') }}?v=20260930-demo-preview-v2"></script>
+<script src="{{ url_for('static', filename='lesson-studio-os.js') }}?v=3.50.3"></script>
 {% endblock %}

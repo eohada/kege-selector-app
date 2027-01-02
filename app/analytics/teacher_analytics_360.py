@@ -47,6 +47,7 @@ from app.models import (
     Submission,
     Tasks,
     TeacherStudentNote,
+    TeacherStudentNoteItem,
     User,
     UserProfile,
     db,
@@ -306,79 +307,26 @@ def _parse_outcome_lines_from_notes(notes_text: str) -> tuple[list[str], list[st
 
 
 def _extract_unified_lesson_outcome(lesson: Lesson, outcome_obj: LessonOutcome | None) -> dict[str, Any]:
-    """Extract the SINGLE canonical lesson outcome matching `lesson_studio_finish`."""
+    """Delegate to canonical outcome_service so analytics & lesson room always match 1-to-1."""
+    from app.lessons.outcome_service import read_unified_lesson_outcome
+    data = read_unified_lesson_outcome(lesson, outcome_obj)
     summaries = lesson.review_summaries if isinstance(lesson.review_summaries, dict) else {}
-    studio = summaries.get('_studio') if isinstance(summaries.get('_studio'), dict) else {}
-    st_outcome = studio.get('outcome') if isinstance(studio.get('outcome'), dict) else {}
+    data['review_summary_text'] = _sanitize_review_summaries(summaries)
+    return data
 
-    completed = [str(x).strip() for x in (st_outcome.get('completed') or []) if str(x).strip()]
-    repeat = [str(x).strip() for x in (st_outcome.get('repeat') or []) if str(x).strip()]
-    hw_text = str(st_outcome.get('homework') or '').strip()
-    studio_private_note = str(studio.get('teacher_private_note') or '').strip()
 
-    # Fallback: parse legacy block from Lesson.notes if _studio.outcome wasn't written
-    raw_notes = (lesson.notes or '').strip()
-    if not (completed or repeat or hw_text) and _STUDIO_OUTCOME_PREFIX in raw_notes:
-        p_comp, p_rep, p_hw = _parse_outcome_lines_from_notes(raw_notes)
-        completed = completed or p_comp
-        repeat = repeat or p_rep
-        hw_text = hw_text or p_hw
-
-    # Fallback: LessonOutcome.covered (older structured entries)
-    if not completed and outcome_obj and outcome_obj.covered:
-        cov = outcome_obj.covered
-        if isinstance(cov, str) and cov.strip():
-            completed = [cov.strip()]
-        elif isinstance(cov, list):
-            for item in cov:
-                if isinstance(item, str) and item.strip():
-                    completed.append(item.strip())
-                elif isinstance(item, dict):
-                    t = item.get('title') or item.get('topic') or item.get('name') or ''
-                    if str(t).strip():
-                        completed.append(str(t).strip())
-
-    # Homework fallback from Lesson.homework
-    if not hw_text:
-        hw_text = (lesson.homework or '').strip()
-
-    # Private teacher note: deduplicate LessonOutcome.teacher_note & _studio.teacher_private_note
-    outcome_private_note = (getattr(outcome_obj, 'teacher_note', None) or '').strip() if outcome_obj else ''
-    private_parts: list[str] = []
-    for candidate in (studio_private_note, outcome_private_note):
-        if candidate and candidate not in private_parts:
-            private_parts.append(candidate)
-    private_note = '\n\n'.join(private_parts).strip()
-
-    # Clean Lesson.notes with duplicated outcome block stripped!
-    cleaned_lesson_notes = _strip_outcome_block_from_notes(raw_notes)
-    hw_result_notes = (lesson.homework_result_notes or '').strip()
-    if hw_result_notes and _STUDIO_OUTCOME_PREFIX in hw_result_notes:
-        hw_result_notes = _strip_outcome_block_from_notes(hw_result_notes)
-    if hw_result_notes and hw_result_notes == cleaned_lesson_notes:
-        hw_result_notes = ''
-
-    safe_review_text = _sanitize_review_summaries(summaries)
-    published = bool(st_outcome.get('published')) or bool(completed or repeat or (st_outcome.get('homework')))
-
-    return {
-        'completed': completed,
-        'completed_text': '; '.join(completed),
-        'repeat': repeat,
-        'repeat_text': '; '.join(repeat),
-        'homework': hw_text,
-        'published': published,
-        'private_note': private_note,
-        'lesson_notes': cleaned_lesson_notes,
-        'homework_result_notes': hw_result_notes,
-        'homework_result_percent': lesson.homework_result_percent,
-        'homework_status': (
-            lesson.homework_status
-            if lesson.homework_status and lesson.homework_status != 'not_assigned'
-            else ''
-        ),
-        'review_summary_text': safe_review_text,
+def _trainer_source_label(raw_mode: str | None) -> str:
+    m = (raw_mode or '').strip().lower()
+    mapping = {
+        'trainer': 'Тренажёр',
+        'practice': 'Тренажёр (практика)',
+        'rematch': 'Реванш (ошибки)',
+        'blitz': 'Блиц-тренажёр',
+        'exam': 'Пробник',
+        'homework': 'ДЗ',
+        'test': 'Контрольная',
     }
+    return mapping.get(m, 'Тренажёр' if not m else m.capitalize())
 
 
 def _short_course_label(title: str) -> str:
@@ -436,7 +384,7 @@ def _load_exam_courses_map() -> dict[int, Course]:
         return {}
 
 
-def _get_family_comments_for_students(student_ids: list[int], tz_name: str) -> list[dict[str, Any]]:
+def _get_family_comments_for_students(student_ids: list[int], tz_name: str, actor: User | None = None, is_admin: bool = False) -> list[dict[str, Any]]:
     if not student_ids:
         return []
     try:
@@ -461,6 +409,7 @@ def _get_family_comments_for_students(student_ids: list[int], tz_name: str) -> l
             author_name = (
                 getattr(author, 'full_name', None) or getattr(author, 'username', None) or 'Пользователь'
             ) if author else 'Пользователь'
+            can_edit = bool(is_admin or (actor is not None and r.author_id == actor.id))
             out.append({
                 'id': r.id,
                 'student_id': r.student_id,
@@ -469,6 +418,7 @@ def _get_family_comments_for_students(student_ids: list[int], tz_name: str) -> l
                 'author_role': getattr(author, 'role', '') if author else '',
                 'lesson_id': r.lesson_id,
                 'created_at': _format_local_dt(r.created_at, tz_name),
+                'can_edit': can_edit,
             })
         return out
     except Exception:
@@ -696,7 +646,7 @@ def build_analytics_360(
         for lt in lesson_tasks:
             lesson_tasks_by_lesson[int(lt.lesson_id)].append(lt)
 
-    family_comments = _get_family_comments_for_students(selected_ids, tz_name)
+    family_comments = _get_family_comments_for_students(selected_ids, tz_name, actor=actor, is_admin=admin)
     family_comments_by_lesson: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for fc in family_comments:
         if fc.get('lesson_id'):
@@ -1004,6 +954,8 @@ def build_analytics_360(
                 'total': 0,
                 'correct': 0,
                 'by_type': {wt: {'total': 0, 'correct': 0} for wt in ('homework', 'test', 'exam')},
+                'trainer_count': 0,
+                'trainer_correct': 0,
                 'lesson_review_count': 0,
                 'active_hw_count': 0,
                 'pending_review_count': 0,
@@ -1012,7 +964,7 @@ def build_analytics_360(
             matrix_map[k] = entry
         return entry
 
-    def _touch_independent(ckey: str, clabel: str, num: int, is_correct: bool, wt: str | None, ts: Any) -> None:
+    def _touch_independent(ckey: str, clabel: str, num: int, is_correct: bool, wt: str | None, ts: Any, *, is_trainer: bool = False) -> None:
         if num <= 0 or num > 100:
             return
         entry = _get_entry(ckey, clabel, num)
@@ -1023,6 +975,10 @@ def build_analytics_360(
             entry['by_type'][wt]['total'] += 1
             if is_correct:
                 entry['by_type'][wt]['correct'] += 1
+        elif is_trainer:
+            entry['trainer_count'] += 1
+            if is_correct:
+                entry['trainer_correct'] += 1
         aware_ts = _to_utc_aware(ts)
         if aware_ts and (entry['last_seen'] is None or aware_ts > entry['last_seen']):
             entry['last_seen'] = aware_ts
@@ -1104,7 +1060,7 @@ def build_analytics_360(
                 continue
             t_obj = ev_tasks_by_id.get(int(ev.task_id)) if ev.task_id else None
             ckey, clabel = _resolve_course_meta(exam_courses_by_id, task_obj=t_obj)
-            _touch_independent(ckey, clabel, tnum, bool(ev.is_correct), None, ev.timestamp)
+            _touch_independent(ckey, clabel, tnum, bool(ev.is_correct), None, ev.timestamp, is_trainer=True)
 
     # Sort courses cleanly & build matrix list (optionally filtered by course_key_filter)
     exam_courses_list = [
@@ -1147,6 +1103,9 @@ def build_analytics_360(
             'status': status_key,
             'status_label': status_label,
             'by_type': by_type_fmt,
+            'trainer_count': e['trainer_count'],
+            'trainer_correct': e['trainer_correct'],
+            'trainer_pct': round((e['trainer_correct'] / e['trainer_count']) * 100) if e['trainer_count'] > 0 else None,
             'lesson_review_count': e['lesson_review_count'],
             'active_hw_count': e['active_hw_count'],
             'pending_review_count': e['pending_review_count'],
@@ -1343,8 +1302,8 @@ def build_analytics_360(
         lesson_fc = family_comments_by_lesson.get(int(l.lesson_id), [])
 
         has_outcome = bool(
-            uo['completed'] or uo['repeat'] or uo['private_note']
-            or uo['lesson_notes'] or uo['homework_result_notes'] or uo['review_summary_text']
+            uo['completed'] or uo['repeat'] or uo['next_action'] or uo['mastery'] or uo['comprehension_score']
+            or uo['private_note'] or uo['lesson_notes'] or uo['homework_result_notes'] or uo['review_summary_text']
             or (uo['published'] and uo['homework'])
         )
 
@@ -1401,15 +1360,46 @@ def build_analytics_360(
                 'completed_text': uo['completed_text'],
                 'repeat_text': uo['repeat_text'],
                 'homework': uo['homework'],
+                'next_action': uo['next_action'],
+                'mastery_label': uo['mastery_label'],
+                'comprehension_score': uo['comprehension_score'],
                 'private_note': uo['private_note'],
                 'lesson_notes': uo['lesson_notes'],
                 'hw_result_notes': uo['homework_result_notes'],
                 'review_summary_text': uo['review_summary_text'],
             })
 
-    # ---- 360° Dossier ----
+    # ---- 360° Dossier: Note Items (multi-note CRUD) + legacy TeacherStudentNote + historical Student.notes ----
     private_notes = []
     if selected_ids:
+        try:
+            niq = (
+                TeacherStudentNoteItem.query
+                .options(joinedload(TeacherStudentNoteItem.student))
+                .filter(
+                    TeacherStudentNoteItem.student_id.in_(selected_ids),
+                    TeacherStudentNoteItem.deleted_at.is_(None),
+                )
+            )
+            if not admin:
+                niq = niq.filter(TeacherStudentNoteItem.teacher_id == actor.id)
+            for ni in niq.order_by(TeacherStudentNoteItem.created_at.desc(), TeacherStudentNoteItem.id.desc()).limit(150).all():
+                if (ni.body or '').strip():
+                    private_notes.append({
+                        'id': f'item-{ni.id}',
+                        'raw_id': ni.id,
+                        'source': 'note_item',
+                        'source_label': 'Личная заметка',
+                        'student_id': ni.student_id,
+                        'student_name': ni.student.name if ni.student else f'Ученик #{ni.student_id}',
+                        'body': ni.body.strip(),
+                        'created_at': _format_local_dt(ni.created_at, tz_name),
+                        'updated_at': _format_local_dt(ni.updated_at, tz_name),
+                        'can_edit': bool(admin or ni.teacher_id == actor.id),
+                    })
+        except Exception as exc:
+            logger.warning('Failed to load TeacherStudentNoteItem: %s', exc)
+
         try:
             nq = (
                 TeacherStudentNote.query
@@ -1421,13 +1411,16 @@ def build_analytics_360(
             for n in nq.order_by(TeacherStudentNote.updated_at.desc(), TeacherStudentNote.id.desc()).limit(100).all():
                 if (n.notes or '').strip():
                     private_notes.append({
-                        'id': n.id,
+                        'id': f'pair-{n.id}',
+                        'raw_id': n.id,
                         'source': 'teacher_note',
                         'source_label': 'Рабочая заметка',
                         'student_id': n.student_id,
                         'student_name': n.student.name if n.student else f'Ученик #{n.student_id}',
                         'body': n.notes.strip(),
+                        'created_at': _format_local_dt(n.updated_at, tz_name),
                         'updated_at': _format_local_dt(n.updated_at, tz_name),
+                        'can_edit': bool(admin or n.teacher_id == actor.id),
                     })
         except Exception as exc:
             logger.warning('Failed to load TeacherStudentNote: %s', exc)
@@ -1437,12 +1430,15 @@ def build_analytics_360(
             if st and (st.notes or '').strip():
                 private_notes.append({
                     'id': f'legacy-{sid}',
+                    'raw_id': sid,
                     'source': 'student_notes',
                     'source_label': 'Заметка из карточки ученика',
                     'student_id': sid,
                     'student_name': st.name or f'Ученик #{sid}',
                     'body': st.notes.strip(),
+                    'created_at': _format_local_dt(st.updated_at, tz_name),
                     'updated_at': _format_local_dt(st.updated_at, tz_name),
+                    'can_edit': True,
                 })
 
     single_student_payload = None
@@ -1679,7 +1675,8 @@ def build_matrix_detail(
             course_label = _short_course_label(ec_obj.title)
     elif ck.startswith('subj:'):
         course_label = ck[5:].title()
-    elif ck == 'general':
+    elif ck in ('general', 'none'):
+        ck = 'general'
         course_label = 'Общее'
 
     selected_user_ids = [
@@ -1903,13 +1900,18 @@ def build_matrix_detail(
             row_ck, row_cl = _resolve_course_meta(exam_courses_by_id, task_obj=t_obj)
             if ck != 'all' and row_ck != ck:
                 continue
+            bf = ev.behavior_flags if isinstance(ev.behavior_flags, dict) else {}
+            ev_ans = str(bf.get('answer') or bf.get('student_answer') or '').strip()[:120]
             event_items.append({
                 'date_label': _format_local_dt(ev.timestamp, tz_name),
                 'task_id': ev.task_id,
                 'course_label': row_cl,
                 'is_correct': bool(ev.is_correct),
                 'status_label': 'Верно' if ev.is_correct else 'Ошибка',
-                'source': ev.event_type or 'Тренажёр',
+                'source': _trainer_source_label(getattr(ev, 'mode', None)),
+                'student_answer': ev_ans,
+                'correct_answer': (getattr(t_obj, 'answer', None) or '').strip()[:120] if t_obj else '',
+                'time_spent_sec': getattr(ev, 'time_spent_sec', None),
             })
 
     independent_items.sort(key=lambda x: x['sort_ts'], reverse=True)
