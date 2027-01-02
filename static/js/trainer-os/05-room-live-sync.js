@@ -198,11 +198,19 @@
         '#lesson-outcome-completed': outcome.completed,
         '#lesson-outcome-repeat': outcome.repeat,
         '#lesson-outcome-homework': outcome.homework,
+        '#lesson-outcome-next-action': outcome.next_action,
+        '#lesson-outcome-mastery': outcome.mastery,
+        '#lesson-outcome-score': outcome.comprehension_score || '',
+        '#lesson-outcome-private-note': studio.data.teacher_private_note || '',
       };
       Object.entries(fields).forEach(([selector, value]) => {
         const field = $(selector);
         if (field && document.activeElement !== field) field.value = Array.isArray(value) ? value.join('\n') : (value || '');
       });
+      const mVal = $('#lesson-outcome-mastery')?.value || '';
+      const sVal = $('#lesson-outcome-score')?.value || '';
+      document.querySelectorAll('[data-info-mastery]').forEach((b) => b.classList.toggle('is-active', b.dataset.infoMastery === mVal));
+      document.querySelectorAll('[data-info-score]').forEach((b) => b.classList.toggle('is-active', sVal && Number(b.dataset.infoScore) === Number(sVal)));
       const outcomeView = $('#lesson-outcome-view');
       if (outcomeView) {
         outcomeView.innerHTML = outcome.published
@@ -423,7 +431,10 @@
             completed: splitLines('#lesson-outcome-completed'),
             repeat: splitLines('#lesson-outcome-repeat'),
             homework: $('#lesson-outcome-homework')?.value || '',
-            private_note: $('#teacher-notes-textarea')?.value || '',
+            next_action: $('#lesson-outcome-next-action')?.value || '',
+            mastery: $('#lesson-outcome-mastery')?.value || '',
+            comprehension_score: $('#lesson-outcome-score')?.value || '',
+            private_note: $('#lesson-outcome-private-note')?.value || $('#teacher-notes-textarea')?.value || '',
           },
         });
         studio.data = normalizeStudio(result.state);
@@ -546,7 +557,7 @@
           $('#lesson-focus-save-btn')?.click();
         }
       });
-      ['#lesson-outcome-completed', '#lesson-outcome-repeat', '#lesson-outcome-homework'].forEach((selector) => {
+      ['#lesson-outcome-completed', '#lesson-outcome-repeat', '#lesson-outcome-homework', '#lesson-outcome-next-action', '#lesson-outcome-private-note'].forEach((selector) => {
         $(selector)?.addEventListener('input', () => {
           if (!isTeacher) return;
           clearTimeout(studio.outcomeTimer);
@@ -558,12 +569,29 @@
                 completed: splitLines('#lesson-outcome-completed'),
                 repeat: splitLines('#lesson-outcome-repeat'),
                 homework: $('#lesson-outcome-homework')?.value || '',
-                private_note: $('#teacher-notes-textarea')?.value || '',
+                next_action: $('#lesson-outcome-next-action')?.value || '',
+                mastery: $('#lesson-outcome-mastery')?.value || '',
+                comprehension_score: $('#lesson-outcome-score')?.value || null,
+                private_note: $('#lesson-outcome-private-note')?.value || $('#teacher-notes-textarea')?.value || '',
               }
             });
           }, 650);
         });
       });
+      document.querySelectorAll('[data-info-mastery]').forEach((btn) => btn.addEventListener('click', () => {
+        if (!isTeacher) return;
+        const inp = $('#lesson-outcome-mastery');
+        if (!inp) return;
+        inp.value = inp.value === btn.dataset.infoMastery ? '' : btn.dataset.infoMastery;
+        document.querySelectorAll('[data-info-mastery]').forEach((b) => b.classList.toggle('is-active', b.dataset.infoMastery === inp.value));
+      }));
+      document.querySelectorAll('[data-info-score]').forEach((btn) => btn.addEventListener('click', () => {
+        if (!isTeacher) return;
+        const inp = $('#lesson-outcome-score');
+        if (!inp) return;
+        inp.value = inp.value === btn.dataset.infoScore ? '' : btn.dataset.infoScore;
+        document.querySelectorAll('[data-info-score]').forEach((b) => b.classList.toggle('is-active', inp.value && Number(b.dataset.infoScore) === Number(inp.value)));
+      }));
       $('#lesson-info-intro')?.addEventListener('input', (event) => {
         clearTimeout(studio.teacherNoteTimer);
         studio.teacherNoteTimer = setTimeout(() => saveStudio({ info: { ...studio.data.info, teacher_intro: event.target.value } }), 550);

@@ -98,28 +98,95 @@
 
           <section id="lesson-outcome-section" class="lesson-studio-card p-3.5 bg-white border border-slate-200/90 shadow-2xs rounded-2xl">
             <div class="flex items-center justify-between gap-2 mb-2">
-              <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Итог урока</span>
+              <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Единый итог урока</span>
               <span id="lesson-outcome-status" class="text-[10px] font-bold text-slate-400">Не опубликован</span>
             </div>
             {% if is_studio_teacher|default(false) %}
-            <div class="grid gap-2">
-              <p id="lesson-outcome-guidance" class="text-[11px] leading-relaxed text-slate-600">Педагогический итог сохраняется отдельно от завершения комнаты и подтверждения проведения.</p>
-              <textarea id="lesson-outcome-completed" class="lesson-studio-field min-h-[52px] p-2 text-xs rounded-xl border border-slate-200" placeholder="Освоено — по одному пункту в строке"></textarea>
-              <textarea id="lesson-outcome-repeat" class="lesson-studio-field min-h-[52px] p-2 text-xs rounded-xl border border-slate-200" placeholder="Повторить — по одному пункту в строке"></textarea>
-              <textarea id="lesson-outcome-homework" class="lesson-studio-field min-h-[52px] p-2 text-xs rounded-xl border border-slate-200" placeholder="Домашнее задание"></textarea>
-              <button id="lesson-outcome-save-btn" type="button" class="py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs w-full shadow-xs transition-all cursor-pointer">Сохранить педагогический итог</button>
+            <div class="grid gap-2.5">
+              <p id="lesson-outcome-guidance" class="text-[11px] leading-relaxed text-slate-600 m-0">Синхронно с Аналитикой 360° — без дублирования. Сохраняется отдельно от закрытия комнаты.</p>
+
+              <div class="grid gap-1">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <label for="lesson-outcome-completed" class="text-[10.5px] font-bold uppercase tracking-wide text-slate-600">Освоено</label>
+                  <span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Видно ученику и родителю</span>
+                </div>
+                <textarea id="lesson-outcome-completed" class="lesson-studio-field min-h-[50px] p-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-900" placeholder="По одному пункту с новой строки"></textarea>
+              </div>
+
+              <div class="grid gap-1">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <label for="lesson-outcome-repeat" class="text-[10.5px] font-bold uppercase tracking-wide text-slate-600">Повторить</label>
+                  <span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Видно ученику и родителю</span>
+                </div>
+                <textarea id="lesson-outcome-repeat" class="lesson-studio-field min-h-[46px] p-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-900" placeholder="По одному пункту с новой строки"></textarea>
+              </div>
+
+              <div class="grid gap-1">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <label for="lesson-outcome-homework" class="text-[10.5px] font-bold uppercase tracking-wide text-slate-600">Домашнее задание</label>
+                  <span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Видно ученику и родителю</span>
+                </div>
+                <textarea id="lesson-outcome-homework" class="lesson-studio-field min-h-[46px] p-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-900" placeholder="Что сделать до следующего занятия"></textarea>
+              </div>
+
+              <div class="grid gap-1">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <label for="lesson-outcome-next-action" class="text-[10.5px] font-bold uppercase tracking-wide text-slate-600">Следующий шаг</label>
+                  <span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Видно семье</span>
+                </div>
+                <input id="lesson-outcome-next-action" type="text" class="lesson-studio-field p-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-900" placeholder="Рекомендация на следующее занятие">
+              </div>
+
+              <div class="grid gap-1">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <span class="text-[10.5px] font-bold uppercase tracking-wide text-slate-600">Степень усвоения</span>
+                  <span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Видно семье</span>
+                </div>
+                <input type="hidden" id="lesson-outcome-mastery" value="">
+                <div class="flex flex-wrap gap-1.5" role="group" aria-label="Степень усвоения">
+                  <button type="button" data-info-mastery="confident" class="lesson-outcome-chip px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 text-[11px] font-semibold cursor-pointer">Уверенно</button>
+                  <button type="button" data-info-mastery="in_progress" class="lesson-outcome-chip px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 text-[11px] font-semibold cursor-pointer">В процессе</button>
+                  <button type="button" data-info-mastery="needs_practice" class="lesson-outcome-chip px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 text-[11px] font-semibold cursor-pointer">Нужна практика</button>
+                </div>
+              </div>
+
+              <div class="grid gap-1">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <span class="text-[10.5px] font-bold uppercase tracking-wide text-slate-600">Понимание (1–5)</span>
+                  <span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Видно семье</span>
+                </div>
+                <input type="hidden" id="lesson-outcome-score" value="">
+                <div class="flex flex-wrap gap-1.5" role="group" aria-label="Понимание материала">
+                  {% for n in (1, 2, 3, 4, 5) %}
+                  <button type="button" data-info-score="{{ n }}" class="lesson-outcome-chip w-8 h-7 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 text-[11px] font-bold cursor-pointer">{{ n }}</button>
+                  {% endfor %}
+                </div>
+              </div>
+
+              <div class="grid gap-1">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <label for="lesson-outcome-private-note" class="text-[10.5px] font-bold uppercase tracking-wide text-slate-600">Личная заметка</label>
+                  <span class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">Только вы</span>
+                </div>
+                <textarea id="lesson-outcome-private-note" class="lesson-studio-field min-h-[46px] p-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-900" placeholder="Рабочие наблюдения — не попадут ученику"></textarea>
+              </div>
+
+              <button id="lesson-outcome-save-btn" type="button" class="py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs w-full shadow-xs transition-all cursor-pointer">Сохранить единый итог</button>
               <div id="lesson-room-work-state" class="rounded-xl bg-slate-50 px-3 py-2 text-[11px] font-semibold text-slate-600" role="status">Работа в комнате ещё не закрыта. Баланс не менялся.</div>
               <button id="lesson-room-close-btn" type="button" class="py-2 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs w-full shadow-xs transition-all cursor-pointer"{% if room_lesson.status == 'completed' %} hidden{% endif %}>Завершить работу в комнате</button>
               <div id="lesson-conducted-confirmation-controls" class="grid gap-2"{% if room_lesson.status in ['completed', 'cancelled'] %} hidden{% endif %}>
                 <label class="flex items-start gap-2 text-[11px] leading-relaxed text-slate-700"><input id="lesson-conducted-confirm-check" type="checkbox" class="mt-0.5"><span>Подтверждаю, что занятие фактически состоялось. При подтверждении урок будет завершён, а баланс уменьшится на одно занятие за 60 минут.</span></label>
-                <textarea id="lesson-conducted-confirm-reason" class="lesson-studio-field min-h-[52px] p-2 text-xs rounded-xl border border-slate-200" maxlength="200" placeholder="Основание: что подтверждает факт проведённого занятия"></textarea>
-              <button id="lesson-conducted-confirm-btn" type="button" class="py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-black text-white font-bold text-xs w-full shadow-xs transition-all active:translate-y-0.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2" disabled><i class="ph-bold ph-check-circle text-emerald-400"></i> Подтвердить проведение и завершить</button>
+                <textarea id="lesson-conducted-confirm-reason" class="lesson-studio-field min-h-[52px] p-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-900" maxlength="200" placeholder="Основание: что подтверждает факт проведённого занятия"></textarea>
+                <button id="lesson-conducted-confirm-btn" type="button" class="py-2.5 px-4 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-xs w-full shadow-xs transition-all active:translate-y-0.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2" disabled><i class="ph-bold ph-check-circle text-emerald-300"></i> Подтвердить проведение и завершить</button>
               </div>
             </div>
             {% else %}
             <div id="lesson-outcome-view" class="text-[11px] leading-relaxed text-slate-600">Итог появится после завершения урока.</div>
             {% endif %}
           </section>
+          <style>
+            .lesson-outcome-chip.is-active { background: #EEF2FF !important; border-color: #4F46E5 !important; color: #4338CA !important; }
+          </style>
         </div>
         <div class="window-resize-handle absolute bottom-0 right-0 w-4 h-4 opacity-60 flex items-center justify-center select-none font-bold text-[10px]">⇲</div>
       </div>
