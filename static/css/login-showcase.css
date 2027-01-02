@@ -2757,7 +2757,7 @@ body.ls-body {
 
 .ls-board-tiles {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 1fr;
   gap: 8px;
 }
 
@@ -3421,10 +3421,22 @@ body.ls-body {
   .ls-state-card {
     padding: 28px 22px;
   }
+
+  .ls-state-actions {
+    flex-direction: column;
+  }
+
+  .ls-state-actions .ls-cta-primary,
+  .ls-state-actions .ls-cta-secondary {
+    width: 100%;
+    flex: none;
+    justify-content: center;
+  }
 }
 
-@media (max-width: 460px) {
-  .ls-status-pill {
+@media (max-width: 480px) {
+  .ls-status-pill,
+  .ls-sandbox-pill {
     display: none;
   }
 }
