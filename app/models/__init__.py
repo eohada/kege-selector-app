@@ -298,6 +298,8 @@ from app.timespace.reminder_models import (
 from core.db_models import (
     BalanceTransaction,
     LessonRescheduleRequest,
+    LessonRescheduleEvent,
+    DiagnosticCheckpointLink,
     TeacherStudentNote,
     TeacherTodo,
     TeacherRate,
@@ -307,6 +309,8 @@ from core.db_models import (
 __all__ += [
     'BalanceTransaction',
     'LessonRescheduleRequest',
+    'LessonRescheduleEvent',
+    'DiagnosticCheckpointLink',
     'TeacherStudentNote',
     'TeacherTodo',
     'TeacherRate',

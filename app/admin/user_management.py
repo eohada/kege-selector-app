@@ -334,7 +334,8 @@ def api_users_update(user_id):
             old_role = set_single_role(user, new_role)
             changes.append('role')
         if new_active != bool(user.is_active):
-            user.is_active = new_active
+            from app.utils.user_lifecycle import set_user_active_state
+            set_user_active_state(user, new_active, actor_user=current_user, reason=reason, bump_session_version=False)
             changes.append('is_active')
         if sensitive_change:
             user.session_version = int(user.session_version or 0) + 1
@@ -439,12 +440,12 @@ def api_users_activate(user_id):
     if current_user.id == user.id and not is_active:
         return jsonify({'success': False, 'error': 'You cannot deactivate your own account'}), 403
 
-    user.is_active = is_active
-    user.session_version = int(user.session_version or 0) + 1
+    from app.utils.user_lifecycle import set_user_active_state
+    lifecycle_summary = set_user_active_state(user, is_active, actor_user=current_user, reason=reason, bump_session_version=True)
     try:
         record_admin_action(
             action='user_status_changed', entity='User', entity_id=user.id,
-            reason=reason, details={'is_active': is_active, 'sessions_revoked': True},
+            reason=reason, details={'is_active': is_active, 'sessions_revoked': True, 'cascade': lifecycle_summary},
         )
         db.session.commit()
     except Exception as exc:

@@ -239,11 +239,12 @@ def admin_users_bulk():
                 skipped_protected.append(u.id)
                 continue
             if action == 'block':
-                u.is_active = False
-                u.session_version = int(getattr(u, 'session_version', 0) or 0) + 1
+                from app.utils.user_lifecycle import set_user_active_state
+                set_user_active_state(u, False, actor_user=current_user, reason='bulk_block', bump_session_version=True)
                 affected_ids.append(u.id)
             elif action == 'unblock':
-                u.is_active = True
+                from app.utils.user_lifecycle import set_user_active_state
+                set_user_active_state(u, True, actor_user=current_user, reason='bulk_unblock', bump_session_version=False)
                 affected_ids.append(u.id)
             elif action == 'delete':
                 # Cleanly delete user via cascade-safe helper
@@ -337,9 +338,14 @@ def admin_user_toggle_active(user_id: int):
         new_active = not bool(user.is_active)
 
     try:
-        user.is_active = new_active
-        if not new_active:
-            user.session_version = int(getattr(user, 'session_version', 0) or 0) + 1
+        from app.utils.user_lifecycle import set_user_active_state
+        set_user_active_state(
+            user,
+            bool(new_active),
+            actor_user=current_user,
+            reason='toggle_active',
+            bump_session_version=(not new_active),
+        )
         db.session.commit()
     except Exception as exc:
         db.session.rollback()

@@ -57,14 +57,15 @@ def _resolve_accessible_student_ids(scope: dict) -> list[int]:
     if not user_ids:
         return []
 
+    from app.utils.qa_visibility import apply_active_student_user_filter
     student_ids: list[int] = []
     try:
-        by_user_id = Student.query.filter(Student.user_id.in_(user_ids)).all()
+        by_user_id = apply_active_student_user_filter(Student.query.filter(Student.user_id.in_(user_ids))).all()
         student_ids.extend([s.student_id for s in by_user_id if s])
     except Exception as e:
         logger.warning(f"Groups: failed map user_ids->student_ids: {e}")
     try:
-        students_by_id = Student.query.filter(Student.student_id.in_(user_ids)).all()
+        students_by_id = apply_active_student_user_filter(Student.query.filter(Student.student_id.in_(user_ids))).all()
         student_ids.extend([s.student_id for s in students_by_id if s])
     except Exception as e:
         logger.warning(f"Groups: failed map user_ids->student_ids via id fallback: {e}")
@@ -188,7 +189,10 @@ def group_view(group_id: int):
     group = SchoolGroup.query.get_or_404(group_id)
     if not _can_access_group(group):
         abort(403)
-    members = GroupStudent.query.filter_by(group_id=group.group_id).join(Student, Student.student_id == GroupStudent.student_id).order_by(Student.name.asc()).all()
+    from app.utils.qa_visibility import apply_active_student_user_filter
+    members = apply_active_student_user_filter(
+        GroupStudent.query.filter_by(group_id=group.group_id).join(Student, Student.student_id == GroupStudent.student_id)
+    ).order_by(Student.name.asc()).all()
 
     can_manage = has_permission(current_user, 'groups.manage')
 
@@ -227,7 +231,10 @@ def group_mass_assignment(group_id: int):
     if not _can_access_group(group):
         abort(403)
 
-    members = GroupStudent.query.filter_by(group_id=group.group_id).all()
+    from app.utils.qa_visibility import apply_active_student_user_filter
+    members = apply_active_student_user_filter(
+        GroupStudent.query.filter_by(group_id=group.group_id).join(Student, Student.student_id == GroupStudent.student_id)
+    ).all()
     student_ids = [m.student_id for m in members if m and m.student_id]
     if not student_ids:
         flash('В группе нет учеников для массовой выдачи.', 'warning')
@@ -511,7 +518,10 @@ def group_export_csv(group_id: int):
     group = SchoolGroup.query.get_or_404(group_id)
     if not _can_access_group(group):
         abort(403)
-    members = GroupStudent.query.filter_by(group_id=group.group_id).join(Student, Student.student_id == GroupStudent.student_id).order_by(Student.name.asc()).all()
+    from app.utils.qa_visibility import apply_active_student_user_filter
+    members = apply_active_student_user_filter(
+        GroupStudent.query.filter_by(group_id=group.group_id).join(Student, Student.student_id == GroupStudent.student_id)
+    ).order_by(Student.name.asc()).all()
 
     try:
         audit_logger.log(
@@ -547,7 +557,10 @@ def group_export_pdf(group_id: int):
     group = SchoolGroup.query.get_or_404(group_id)
     if not _can_access_group(group):
         abort(403)
-    members = GroupStudent.query.filter_by(group_id=group.group_id).join(Student, Student.student_id == GroupStudent.student_id).order_by(Student.name.asc()).all()
+    from app.utils.qa_visibility import apply_active_student_user_filter
+    members = apply_active_student_user_filter(
+        GroupStudent.query.filter_by(group_id=group.group_id).join(Student, Student.student_id == GroupStudent.student_id)
+    ).order_by(Student.name.asc()).all()
 
     html = render_template('group_roster_print.html', group=group, members=members)
     filename = f'group-{group.group_id}.pdf'

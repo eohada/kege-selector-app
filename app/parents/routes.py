@@ -1120,7 +1120,29 @@ def api_teacher_resolve_reschedule(req_id: int):
     req.resolved_at = utc_now()
 
     if decision == 'approved' and req.lesson and req.requested_date:
-        req.lesson.lesson_date = req.requested_date.replace(tzinfo=None)
+        from datetime import timezone as _tz
+        old_dt = req.lesson.lesson_date
+        new_dt = req.requested_date
+        req.lesson.lesson_date = new_dt.replace(tzinfo=None)
+        req.lesson.is_rescheduled = True
+        try:
+            from app.models import LessonRescheduleEvent
+            requester_obj = db.session.get(User, req.requested_by_user_id) if req.requested_by_user_id else None
+            req_role = 'parent' if (requester_obj and requester_obj.is_parent()) else ('student' if (requester_obj and requester_obj.is_student()) else 'teacher')
+            old_aware = old_dt.replace(tzinfo=_tz.utc) if (old_dt and getattr(old_dt, 'tzinfo', None) is None) else old_dt
+            new_aware = new_dt.replace(tzinfo=_tz.utc) if (new_dt and getattr(new_dt, 'tzinfo', None) is None) else new_dt
+            db.session.add(LessonRescheduleEvent(
+                lesson_id=req.lesson.lesson_id,
+                student_id=req.lesson.student_id,
+                teacher_id=req.lesson.teacher_id,
+                old_date=old_aware,
+                new_date=new_aware,
+                initiated_by_role=req_role,
+                initiated_by_user_id=req.requested_by_user_id,
+                reason=(req.comment or 'reschedule_request_approved'),
+            ))
+        except Exception:
+            pass
 
     db.session.commit()
 

@@ -776,6 +776,14 @@ class StudentDiagnosticCheckpoint(db.Model):
     created_by_user_id = db.Column(db.Integer, db.ForeignKey('Users.id'), nullable=True, index=True)
 
     kind = db.Column(db.String(30), default='checkpoint', nullable=False, index=True)  # baseline|checkpoint
+    course_id = db.Column(db.Integer, db.ForeignKey('ExamCourses.id', ondelete='SET NULL'), nullable=True, index=True)
+    title = db.Column(db.String(200), nullable=True)
+    target_score = db.Column(db.Integer, nullable=True)
+    predicted_score = db.Column(db.Integer, nullable=True)
+    score_value = db.Column(db.Float, nullable=True)
+    max_score = db.Column(db.Float, nullable=True)
+    grade_text = db.Column(db.String(50), nullable=True)
+    teacher_comment = db.Column(db.Text, nullable=True)
     note = db.Column(db.Text, nullable=True)
     metrics = db.Column(db.JSON, nullable=True)        # summary_metrics (как есть)
     problem_topics = db.Column(db.JSON, nullable=True) # список слабых тем
@@ -785,6 +793,8 @@ class StudentDiagnosticCheckpoint(db.Model):
 
     student = db.relationship('Student', back_populates='diagnostic_checkpoints')
     created_by = db.relationship('User', foreign_keys=[created_by_user_id])
+    course = db.relationship('Course', foreign_keys=[course_id])
+    links = db.relationship('DiagnosticCheckpointLink', back_populates='checkpoint', lazy=True, cascade='all, delete-orphan')
 
 
 class SchoolGroup(db.Model):
@@ -3395,6 +3405,9 @@ class GradebookEntry(db.Model):
 
     lesson_id = db.Column(db.Integer, db.ForeignKey('Lessons.lesson_id'), nullable=True, index=True)
     submission_id = db.Column(db.Integer, db.ForeignKey('Submissions.submission_id'), nullable=True, index=True)
+    assignment_id = db.Column(db.Integer, db.ForeignKey('Assignments.assignment_id', ondelete='SET NULL'), nullable=True, index=True)
+    checkpoint_id = db.Column(db.Integer, db.ForeignKey('StudentDiagnosticCheckpoints.checkpoint_id', ondelete='SET NULL'), nullable=True, index=True)
+    task_id = db.Column(db.Integer, db.ForeignKey('Tasks.task_id', ondelete='SET NULL'), nullable=True, index=True)
 
     created_by_user_id = db.Column(db.Integer, db.ForeignKey('Users.id'), nullable=True, index=True)
     created_at = db.Column(db.DateTime, default=moscow_now, nullable=False)
@@ -4871,6 +4884,47 @@ class TeacherPayout(db.Model):
     __table_args__ = (
         Index('ix_teacher_payouts_period', 'period_start', 'period_end'),
     )
+
+
+class LessonRescheduleEvent(db.Model):
+    """Журнал фактических переносов уроков (ручных и по одобренным запросам)."""
+    __tablename__ = 'lesson_reschedule_events'
+
+    id = db.Column(db.Integer, primary_key=True)
+    lesson_id = db.Column(db.Integer, db.ForeignKey('Lessons.lesson_id', ondelete='CASCADE'), nullable=False, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('Students.student_id', ondelete='CASCADE'), nullable=False, index=True)
+    teacher_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='SET NULL'), nullable=True, index=True)
+    old_date = db.Column(db.DateTime(timezone=True), nullable=True)
+    new_date = db.Column(db.DateTime(timezone=True), nullable=True)
+    initiated_by_role = db.Column(db.String(30), nullable=False, default='teacher', server_default='teacher')  # teacher|student|parent|admin
+    initiated_by_user_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='SET NULL'), nullable=True, index=True)
+    reason = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now, index=True)
+
+    lesson = db.relationship('Lesson', foreign_keys=[lesson_id])
+    student = db.relationship('Student', foreign_keys=[student_id])
+    teacher = db.relationship('User', foreign_keys=[teacher_id])
+    initiator = db.relationship('User', foreign_keys=[initiated_by_user_id])
+
+
+class DiagnosticCheckpointLink(db.Model):
+    """Привязка контрольной точки диагностики к конкретным работам, задачам, урокам и записям журнала."""
+    __tablename__ = 'diagnostic_checkpoint_links'
+
+    id = db.Column(db.Integer, primary_key=True)
+    checkpoint_id = db.Column(db.Integer, db.ForeignKey('StudentDiagnosticCheckpoints.checkpoint_id', ondelete='CASCADE'), nullable=False, index=True)
+    assignment_id = db.Column(db.Integer, db.ForeignKey('Assignments.assignment_id', ondelete='SET NULL'), nullable=True, index=True)
+    task_id = db.Column(db.Integer, db.ForeignKey('Tasks.task_id', ondelete='SET NULL'), nullable=True, index=True)
+    lesson_id = db.Column(db.Integer, db.ForeignKey('Lessons.lesson_id', ondelete='SET NULL'), nullable=True, index=True)
+    gradebook_entry_id = db.Column(db.Integer, db.ForeignKey('GradebookEntries.entry_id', ondelete='SET NULL'), nullable=True, index=True)
+    task_number = db.Column(db.Integer, nullable=True, index=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now)
+
+    checkpoint = db.relationship('StudentDiagnosticCheckpoint', back_populates='links')
+    assignment = db.relationship('Assignment', foreign_keys=[assignment_id])
+    task = db.relationship('Tasks', foreign_keys=[task_id])
+    lesson = db.relationship('Lesson', foreign_keys=[lesson_id])
+    gradebook_entry = db.relationship('GradebookEntry', foreign_keys=[gradebook_entry_id])
 
 
 

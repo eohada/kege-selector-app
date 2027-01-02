@@ -102,9 +102,16 @@ def count_open_requests_for_teacher(user) -> dict[str, int]:
         if not can_see_all and not sids:
             return {'call_new': 0, 'call_open': 0, 'reschedule_pending': 0, 'total': 0}
 
-        call_q = CallRequest.query.filter(CallRequest.status == 'new')
-        call_open_q = CallRequest.query.filter(CallRequest.status.in_(CALL_OPEN_STATUSES))
-        resc_q = LessonRescheduleRequest.query.filter(LessonRescheduleRequest.status == 'pending')
+        from app.utils.qa_visibility import apply_active_student_user_filter
+        call_q = apply_active_student_user_filter(
+            CallRequest.query.join(Student, Student.student_id == CallRequest.student_id).filter(CallRequest.status == 'new')
+        )
+        call_open_q = apply_active_student_user_filter(
+            CallRequest.query.join(Student, Student.student_id == CallRequest.student_id).filter(CallRequest.status.in_(CALL_OPEN_STATUSES))
+        )
+        resc_q = apply_active_student_user_filter(
+            LessonRescheduleRequest.query.join(Student, Student.student_id == LessonRescheduleRequest.student_id).filter(LessonRescheduleRequest.status == 'pending')
+        )
         if not can_see_all:
             call_q = call_q.filter(CallRequest.student_id.in_(sids))
             call_open_q = call_open_q.filter(CallRequest.student_id.in_(sids))
@@ -245,10 +252,13 @@ def teacher_requests_inbox():
     filter_student = db.session.get(Student, student_id_filter) if student_id_filter else None
 
     if can_see_all or allowed_sids:
-        call_q = CallRequest.query.options(
-            joinedload(CallRequest.student),
-            joinedload(CallRequest.created_by),
-            joinedload(CallRequest.resolver),
+        from app.utils.qa_visibility import apply_active_student_user_filter
+        call_q = apply_active_student_user_filter(
+            CallRequest.query.join(Student, Student.student_id == CallRequest.student_id).options(
+                joinedload(CallRequest.student),
+                joinedload(CallRequest.created_by),
+                joinedload(CallRequest.resolver),
+            )
         )
         if not can_see_all:
             call_q = call_q.filter(CallRequest.student_id.in_(allowed_sids))
@@ -258,11 +268,13 @@ def teacher_requests_inbox():
         call_rows = call_q.order_by(CallRequest.created_at.desc(), CallRequest.id.desc()).limit(150).all()
         call_items = [serialize_call_request(r) for r in call_rows]
 
-        resc_q = LessonRescheduleRequest.query.options(
-            joinedload(LessonRescheduleRequest.lesson),
-            joinedload(LessonRescheduleRequest.student),
-            joinedload(LessonRescheduleRequest.requester),
-            joinedload(LessonRescheduleRequest.resolver),
+        resc_q = apply_active_student_user_filter(
+            LessonRescheduleRequest.query.join(Student, Student.student_id == LessonRescheduleRequest.student_id).options(
+                joinedload(LessonRescheduleRequest.lesson),
+                joinedload(LessonRescheduleRequest.student),
+                joinedload(LessonRescheduleRequest.requester),
+                joinedload(LessonRescheduleRequest.resolver),
+            )
         )
         if not can_see_all:
             resc_q = resc_q.filter(LessonRescheduleRequest.student_id.in_(allowed_sids))
@@ -320,10 +332,13 @@ def api_teacher_call_requests():
             abort(403)
     if not can_see_all and not allowed_sids:
         return jsonify({'success': True, 'requests': [], 'counts': count_open_requests_for_teacher(current_user)}), 200
-    query = CallRequest.query.options(
-        joinedload(CallRequest.student),
-        joinedload(CallRequest.created_by),
-        joinedload(CallRequest.resolver),
+    from app.utils.qa_visibility import apply_active_student_user_filter
+    query = apply_active_student_user_filter(
+        CallRequest.query.join(Student, Student.student_id == CallRequest.student_id).options(
+            joinedload(CallRequest.student),
+            joinedload(CallRequest.created_by),
+            joinedload(CallRequest.resolver),
+        )
     )
     if not can_see_all:
         query = query.filter(CallRequest.student_id.in_(allowed_sids))

@@ -682,8 +682,8 @@ def dashboard():
                 else:
                     student_tg_status[u.id] = {'state': 'none', 'label': 'TG нет'}
         else:
-            # Гарантированное авто-создание профилей Student для всех пользователей с ролью student
-            student_users = User.query.filter_by(role='student').all()
+            # Гарантированное авто-создание профилей Student только для АКТИВНЫХ пользователей с ролью student
+            student_users = User.query.filter(User.role == 'student', User.is_active.is_(True)).all()
             existing_st_uids = {s.user_id for s in Student.query.all() if s.user_id}
             new_st_created = False
             for su in student_users:
@@ -699,9 +699,14 @@ def dashboard():
                 db.session.commit()
 
             if show_archive:
-                query = Student.query.options(db.joinedload(Student.user)).outerjoin(User, Student.user_id == User.id).filter(Student.is_active == False)
+                query = Student.query.options(db.joinedload(Student.user)).outerjoin(User, Student.user_id == User.id).filter(
+                    or_(Student.is_active == False, User.is_active == False)
+                )
             else:
-                query = Student.query.options(db.joinedload(Student.user)).outerjoin(User, Student.user_id == User.id).filter(Student.is_active == True)
+                from app.utils.qa_visibility import apply_active_student_user_filter
+                query = apply_active_student_user_filter(
+                    Student.query.options(db.joinedload(Student.user)).outerjoin(User, Student.user_id == User.id)
+                )
 
             if view_scope == 'my' or not scope.get('can_see_all'):
                 visible_user_ids = scope.get('student_user_ids') or scope.get('student_ids') or []
@@ -826,7 +831,10 @@ def dashboard():
         )
         
         if not scope['can_see_all'] and scope['student_ids']:
-            accessible_students = Student.query.filter(Student.user_id.in_(scope['student_ids'])).all()
+            from app.utils.qa_visibility import apply_active_student_user_filter
+            accessible_students = apply_active_student_user_filter(
+                Student.query.filter(Student.user_id.in_(scope['student_ids']))
+            ).all()
             accessible_student_ids = [s.student_id for s in accessible_students]
             lesson_query = lesson_query.filter(Lesson.student_id.in_(accessible_student_ids))
         elif not scope['can_see_all']:
@@ -996,7 +1004,8 @@ def dashboard():
             try:
                 user_ids = scope.get('student_ids') or []
                 if user_ids:
-                    st = Student.query.filter(Student.user_id.in_(user_ids)).all()
+                    from app.utils.qa_visibility import apply_active_student_user_filter
+                    st = apply_active_student_user_filter(Student.query.filter(Student.user_id.in_(user_ids))).all()
                     accessible_ids = [s.student_id for s in st if s]
             except Exception:
                 accessible_ids = []
@@ -2628,12 +2637,22 @@ def teacher_groups():
         flash("Раздел доступен только для преподавателей", "warning")
         return redirect(url_for('main.dashboard'))
 
+    from app.utils.qa_visibility import apply_active_student_user_filter, apply_group_qa_filter, apply_student_qa_filter
     if active_role in ['admin', 'creator']:
-        groups = SchoolGroup.query.filter_by(status='active').order_by(SchoolGroup.created_at.desc()).all()
-        students = Student.query.all()
+        groups = apply_group_qa_filter(SchoolGroup.query.filter_by(status='active'), actor=current_user).order_by(SchoolGroup.created_at.desc()).all()
+        students = apply_active_student_user_filter(
+            apply_student_qa_filter(Student.query, actor=current_user)
+        ).order_by(Student.name.asc()).all()
     else:
-        groups = SchoolGroup.query.filter_by(owner_user_id=current_user.id, status='active').order_by(SchoolGroup.created_at.desc()).all()
-        students = Student.query.all()
+        from app.utils.relationship_scope import get_student_pk_ids_for_tutor
+        groups = apply_group_qa_filter(
+            SchoolGroup.query.filter_by(owner_user_id=current_user.id, status='active'),
+            actor=current_user,
+        ).order_by(SchoolGroup.created_at.desc()).all()
+        _tutor_sids = get_student_pk_ids_for_tutor(current_user.id)
+        students = apply_active_student_user_filter(
+            apply_student_qa_filter(Student.query.filter(Student.student_id.in_(_tutor_sids)), actor=current_user)
+        ).order_by(Student.name.asc()).all() if _tutor_sids else []
 
     try:
         from app.models import Course
@@ -3324,213 +3343,384 @@ def toggle_material_visibility_api(material_id):
 # =========================================================================
 from core.db_models import SchoolGroup, GroupStudent, LessonTaskAttempt
 
+
+def _parse_analytics_student_ids(raw_values: list[str] | str | None) -> list[int]:
+    if not raw_values:
+        return []
+    parts: list[str] = []
+    if isinstance(raw_values, str):
+        parts = [p.strip() for p in raw_values.split(',') if p.strip()]
+    else:
+        for item in raw_values:
+            parts.extend(p.strip() for p in str(item).split(',') if p.strip())
+    return list(dict.fromkeys(int(p) for p in parts if p.isdigit()))
+
+
+def _analytics_can_access_student_pk(user, student_id: int) -> bool:
+    from app.utils.relationship_scope import get_student_pk_ids_for_tutor, is_creator_or_admin
+    if is_creator_or_admin(user):
+        return db.session.get(Student, int(student_id)) is not None
+    return int(student_id) in set(get_student_pk_ids_for_tutor(int(user.id), include_inactive=False))
+
+
 @main_bp.route('/analytics', methods=['GET'], endpoint='analytics_view')
 @main_bp.route('/teacher/analytics', methods=['GET'], endpoint='teacher_analytics_view')
 @login_required
 def analytics_view():
-    """Аналитика преподавателя V2 (сводная статистика успеваемости, сдачи ДЗ и проблемных тем)."""
+    """Аналитический центр 360° (v3.50.0)."""
     active_role = get_active_role()
-    if active_role == 'student':
+    if active_role in ('student', 'parent'):
         return redirect(url_for('main.dashboard'))
 
-    selected_group_id = request.args.get('group_id', 'all').strip()
+    from app.analytics.teacher_analytics_360 import build_analytics_360
+    mode = (request.args.get('mode') or '').strip().lower()
+    raw_group = (request.args.get('group_id') or '').strip()
+    raw_students = _parse_analytics_student_ids(request.args.getlist('student_ids') or request.args.get('student_id'))
 
-    from app.utils.qa_visibility import apply_group_qa_filter, apply_student_qa_filter
-    if active_role in ['admin', 'creator']:
-        groups = apply_group_qa_filter(SchoolGroup.query.filter_by(status='active'), actor=current_user).all()
-    else:
-        groups = apply_group_qa_filter(SchoolGroup.query.filter_by(owner_user_id=current_user.id, status='active'), actor=current_user).all()
-
-    if selected_group_id != 'all' and selected_group_id.isdigit():
-        target_group = SchoolGroup.query.get(int(selected_group_id))
-        active_group_ids = [target_group.group_id] if target_group else []
-    else:
-        active_group_ids = [g.group_id for g in groups]
-
-    group_students = GroupStudent.query.filter(GroupStudent.group_id.in_(active_group_ids)).all() if active_group_ids else []
-    candidate_student_ids = {int(gs.student_id) for gs in group_students if gs.student_id}
-
-    if selected_group_id == 'all':
-        if active_role in ['admin', 'creator']:
-            all_st = apply_student_qa_filter(Student.query.filter(Student.is_active == True), actor=current_user).all()
-            candidate_student_ids.update(int(s.student_id) for s in all_st)
+    group_id = int(raw_group) if raw_group.isdigit() else None
+    if not mode:
+        if raw_students:
+            mode = 'custom'
+        elif group_id is not None:
+            mode = 'group'
         else:
-            from app.utils.relationship_scope import get_student_pk_ids_for_tutor
-            candidate_student_ids.update(get_student_pk_ids_for_tutor(current_user.id))
+            mode = 'all'
 
-    if candidate_student_ids:
-        visible_students = apply_student_qa_filter(
-            Student.query.filter(Student.student_id.in_(list(candidate_student_ids))),
-            actor=current_user,
-        ).all()
-        student_ids = [s.student_id for s in visible_students]
-    else:
-        student_ids = []
-
-    group_titles_by_id = {group.group_id: group.title for group in groups}
-    student_group_names = {}
-    for link in group_students:
-        student_group_names.setdefault(link.student_id, group_titles_by_id.get(link.group_id, 'Группа'))
-
-    attempts = []
-    if student_ids:
-        try:
-            attempts = LessonTaskAttempt.query.filter(LessonTaskAttempt.student_id.in_(student_ids)).all()
-        except Exception as e:
-            logging.error(f"Error fetching attempts: {e}")
-
-    from core.db_models import Assignment, Submission
-
-    submissions_by_student = {}
-    overdue_by_student = {}
-    all_student_submissions = []
-    if student_ids:
-        now = datetime.utcnow()
-        sub_q = Submission.query.join(Assignment).filter(Submission.student_id.in_(student_ids))
-        if active_role not in ['admin', 'creator']:
-            from sqlalchemy import or_, and_, exists
-            from sqlalchemy.orm import aliased
-            other_t = aliased(User)
-            is_other_t = exists().where(and_(
-                other_t.id == Assignment.created_by_id,
-                other_t.id != current_user.id,
-                func.lower(func.coalesce(other_t.role, '')).in_(['tutor', 'teacher']),
-            ))
-            sub_q = sub_q.filter(or_(Assignment.created_by_id == current_user.id, ~is_other_t))
-        all_student_submissions = sub_q.all()
-        for submission in all_student_submissions:
-            submissions_by_student.setdefault(submission.student_id, []).append(submission)
-            assignment = submission.assignment
-            deadline = getattr(assignment, 'deadline', None)
-            if deadline and deadline.replace(tzinfo=None) < now and submission.status in {'ASSIGNED', 'IN_PROGRESS', 'RETURNED'}:
-                overdue_by_student[submission.student_id] = overdue_by_student.get(submission.student_id, 0) + 1
-
-    graded_subs = [s for s in all_student_submissions if s.status == 'GRADED' and s.percentage is not None]
-    submitted_subs = [s for s in all_student_submissions if s.status in {'GRADED', 'SUBMITTED', 'NEEDS_MANUAL_REVIEW'}]
-    if graded_subs:
-        avg_ege_score = round(sum(float(s.percentage) for s in graded_subs) / len(graded_subs), 1)
-    elif attempts:
-        total_correct = sum(1 for a in attempts if getattr(a, 'is_correct', False))
-        avg_ege_score = round((total_correct / len(attempts)) * 100, 1)
-    else:
-        avg_ege_score = 0.0
-
-    if submitted_subs:
-        on_time_cnt = sum(1 for s in submitted_subs if not getattr(s, 'is_late', False))
-        hw_on_time_pct = round((on_time_cnt / len(submitted_subs)) * 100, 1)
-    elif all_student_submissions:
-        hw_on_time_pct = 0.0
-    else:
-        hw_on_time_pct = 0.0
-
-    task_stats = {}
-    if attempts:
-        for a in attempts:
-            tid = a.task_id
-            if tid not in task_stats:
-                task_stats[tid] = {'total': 0, 'correct': 0}
-            task_stats[tid]['total'] += 1
-            if getattr(a, 'is_correct', False):
-                task_stats[tid]['correct'] += 1
-
-    problem_topics = []
-    if task_stats:
-        task_ids = list(task_stats.keys())
-        tasks_db = {t.task_id: t for t in Tasks.query.filter(Tasks.task_id.in_(task_ids)).all()}
-        
-        num_stats = {}
-        for tid, stat in task_stats.items():
-            t_obj = tasks_db.get(tid)
-            num = t_obj.task_number if t_obj else 1
-            if num not in num_stats:
-                num_stats[num] = {'total': 0, 'correct': 0, 'title': getattr(t_obj, 'topic', f"Задание №{num}")}
-            num_stats[num]['total'] += stat['total']
-            num_stats[num]['correct'] += stat['correct']
-
-        for num, st in num_stats.items():
-            pct = round((st['correct'] / st['total']) * 100) if st['total'] > 0 else 50
-            if pct < 60:
-                problem_topics.append({
-                    'task_number': f"№{num}",
-                    'title': st['title'] or f"Задание №{num}",
-                    'pct': pct,
-                    'is_critical': pct < 35,
-                    'recommendation': 'Рекомендуется разобрать тему на ближайшем занятии' if pct < 35 else 'Обратить внимание на практику'
-                })
-        problem_topics.sort(key=lambda x: x['pct'])
-
-    lessons_q = Lesson.query.filter(Lesson.student_id.in_(student_ids)) if student_ids else Lesson.query.filter(False)
-    if active_role not in ['admin', 'creator']:
-        lessons_q = lessons_q.filter(Lesson.teacher_id == current_user.id)
-    lessons = lessons_q.all()
-    completed_lessons_count = sum(1 for lesson in lessons if (lesson.status or '').lower() == 'completed')
-    planned_lessons_count = sum(1 for lesson in lessons if (lesson.status or '').lower() in ('planned', 'scheduled', 'in_progress'))
-    cancelled_lessons_count = sum(1 for lesson in lessons if (lesson.status or '').lower() == 'cancelled')
-    attended_lessons = completed_lessons_count
-    finished_total = completed_lessons_count + cancelled_lessons_count
-    attendance_pct = round((completed_lessons_count / finished_total) * 100, 1) if finished_total else (round((completed_lessons_count / len(lessons)) * 100, 1) if lessons else 0.0)
-
-    # Pure database values without hardcode
-    groups_stats = []
-    for g in groups:
-        group_student_ids = [link.student_id for link in group_students if link.group_id == g.group_id]
-        group_submissions = [
-            submission for student_id in group_student_ids
-            for submission in submissions_by_student.get(student_id, [])
-            if submission.percentage is not None
-        ]
-        st_count = len(group_student_ids)
-        group_avg_score = round(sum(submission.percentage for submission in group_submissions) / len(group_submissions), 1) if group_submissions else 0.0
-        group_hw_pct = round(
-            sum(1 for submission in group_submissions if submission.status in {'GRADED', 'SUBMITTED', 'NEEDS_MANUAL_REVIEW'})
-            / len(group_submissions) * 100,
-            1,
-        ) if group_submissions else 0.0
-        groups_stats.append({
-            'group_id': g.group_id,
-            'title': g.title,
-            'subject': g.subject or 'Предмет не указан',
-            'students_count': st_count,
-            'tag': g.tag or 'Группа',
-            'avg_score': group_avg_score,
-            'hw_pct': group_hw_pct,
-        })
-
-    debtors = []
-    if student_ids:
-        st_records = Student.query.filter(Student.student_id.in_(student_ids)).limit(10).all()
-        for st in st_records:
-            overdue_count = overdue_by_student.get(st.student_id, 0)
-            if not overdue_count:
-                continue
-            u_name = st.name if hasattr(st, 'name') and st.name else (st.user.full_name if hasattr(st, 'user') and st.user else f"Ученик #{st.student_id}")
-            debtors.append({
-                'student_id': st.student_id,
-                'name': u_name,
-                'group_name': groups[0].title if groups else 'Общая группа',
-                'overdue_count': overdue_count,
-                'avatar': (st.user.avatar_url if getattr(st, 'user', None) and st.user.avatar_url else url_for('static', filename='images/default-avatar.svg'))
-            })
-            debtors[-1]['group_name'] = student_group_names.get(st.student_id, 'Группа не указана')
-
-        debtors.sort(key=lambda debtor: debtor['overdue_count'], reverse=True)
+    try:
+        initial_data = build_analytics_360(
+            current_user,
+            mode=mode,
+            group_id=group_id,
+            student_ids_param=raw_students,
+            period=request.args.get('period') or '30d',
+            date_from=request.args.get('date_from'),
+            date_to=request.args.get('date_to'),
+            work_type_filter=request.args.get('work_type') or 'all',
+        )
+    except PermissionError:
+        abort(403)
 
     return render_template(
         'main/teacher_analytics.html',
-        groups=groups,
-        selected_group_id=selected_group_id,
-        avg_score=avg_ege_score,
-        hw_on_time_pct=hw_on_time_pct,
-        problem_topics_count=len(problem_topics),
-        attendance_pct=attendance_pct,
-        groups_stats=groups_stats,
-        problem_topics=problem_topics,
-        debtors=debtors,
-        active_students_count=len(student_ids),
-        completed_lessons_count=completed_lessons_count,
-        planned_lessons_count=planned_lessons_count,
-        cancelled_lessons_count=cancelled_lessons_count,
+        active_page='analytics',
+        initial_analytics=initial_data,
+        groups=initial_data['catalog']['groups'],
+        selected_group_id=str(initial_data['selected_group_id']) if initial_data['selected_group_id'] else 'all',
+        avg_score=initial_data['kpi']['avg_score'],
+        hw_on_time_pct=initial_data['kpi']['hw_on_time_pct'],
+        problem_topics_count=initial_data['kpi']['problem_topics_count'],
+        attendance_pct=initial_data['kpi']['attendance_pct'],
+        active_students_count=initial_data['kpi']['selected_students_count'],
+        debtors=initial_data['debtors'],
+        problem_topics=initial_data['problem_topics'],
     )
+
+
+@main_bp.route('/api/teacher/analytics/360', methods=['GET'])
+@login_required
+def api_teacher_analytics_360():
+    """JSON API Аналитического центра 360° с жёстким RBAC."""
+    active_role = get_active_role()
+    if active_role in ('student', 'parent'):
+        return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+
+    from app.analytics.teacher_analytics_360 import build_analytics_360
+    mode = (request.args.get('mode') or 'all').strip().lower()
+    raw_group = (request.args.get('group_id') or '').strip()
+    raw_students = _parse_analytics_student_ids(request.args.getlist('student_ids') or request.args.get('student_ids'))
+    group_id = int(raw_group) if raw_group.isdigit() else None
+
+    try:
+        payload = build_analytics_360(
+            current_user,
+            mode=mode,
+            group_id=group_id,
+            student_ids_param=raw_students,
+            period=request.args.get('period') or '30d',
+            date_from=request.args.get('date_from'),
+            date_to=request.args.get('date_to'),
+            work_type_filter=request.args.get('work_type') or 'all',
+        )
+    except PermissionError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 403
+
+    return jsonify({'success': True, 'data': payload}), 200
+
+
+@main_bp.route('/api/teacher/analytics/parent-report', methods=['GET'])
+@login_required
+def api_teacher_analytics_parent_report():
+    """Генератор семейного отчёта (строго без приватных заметок преподавателя)."""
+    active_role = get_active_role()
+    if active_role in ('student', 'parent'):
+        return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+
+    from app.analytics.teacher_analytics_360 import build_parent_report, render_parent_report_csv
+    student_ids = _parse_analytics_student_ids(request.args.getlist('student_ids') or request.args.get('student_ids'))
+    if not student_ids:
+        return jsonify({'success': False, 'error': 'Выберите хотя бы одного ученика'}), 400
+
+    try:
+        report = build_parent_report(
+            current_user,
+            student_ids=student_ids,
+            period=request.args.get('period') or '30d',
+            date_from=request.args.get('date_from'),
+            date_to=request.args.get('date_to'),
+            work_type_filter=request.args.get('work_type') or 'all',
+        )
+    except PermissionError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 403
+
+    if (request.args.get('format') or '').strip().lower() == 'csv':
+        from flask import Response
+        csv_text = render_parent_report_csv(report)
+        return Response(
+            csv_text,
+            mimetype='text/csv; charset=utf-8',
+            headers={'Content-Disposition': 'attachment; filename="boostudy_parent_report.csv"'},
+        )
+    return jsonify({'success': True, 'report': report}), 200
+
+
+@main_bp.route('/api/teacher/analytics/checkpoints', methods=['POST'])
+@login_required
+def api_teacher_analytics_checkpoint_create():
+    """Создать контрольную точку из Аналитики 360° с привязкой к работам/номерам и журналу оценок."""
+    active_role = get_active_role()
+    if active_role in ('student', 'parent'):
+        return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+
+    from core.db_models import DiagnosticCheckpointLink, GradebookEntry, StudentDiagnosticCheckpoint
+    data = request.get_json(silent=True) or request.form or {}
+    try:
+        student_id = int(data.get('student_id') or 0)
+    except (TypeError, ValueError):
+        student_id = 0
+    if not student_id or not _analytics_can_access_student_pk(current_user, student_id):
+        return jsonify({'success': False, 'error': 'Нет доступа к ученику'}), 403
+
+    title = str(data.get('title') or '').strip()[:200] or 'Контрольная точка'
+    kind = str(data.get('kind') or 'checkpoint').strip().lower()
+    if kind not in {'baseline', 'checkpoint'}:
+        kind = 'checkpoint'
+
+    def _opt_float(val):
+        if val in (None, ''):
+            return None
+        try:
+            return float(str(val).replace(',', '.'))
+        except (TypeError, ValueError):
+            return None
+
+    def _opt_int(val):
+        if val in (None, ''):
+            return None
+        try:
+            return int(val)
+        except (TypeError, ValueError):
+            return None
+
+    score_value = _opt_float(data.get('score_value'))
+    max_score = _opt_float(data.get('max_score'))
+    target_score = _opt_int(data.get('target_score'))
+    predicted_score = _opt_int(data.get('predicted_score'))
+    course_id = _opt_int(data.get('course_id'))
+    grade_text = str(data.get('grade_text') or '').strip()[:50] or None
+    teacher_comment = str(data.get('teacher_comment') or data.get('note') or '').strip()[:2000] or None
+    sync_gradebook = bool(data.get('sync_gradebook', True))
+
+    created_at_val = moscow_now()
+    raw_date = str(data.get('date') or '').strip()
+    if raw_date:
+        try:
+            d = datetime.fromisoformat(raw_date[:10])
+            created_at_val = d.replace(hour=12, minute=0, second=0)
+        except ValueError:
+            pass
+
+    cp = StudentDiagnosticCheckpoint(
+        student_id=student_id,
+        created_by_user_id=current_user.id,
+        kind=kind,
+        course_id=course_id,
+        title=title,
+        target_score=target_score,
+        predicted_score=predicted_score,
+        score_value=score_value,
+        max_score=max_score,
+        grade_text=grade_text,
+        teacher_comment=teacher_comment,
+        note=teacher_comment,
+        created_at=created_at_val,
+    )
+    db.session.add(cp)
+    db.session.flush()
+
+    gb_entry_id = None
+    if sync_gradebook and (score_value is not None or grade_text):
+        gb = GradebookEntry(
+            student_id=student_id,
+            kind='manual',
+            category='checkpoint',
+            title=title,
+            comment=teacher_comment,
+            score=int(round(score_value)) if score_value is not None else None,
+            max_score=int(round(max_score)) if max_score is not None else None,
+            grade_text=grade_text,
+            checkpoint_id=cp.checkpoint_id,
+            created_by_user_id=current_user.id,
+        )
+        db.session.add(gb)
+        db.session.flush()
+        gb_entry_id = gb.entry_id
+
+    assignment_ids = _parse_analytics_student_ids(data.get('assignment_ids') or [])
+    task_numbers = _parse_analytics_student_ids(data.get('task_numbers') or [])
+
+    for aid in assignment_ids[:20]:
+        db.session.add(DiagnosticCheckpointLink(
+            checkpoint_id=cp.checkpoint_id,
+            assignment_id=aid,
+            gradebook_entry_id=gb_entry_id,
+        ))
+    for tnum in task_numbers[:30]:
+        if 1 <= tnum <= 100:
+            db.session.add(DiagnosticCheckpointLink(
+                checkpoint_id=cp.checkpoint_id,
+                task_number=tnum,
+                gradebook_entry_id=gb_entry_id,
+            ))
+    if not assignment_ids and not task_numbers and gb_entry_id is not None:
+        db.session.add(DiagnosticCheckpointLink(
+            checkpoint_id=cp.checkpoint_id,
+            gradebook_entry_id=gb_entry_id,
+        ))
+
+    db.session.commit()
+    return jsonify({
+        'success': True,
+        'checkpoint_id': cp.checkpoint_id,
+        'gradebook_entry_id': gb_entry_id,
+    }), 201
+
+
+@main_bp.route('/api/teacher/analytics/checkpoints/<int:checkpoint_id>', methods=['PATCH', 'DELETE'])
+@login_required
+def api_teacher_analytics_checkpoint_item(checkpoint_id: int):
+    """Редактировать или удалить свою контрольную точку из Аналитики 360°."""
+    active_role = get_active_role()
+    if active_role in ('student', 'parent'):
+        return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+
+    from core.db_models import GradebookEntry, StudentDiagnosticCheckpoint
+    from app.utils.relationship_scope import is_creator_or_admin
+    cp = db.session.get(StudentDiagnosticCheckpoint, checkpoint_id)
+    if not cp:
+        return jsonify({'success': False, 'error': 'Контрольная точка не найдена'}), 404
+    if not is_creator_or_admin(current_user):
+        if cp.created_by_user_id != current_user.id or not _analytics_can_access_student_pk(current_user, cp.student_id):
+            return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+
+    if request.method == 'DELETE':
+        GradebookEntry.query.filter_by(checkpoint_id=cp.checkpoint_id).delete(synchronize_session=False)
+        db.session.delete(cp)
+        db.session.commit()
+        return jsonify({'success': True, 'deleted_id': checkpoint_id}), 200
+
+    data = request.get_json(silent=True) or {}
+    if 'title' in data and str(data.get('title') or '').strip():
+        cp.title = str(data['title']).strip()[:200]
+    if 'grade_text' in data:
+        cp.grade_text = str(data.get('grade_text') or '').strip()[:50] or None
+    if 'teacher_comment' in data:
+        val = str(data.get('teacher_comment') or '').strip()[:2000] or None
+        cp.teacher_comment = val
+        cp.note = val
+    for f_num in ('score_value', 'max_score'):
+        if f_num in data:
+            raw = data.get(f_num)
+            setattr(cp, f_num, float(str(raw).replace(',', '.')) if raw not in (None, '') else None)
+    for f_int in ('target_score', 'predicted_score'):
+        if f_int in data:
+            raw = data.get(f_int)
+            setattr(cp, f_int, int(raw) if raw not in (None, '') else None)
+
+    gb = GradebookEntry.query.filter_by(checkpoint_id=cp.checkpoint_id).first()
+    if gb:
+        gb.title = cp.title or gb.title
+        gb.comment = cp.teacher_comment
+        gb.grade_text = cp.grade_text
+        gb.score = int(round(cp.score_value)) if cp.score_value is not None else None
+        gb.max_score = int(round(cp.max_score)) if cp.max_score is not None else None
+
+    db.session.commit()
+    return jsonify({'success': True, 'checkpoint_id': cp.checkpoint_id}), 200
+
+
+@main_bp.route('/api/teacher/analytics/notes/private', methods=['POST'])
+@login_required
+def api_teacher_analytics_private_note():
+    """Сохранить приватную заметку преподавателя по ученику (НИКОГДА не уходит родителям)."""
+    active_role = get_active_role()
+    if active_role in ('student', 'parent'):
+        return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+
+    from core.db_models import TeacherStudentNote
+    data = request.get_json(silent=True) or {}
+    try:
+        student_id = int(data.get('student_id') or 0)
+    except (TypeError, ValueError):
+        student_id = 0
+    if not student_id or not _analytics_can_access_student_pk(current_user, student_id):
+        return jsonify({'success': False, 'error': 'Нет доступа к ученику'}), 403
+
+    text = str(data.get('body') or data.get('notes') or '').strip()[:5000]
+    if not text:
+        return jsonify({'success': False, 'error': 'Введите текст заметки'}), 400
+
+    row = TeacherStudentNote.query.filter_by(teacher_id=current_user.id, student_id=student_id).first()
+    if row:
+        row.notes = text
+    else:
+        row = TeacherStudentNote(teacher_id=current_user.id, student_id=student_id, notes=text)
+        db.session.add(row)
+    db.session.commit()
+    return jsonify({'success': True, 'id': row.id, 'student_id': student_id, 'body': row.notes}), 200
+
+
+@main_bp.route('/api/teacher/analytics/notes/family', methods=['POST'])
+@login_required
+def api_teacher_analytics_family_comment():
+    """Добавить публичный комментарий для семьи (FamilyLearningComment)."""
+    active_role = get_active_role()
+    if active_role in ('student', 'parent'):
+        return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+
+    import uuid
+    from app.family_comments import FamilyLearningComment
+    data = request.get_json(silent=True) or {}
+    try:
+        student_id = int(data.get('student_id') or 0)
+    except (TypeError, ValueError):
+        student_id = 0
+    if not student_id or not _analytics_can_access_student_pk(current_user, student_id):
+        return jsonify({'success': False, 'error': 'Нет доступа к ученику'}), 403
+
+    body = str(data.get('body') or '').strip()[:2000]
+    if not body:
+        return jsonify({'success': False, 'error': 'Введите текст комментария'}), 400
+
+    req_key = str(data.get('request_key') or f'analytics-{current_user.id}-{uuid.uuid4().hex[:16]}')[:80]
+    comment = FamilyLearningComment(
+        student_id=student_id,
+        author_id=current_user.id,
+        request_key=req_key,
+        body=body,
+    )
+    db.session.add(comment)
+    db.session.commit()
+    return jsonify({'success': True, 'id': comment.id, 'student_id': student_id, 'body': comment.body}), 201
 
 
 @main_bp.route('/api/teacher/todos', methods=['GET', 'POST'])

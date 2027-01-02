@@ -59,19 +59,29 @@ def is_creator_or_admin(user: User | None) -> bool:
     return bool({'creator', 'chief_admin', 'admin'} & roles)
 
 
-def get_confirmed_family_ties_for_parent(parent_id: int) -> list[FamilyTie]:
-    return (
-        FamilyTie.query
-        .filter_by(parent_id=parent_id, is_confirmed=True)
-        .order_by(FamilyTie.created_at.asc(), FamilyTie.tie_id.asc())
-        .all()
-    )
+def get_confirmed_family_ties_for_parent(parent_id: int, *, include_inactive: bool = False) -> list[FamilyTie]:
+    query = FamilyTie.query.filter_by(parent_id=parent_id, is_confirmed=True)
+    if not include_inactive:
+        from sqlalchemy import and_, exists
+        from sqlalchemy.orm import aliased
+        su = aliased(User)
+        pu = aliased(User)
+        query = query.filter(
+            exists().where(and_(pu.id == FamilyTie.parent_id, pu.is_active.is_(True))),
+            exists().where(and_(su.id == FamilyTie.student_id, su.is_active.is_(True))),
+        )
+    return query.order_by(FamilyTie.created_at.asc(), FamilyTie.tie_id.asc()).all()
 
 
-def get_family_ties_for_parent(parent_id: int, *, include_pending: bool = False) -> list[FamilyTie]:
+def get_family_ties_for_parent(parent_id: int, *, include_pending: bool = False, include_inactive: bool = False) -> list[FamilyTie]:
     query = FamilyTie.query.filter_by(parent_id=parent_id)
     if not include_pending:
         query = query.filter_by(is_confirmed=True)
+    if not include_inactive:
+        from sqlalchemy import and_, exists
+        from sqlalchemy.orm import aliased
+        su = aliased(User)
+        query = query.filter(exists().where(and_(su.id == FamilyTie.student_id, su.is_active.is_(True))))
     return query.order_by(FamilyTie.created_at.asc(), FamilyTie.tie_id.asc()).all()
 
 
@@ -82,14 +92,19 @@ def get_family_tie_between(parent_id: int, student_id: int, *, include_pending: 
     return query.order_by(FamilyTie.created_at.asc(), FamilyTie.tie_id.asc()).first()
 
 
-def get_confirmed_student_user_ids_for_parent(parent_id: int) -> list[int]:
-    return [tie.student_id for tie in get_confirmed_family_ties_for_parent(parent_id) if tie.student_id]
+def get_confirmed_student_user_ids_for_parent(parent_id: int, *, include_inactive: bool = False) -> list[int]:
+    return [tie.student_id for tie in get_confirmed_family_ties_for_parent(parent_id, include_inactive=include_inactive) if tie.student_id]
 
 
-def get_family_ties_for_student(student_user_id: int, *, include_pending: bool = False) -> list[FamilyTie]:
+def get_family_ties_for_student(student_user_id: int, *, include_pending: bool = False, include_inactive: bool = False) -> list[FamilyTie]:
     query = FamilyTie.query.filter_by(student_id=student_user_id)
     if not include_pending:
         query = query.filter_by(is_confirmed=True)
+    if not include_inactive:
+        from sqlalchemy import and_, exists
+        from sqlalchemy.orm import aliased
+        pu = aliased(User)
+        query = query.filter(exists().where(and_(pu.id == FamilyTie.parent_id, pu.is_active.is_(True))))
     return query.order_by(FamilyTie.created_at.asc(), FamilyTie.tie_id.asc()).all()
 
 
@@ -115,8 +130,8 @@ def remove_family_ties_for_student(student_user_id: int) -> list[FamilyTie]:
     return ties
 
 
-def get_parent_user_ids_for_student(student_user_id: int) -> list[int]:
-    return [tie.parent_id for tie in get_family_ties_for_student(student_user_id) if tie.parent_id]
+def get_parent_user_ids_for_student(student_user_id: int, *, include_inactive: bool = False) -> list[int]:
+    return [tie.parent_id for tie in get_family_ties_for_student(student_user_id, include_inactive=include_inactive) if tie.parent_id]
 
 
 PARENT_ACCESS_AREAS = {
@@ -155,53 +170,102 @@ def get_confirmed_family_ties_for_parent_area(parent_id: int, area: str) -> list
     return result
 
 
-def get_student_user_ids_for_tutor(tutor_id: int) -> list[int]:
-    """Возвращает строго Users.id учеников, привязанных к преподавателю."""
+def get_student_user_ids_for_tutor(tutor_id: int, *, include_inactive: bool = False) -> list[int]:
+    """Возвращает строго Users.id учеников, привязанных к преподавателю.
+
+    По умолчанию (include_inactive=False) гарантированно исключает заблокированных Users
+    и неактивных Students / архивные группы.
+    """
     visible: set[int] = set()
     try:
+        from sqlalchemy import and_, exists, or_
+        from sqlalchemy.orm import aliased
         from app.models import Enrollment, Student, User, SchoolGroup, GroupStudent, TeacherStudent
-        ts_links = TeacherStudent.query.filter(
+
+        ts_q = TeacherStudent.query.filter(
             TeacherStudent.teacher_id == tutor_id,
             TeacherStudent.status == 'active',
-        ).all()
-        for ts in ts_links:
+        )
+        if not include_inactive:
+            u_ts = aliased(User)
+            ts_q = ts_q.filter(exists().where(and_(u_ts.id == TeacherStudent.student_id, u_ts.is_active.is_(True))))
+        for ts in ts_q.all():
             if ts.student_id:
                 visible.add(int(ts.student_id))
 
-        enrollments = (
-            Enrollment.query
-            .filter(
-                Enrollment.tutor_id == tutor_id,
-                Enrollment.status.notin_(('archived', 'transferred', 'cancelled')),
-            )
-            .all()
+        enr_q = Enrollment.query.filter(
+            Enrollment.tutor_id == tutor_id,
+            Enrollment.status == 'active' if not include_inactive else Enrollment.status.notin_(('archived', 'transferred', 'cancelled')),
         )
-        for e in enrollments:
+        if not include_inactive:
+            u_enr = aliased(User)
+            enr_q = enr_q.filter(exists().where(and_(u_enr.id == Enrollment.student_id, u_enr.is_active.is_(True))))
+        for e in enr_q.all():
             if e.student_id:
                 visible.add(int(e.student_id))
 
-        students_by_mentor = Student.query.filter(Student.mentor_id == tutor_id).all()
-        for s in students_by_mentor:
+        st_q = Student.query.filter(Student.mentor_id == tutor_id)
+        if not include_inactive:
+            u_st = aliased(User)
+            st_q = st_q.filter(
+                Student.is_active.is_(True),
+                or_(
+                    Student.user_id.is_(None),
+                    exists().where(and_(u_st.id == Student.user_id, u_st.is_active.is_(True))),
+                ),
+            )
+        for s in st_q.all():
             if s.user_id:
                 visible.add(int(s.user_id))
 
         if hasattr(User, 'teacher_id'):
-            users_by_teacher = User.query.filter(
+            ut_q = User.query.filter(
                 User.role.in_(['student', 'STUDENT']),
-                getattr(User, 'teacher_id') == tutor_id
-            ).all()
-            for u in users_by_teacher:
+                getattr(User, 'teacher_id') == tutor_id,
+            )
+            if not include_inactive:
+                ut_q = ut_q.filter(User.is_active.is_(True))
+            for u in ut_q.all():
                 visible.add(int(u.id))
 
-        groups = SchoolGroup.query.filter(
+        g_q = SchoolGroup.query.filter(
             (SchoolGroup.owner_user_id == tutor_id) | (getattr(SchoolGroup, 'teacher_id', None) == tutor_id)
-        ).all()
+        )
+        if not include_inactive:
+            g_q = g_q.filter(SchoolGroup.status == 'active')
+        groups = g_q.all()
         group_ids = [g.group_id for g in groups if hasattr(g, 'group_id')]
         if group_ids:
             group_students = GroupStudent.query.filter(GroupStudent.group_id.in_(group_ids)).all()
             for gs in group_students:
-                if gs.student and gs.student.user_id:
-                    visible.add(int(gs.student.user_id))
+                st = gs.student
+                if st and st.user_id:
+                    if not include_inactive:
+                        if st.is_active is False:
+                            continue
+                        if getattr(st, 'user', None) is not None and st.user.is_active is False:
+                            continue
+                    visible.add(int(st.user_id))
+
+        if not include_inactive and visible:
+            # Final authoritative pass against Users.is_active and Students.is_active
+            blocked_uids = {
+                int(uid)
+                for (uid,) in db.session.query(User.id).filter(
+                    User.id.in_(list(visible)),
+                    User.is_active.is_(False),
+                ).all()
+            }
+            inactive_st_uids = {
+                int(uid)
+                for (uid,) in db.session.query(Student.user_id).filter(
+                    Student.user_id.in_(list(visible)),
+                    Student.is_active.is_(False),
+                ).all()
+                if uid is not None
+            }
+            visible -= blocked_uids
+            visible -= inactive_st_uids
     except Exception as ex:
         import logging
         logging.getLogger('boostudy').warning(f"Error in get_student_user_ids_for_tutor({tutor_id}): {ex}")
@@ -209,31 +273,50 @@ def get_student_user_ids_for_tutor(tutor_id: int) -> list[int]:
     return sorted(visible)
 
 
-def get_student_pk_ids_for_tutor(tutor_id: int) -> list[int]:
+def get_student_pk_ids_for_tutor(tutor_id: int, *, include_inactive: bool = False) -> list[int]:
     """Возвращает строго Students.student_id (PK таблицы Students), привязанных к преподавателю."""
     pk_ids: set[int] = set()
     try:
-        from app.models import Student, SchoolGroup, GroupStudent
-        user_ids = get_student_user_ids_for_tutor(tutor_id)
+        from sqlalchemy import and_, exists, or_
+        from sqlalchemy.orm import aliased
+        from app.models import Student, SchoolGroup, GroupStudent, User
+        user_ids = get_student_user_ids_for_tutor(tutor_id, include_inactive=include_inactive)
+
+        def _apply_active(q):
+            if include_inactive:
+                return q
+            u_alias = aliased(User)
+            return q.filter(
+                Student.is_active.is_(True),
+                or_(
+                    Student.user_id.is_(None),
+                    exists().where(and_(u_alias.id == Student.user_id, u_alias.is_active.is_(True))),
+                ),
+            )
 
         if user_ids:
-            rows = db.session.query(Student.student_id).filter(Student.user_id.in_(user_ids)).all()
+            rows = _apply_active(db.session.query(Student.student_id).filter(Student.user_id.in_(user_ids))).all()
             for (sid,) in rows:
                 if sid is not None:
                     pk_ids.add(int(sid))
 
-        mentor_rows = db.session.query(Student.student_id).filter(Student.mentor_id == tutor_id).all()
+        mentor_rows = _apply_active(db.session.query(Student.student_id).filter(Student.mentor_id == tutor_id)).all()
         for (sid,) in mentor_rows:
             if sid is not None:
                 pk_ids.add(int(sid))
 
-        groups = SchoolGroup.query.filter(
+        g_q = SchoolGroup.query.filter(
             (SchoolGroup.owner_user_id == tutor_id) | (getattr(SchoolGroup, 'teacher_id', None) == tutor_id)
-        ).all()
+        )
+        if not include_inactive:
+            g_q = g_q.filter(SchoolGroup.status == 'active')
+        groups = g_q.all()
         group_ids = [g.group_id for g in groups if hasattr(g, 'group_id')]
         if group_ids:
-            gs_rows = db.session.query(GroupStudent.student_id).filter(GroupStudent.group_id.in_(group_ids)).all()
-            for (sid,) in gs_rows:
+            gs_q = db.session.query(GroupStudent.student_id).join(
+                Student, Student.student_id == GroupStudent.student_id
+            ).filter(GroupStudent.group_id.in_(group_ids))
+            for (sid,) in _apply_active(gs_q).all():
                 if sid is not None:
                     pk_ids.add(int(sid))
     except Exception as ex:
@@ -259,7 +342,7 @@ def parent_has_student(parent_id: int, student_user_id: int) -> bool:
     return tie is not None
 
 
-def get_visible_student_ids_for_user(user: User | None) -> list[int]:
+def get_visible_student_ids_for_user(user: User | None, *, include_inactive: bool = False) -> list[int]:
     """Возвращает строго Users.id видимых пользователю учеников."""
     user = _resolve_active_user(user)
     if not user:
@@ -269,15 +352,16 @@ def get_visible_student_ids_for_user(user: User | None) -> list[int]:
 
     visible: set[int] = set()
     if getattr(user, 'is_tutor', lambda: False)():
-        visible.update(get_student_user_ids_for_tutor(int(user.id)))
+        visible.update(get_student_user_ids_for_tutor(int(user.id), include_inactive=include_inactive))
     if getattr(user, 'is_parent', lambda: False)():
-        visible.update(get_confirmed_student_user_ids_for_parent(int(user.id)))
+        visible.update(get_confirmed_student_user_ids_for_parent(int(user.id), include_inactive=include_inactive))
     if getattr(user, 'is_student', lambda: False)():
-        visible.add(int(user.id))
+        if include_inactive or getattr(user, 'is_active', True) is not False:
+            visible.add(int(user.id))
     return sorted(visible)
 
 
-def get_visible_student_pk_ids_for_user(user: User | None) -> list[int]:
+def get_visible_student_pk_ids_for_user(user: User | None, *, include_inactive: bool = False) -> list[int]:
     """Возвращает строго Students.student_id (PK) видимых пользователю учеников."""
     user = _resolve_active_user(user)
     if not user:
@@ -287,18 +371,33 @@ def get_visible_student_pk_ids_for_user(user: User | None) -> list[int]:
 
     pk_ids: set[int] = set()
     try:
+        from sqlalchemy import and_, exists, or_
+        from sqlalchemy.orm import aliased
         from core.db_models import Student
+
+        def _active_st(q):
+            if include_inactive:
+                return q
+            u_alias = aliased(User)
+            return q.filter(
+                Student.is_active.is_(True),
+                or_(
+                    Student.user_id.is_(None),
+                    exists().where(and_(u_alias.id == Student.user_id, u_alias.is_active.is_(True))),
+                ),
+            )
+
         if getattr(user, 'is_tutor', lambda: False)():
-            pk_ids.update(get_student_pk_ids_for_tutor(int(user.id)))
+            pk_ids.update(get_student_pk_ids_for_tutor(int(user.id), include_inactive=include_inactive))
         if getattr(user, 'is_parent', lambda: False)():
-            parent_uids = get_confirmed_student_user_ids_for_parent(int(user.id))
+            parent_uids = get_confirmed_student_user_ids_for_parent(int(user.id), include_inactive=include_inactive)
             if parent_uids:
-                rows = db.session.query(Student.student_id).filter(Student.user_id.in_(parent_uids)).all()
+                rows = _active_st(db.session.query(Student.student_id).filter(Student.user_id.in_(parent_uids))).all()
                 for (sid,) in rows:
                     if sid is not None:
                         pk_ids.add(int(sid))
         if getattr(user, 'is_student', lambda: False)():
-            rows = db.session.query(Student.student_id).filter(Student.user_id == int(user.id)).all()
+            rows = _active_st(db.session.query(Student.student_id).filter(Student.user_id == int(user.id))).all()
             for (sid,) in rows:
                 if sid is not None:
                     pk_ids.add(int(sid))

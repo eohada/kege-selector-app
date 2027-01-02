@@ -53,6 +53,40 @@ def _schedule_timezone_from_user() -> str:
     except Exception:
         return 'Europe/Moscow'
 
+
+def _record_lesson_reschedule_event(lesson, old_dt, new_dt, actor_user=None, *, reason: str | None = None, initiated_by_role: str | None = None) -> None:
+    """Record a LessonRescheduleEvent row inside the caller's DB transaction."""
+    try:
+        from app.models import LessonRescheduleEvent
+        role = initiated_by_role
+        if not role and actor_user is not None:
+            raw_role = (getattr(actor_user, 'role', '') or '').lower()
+            if raw_role in {'admin', 'creator', 'chief_admin'}:
+                role = 'admin'
+            elif raw_role in {'parent'}:
+                role = 'parent'
+            elif raw_role in {'student'}:
+                role = 'student'
+            else:
+                role = 'teacher'
+        if old_dt is not None and getattr(old_dt, 'tzinfo', None) is None:
+            old_dt = old_dt.replace(tzinfo=timezone.utc)
+        if new_dt is not None and getattr(new_dt, 'tzinfo', None) is None:
+            new_dt = new_dt.replace(tzinfo=timezone.utc)
+        ev = LessonRescheduleEvent(
+            lesson_id=lesson.lesson_id,
+            student_id=lesson.student_id,
+            teacher_id=lesson.teacher_id,
+            old_date=old_dt,
+            new_date=new_dt,
+            initiated_by_role=role or 'teacher',
+            initiated_by_user_id=getattr(actor_user, 'id', None),
+            reason=(reason or None),
+        )
+        db.session.add(ev)
+    except Exception as exc:
+        logger.warning('Failed to record LessonRescheduleEvent for lesson_id=%s: %s', getattr(lesson, 'lesson_id', None), exc)
+
 def _resolve_accessible_student_ids_for_current_user() -> list[int] | None:
     """
     Lessons.student_id хранит Student.student_id.
@@ -84,19 +118,24 @@ def _resolve_accessible_student_ids_for_current_user() -> list[int] | None:
                 tutor_students = get_accessible_students_for_teacher(current_user)
                 student_ids.extend([s['student_id'] for s in tutor_students if s.get('student_id')])
             else:
-                my_students = Student.query.filter(
-                    (Student.mentor_id == current_user.id) | (Student.user_id == current_user.id)
+                from app.utils.qa_visibility import apply_active_student_user_filter
+                my_students = apply_active_student_user_filter(
+                    Student.query.filter(
+                        (Student.mentor_id == current_user.id) | (Student.user_id == current_user.id)
+                    )
                 ).all()
                 student_ids.extend([s.student_id for s in my_students if s])
 
-        by_user_id = Student.query.filter(Student.user_id.in_(user_ids)).all() if user_ids else []
+        from app.utils.qa_visibility import apply_active_student_user_filter
+
+        by_user_id = apply_active_student_user_filter(Student.query.filter(Student.user_id.in_(user_ids))).all() if user_ids else []
         student_ids.extend([s.student_id for s in by_user_id if s])
-        usernames = list(dict.fromkeys([(u.username or '').strip() for u in User.query.filter(User.id.in_(user_ids)).all() if (u.username or '').strip()])) if user_ids else []
+        usernames = list(dict.fromkeys([(u.username or '').strip() for u in User.query.filter(User.id.in_(user_ids), User.is_active.is_(True)).all() if (u.username or '').strip()])) if user_ids else []
         if usernames:
-            by_platform = Student.query.filter(Student.platform_id.in_(usernames)).all()
+            by_platform = apply_active_student_user_filter(Student.query.filter(Student.platform_id.in_(usernames))).all()
             student_ids.extend([s.student_id for s in by_platform if s])
         if user_ids:
-            by_legacy = Student.query.filter(Student.student_id.in_(user_ids)).all()
+            by_legacy = apply_active_student_user_filter(Student.query.filter(Student.student_id.in_(user_ids))).all()
             student_ids.extend([s.student_id for s in by_legacy if s])
     except Exception as e:
         logger.warning(f"Schedule: failed map scope user_ids->student_ids: {e}")
@@ -132,13 +171,14 @@ def _resolve_accessible_student_ids_for_user(user: User) -> list[int] | None:
         from app.schedule.ownership_service import get_accessible_students_for_teacher
         tutor_students = get_accessible_students_for_teacher(user)
         student_ids.extend([s['student_id'] for s in tutor_students if s.get('student_id')])
+    from app.utils.qa_visibility import apply_active_student_user_filter
     try:
-        by_user_id = Student.query.filter(Student.user_id.in_(user_ids)).all()
+        by_user_id = apply_active_student_user_filter(Student.query.filter(Student.user_id.in_(user_ids))).all()
         student_ids.extend([s.student_id for s in by_user_id if s])
     except Exception:
         pass
     try:
-        students_by_id = Student.query.filter(Student.student_id.in_(user_ids)).all()
+        students_by_id = apply_active_student_user_filter(Student.query.filter(Student.student_id.in_(user_ids))).all()
         student_ids.extend([s.student_id for s in students_by_id if s])
     except Exception:
         pass
@@ -1076,10 +1116,13 @@ def schedule(preview_template=None):
         else accessible_students_data
     )
     all_accessible_sids = [s['student_id'] for s in all_accessible_students_data]
+    from app.utils.qa_visibility import apply_active_student_user_filter
     if is_creator and request.args.get('view') == 'all':
-        students = Student.query.filter_by(is_active=True).order_by(Student.name.asc()).all()
+        students = apply_active_student_user_filter(Student.query).order_by(Student.name.asc()).all()
     else:
-        students = Student.query.filter(Student.student_id.in_(accessible_sids)).order_by(Student.name.asc()).all() if accessible_sids else []
+        students = apply_active_student_user_filter(
+            Student.query.filter(Student.student_id.in_(accessible_sids))
+        ).order_by(Student.name.asc()).all() if accessible_sids else []
     statuses = ['planned', 'in_progress', 'completed', 'cancelled']
     categories = ['ЕГЭ', 'ОГЭ', 'ЛЕВЕЛАП', 'ПРОГРАММИРОВАНИЕ']
 
@@ -2202,6 +2245,7 @@ def schedule_reschedule_lesson(lesson_id: int):
         lesson.lesson_date = new_dt
         if old_dt != new_dt:
             lesson.is_rescheduled = True
+            _record_lesson_reschedule_event(lesson, old_dt, new_dt, current_user, reason='schedule_move')
         lesson.tg_reminder_30min_sent = False
         db.session.commit()
         _notify_lesson_reminders_changed(lesson.lesson_id)
@@ -2592,6 +2636,7 @@ def update_schedule_lesson_api(lesson_id: int):
         lesson.lesson_date = new_date
         if old_dt_upd != new_date:
             lesson.is_rescheduled = True
+            _record_lesson_reschedule_event(lesson, old_dt_upd, new_date, current_user, reason='schedule_update')
         lesson.student_id = new_student_id
         lesson.duration = new_duration
         if 'status' in data:
@@ -3060,6 +3105,7 @@ def schedule_update_lesson(lesson_id: int):
         if new_lesson_date is not None:
             if old_dt != new_lesson_date:
                 lesson.is_rescheduled = True
+                _record_lesson_reschedule_event(lesson, old_dt, new_lesson_date, current_user, reason='lesson_reschedule')
             lesson.lesson_date = new_lesson_date
         if duration is not None:
             lesson.duration = duration

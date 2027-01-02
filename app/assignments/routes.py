@@ -973,9 +973,9 @@ def _assignment_type_label_short(value: str | None) -> str:
     v = _normalize_assignment_type(value)
     return {
         'homework': 'ДЗ',
-        'classwork': 'КР',
-        'exam': 'Проверочная',
-        'test': 'Тест',
+        'classwork': 'Классная',
+        'test': 'КР',
+        'exam': 'Пробник',
         'manual_review': 'Без ответов',
     }.get(v, v or '—')
 
@@ -985,8 +985,8 @@ def _assignment_type_label_long(value: str | None) -> str:
     return {
         'homework': 'Домашняя работа',
         'classwork': 'Классная работа',
-        'exam': 'Проверочная работа',
-        'test': 'Тест',
+        'test': 'Контрольная работа',
+        'exam': 'Пробник',
         'manual_review': 'Без правильных ответов',
     }.get(v, v or 'Работа')
 
@@ -2442,12 +2442,16 @@ def distribute_assignment():
         student_ids = []
         
         if group_id == 'all' and scope['can_see_all']:
-            student_ids = [s.student_id for s in Student.query.filter_by(is_active=True).all()]
+            from app.utils.qa_visibility import apply_active_student_user_filter
+            student_ids = [s.student_id for s in apply_active_student_user_filter(Student.query).all()]
         elif group_id == 'all' and not scope['can_see_all']:
             students = get_students_for_tutor(current_user.id)
             student_ids = [s.student_id for s in students]
         elif group_id and str(group_id).isdigit():
-            group_members = GroupStudent.query.filter_by(group_id=int(group_id)).all()
+            from app.utils.qa_visibility import apply_active_student_user_filter
+            group_members = apply_active_student_user_filter(
+                GroupStudent.query.filter_by(group_id=int(group_id)).join(Student, Student.student_id == GroupStudent.student_id)
+            ).all()
             student_ids = [gm.student_id for gm in group_members]
             if not scope['can_see_all']:
                 accessible_students = get_students_for_tutor(current_user.id)
@@ -3249,8 +3253,9 @@ def assignments_accepted():
                 tutor_students = get_students_for_tutor(current_user.id) or []
                 ids = [int(s.student_id) for s in tutor_students if getattr(s, 'student_id', None)]
                 if ids:
+                    from app.utils.qa_visibility import apply_active_student_user_filter
                     recipient_options = (
-                        Student.query.filter(Student.student_id.in_(ids))
+                        apply_active_student_user_filter(Student.query.filter(Student.student_id.in_(ids)))
                         .order_by(Student.name.asc(), Student.student_id.asc())
                         .limit(500)
                         .all()
@@ -3892,7 +3897,9 @@ def assignment_create():
             if _gid is None:
                 continue
             _gidi = int(_gid)
-            rows = GroupStudent.query.filter_by(group_id=_gidi).all()
+            rows = apply_active_student_user_filter(
+                GroupStudent.query.filter_by(group_id=_gidi).join(Student, Student.student_id == GroupStudent.student_id)
+            ).all()
             group_members_map[str(_gidi)] = [
                 int(r.student_id)
                 for r in rows
@@ -4007,8 +4014,9 @@ def assignment_edit(assignment_id: int):
     else:
         tutor_students = get_students_for_tutor(current_user.id) or []
         ids = [int(s.student_id) for s in tutor_students if getattr(s, 'student_id', None)]
+        from app.utils.qa_visibility import apply_active_student_user_filter
         recipient_options = (
-            Student.query.filter(Student.student_id.in_(ids))
+            apply_active_student_user_filter(Student.query.filter(Student.student_id.in_(ids)))
             .order_by(Student.name.asc(), Student.student_id.asc())
             .limit(500)
             .all()
@@ -4028,7 +4036,9 @@ def assignment_edit(assignment_id: int):
             _gid = getattr(_g, 'group_id', None)
             if _gid is None:
                 continue
-            rows = GroupStudent.query.filter_by(group_id=int(_gid)).all()
+            rows = apply_active_student_user_filter(
+                GroupStudent.query.filter_by(group_id=int(_gid)).join(Student, Student.student_id == GroupStudent.student_id)
+            ).all()
             group_members_map[str(_gid)] = [int(r.student_id) for r in rows if getattr(r, 'student_id', None)]
     except Exception:
         group_members_map = {}

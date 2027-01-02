@@ -1,0 +1,308 @@
+"""Tests for v3.50.0: Ban isolation, Analytics Center 360°, Checkpoints, Reschedules, Parent Report & invite_accept fix."""
+from __future__ import annotations
+
+import json
+import os
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+
+@pytest.fixture
+def client_and_app(monkeypatch):
+    monkeypatch.setenv('DATABASE_URL', 'sqlite:///:memory:')
+    monkeypatch.setenv('BOOSTUDY_SKIP_DATABASE_BOOTSTRAP', '1')
+    monkeypatch.setenv('BOOSTUDY_BACKGROUND_WORKERS_ENABLED', '0')
+    monkeypatch.setenv('WTF_CSRF_ENABLED', 'False')
+
+    flags_path = os.path.join(os.path.dirname(__file__), '..', 'config', 'prod_feature_flags.json')
+    if os.path.isfile(flags_path):
+        with open(flags_path, 'r', encoding='utf-8') as f:
+            raw = json.load(f)
+        flags = raw.get('flags', raw) if isinstance(raw, dict) else {}
+        for k, v in flags.items():
+            if k not in ('DATABASE_URL', 'BOOSTUDY_SKIP_DATABASE_BOOTSTRAP'):
+                monkeypatch.setenv(k, str(v))
+
+    from app import create_app
+    from app.models import db
+
+    app = create_app()
+    app.config['TESTING'] = True
+    app.config['WTF_CSRF_ENABLED'] = False
+
+    with app.app_context():
+        db.create_all()
+        yield app.test_client(), app
+        db.session.remove()
+        db.drop_all()
+
+
+def _mk_user(username: str, role: str, *, is_active: bool = True, full_name: str | None = None):
+    from app.models import User, UserProfile, UserRole, db
+    u = User(username=username, email=f'{username}@test.local', role=role, is_active=is_active)
+    u.set_password('Secret123!')
+    db.session.add(u)
+    db.session.flush()
+    db.session.add(UserRole(user_id=u.id, role=role))
+    parts = (full_name or username).split(' ', 1)
+    db.session.add(UserProfile(
+        user_id=u.id,
+        first_name=parts[0],
+        last_name=parts[1] if len(parts) > 1 else '',
+        timezone='Europe/Moscow',
+    ))
+    db.session.flush()
+    return u
+
+
+def _mk_student(user, tutor, *, name: str, is_active: bool = True):
+    from app.models import Enrollment, Student, TeacherStudent, db
+    st = Student(user_id=user.id, mentor_id=tutor.id, name=name, is_active=is_active)
+    db.session.add(st)
+    db.session.flush()
+    db.session.add(TeacherStudent(teacher_id=tutor.id, student_id=user.id, status='active'))
+    db.session.add(Enrollment(student_id=user.id, tutor_id=tutor.id, subject='Информатика', status='active'))
+    db.session.flush()
+    return st
+
+
+def _login(client, user):
+    with client.session_transaction() as sess:
+        sess['_user_id'] = user.get_id()
+        sess['_fresh'] = True
+
+
+def test_ban_isolation_cascades_and_hides_everywhere(client_and_app):
+    client, _app = client_and_app
+    from app.models import Enrollment, FamilyTie, GroupStudent, SchoolGroup, Student, TeacherStudent, db
+    from app.utils.relationship_scope import get_student_pk_ids_for_tutor, get_student_user_ids_for_tutor
+    from app.utils.user_lifecycle import backfill_inactive_user_relations, set_user_active_state
+
+    admin = _mk_user('adm1', 'admin', full_name='Admin One')
+    tutor = _mk_user('tut1', 'tutor', full_name='Tutor One')
+    parent = _mk_user('par1', 'parent', full_name='Parent One')
+    u_active = _mk_user('st_ok', 'student', full_name='Active Student')
+    u_ban = _mk_user('st_ban', 'student', full_name='Banned Student')
+    u_desync = _mk_user('st_desync', 'student', is_active=False, full_name='Desync Student')
+
+    s_active = _mk_student(u_active, tutor, name='Active Student')
+    s_ban = _mk_student(u_ban, tutor, name='Banned Student')
+    s_desync = _mk_student(u_desync, tutor, name='Desync Student', is_active=True)
+
+    db.session.add(FamilyTie(parent_id=parent.id, student_id=u_ban.id, is_confirmed=True, access_level='full'))
+    grp = SchoolGroup(title='Group A', owner_user_id=tutor.id, status='active')
+    db.session.add(grp)
+    db.session.flush()
+    db.session.add(GroupStudent(group_id=grp.group_id, student_id=s_active.student_id))
+    db.session.add(GroupStudent(group_id=grp.group_id, student_id=s_ban.student_id))
+    db.session.commit()
+
+    # Cascade block via set_user_active_state
+    summary = set_user_active_state(u_ban, False, actor_user=admin, reason='test_block')
+    db.session.commit()
+    assert summary['students_updated'] == 1
+    assert summary['teacher_students_archived'] == 1
+    assert summary['enrollments_archived'] == 1
+    assert summary['family_ties_unconfirmed'] == 1
+    assert db.session.get(Student, s_ban.student_id).is_active is False
+    assert TeacherStudent.query.filter_by(teacher_id=tutor.id, student_id=u_ban.id).first().status == 'archived'
+    assert Enrollment.query.filter_by(tutor_id=tutor.id, student_id=u_ban.id).first().status == 'archived'
+    assert FamilyTie.query.filter_by(parent_id=parent.id, student_id=u_ban.id).first().is_confirmed is False
+
+    # Backfill catches previously desynced inactive user
+    bf = backfill_inactive_user_relations()
+    assert bf['updated']['students_active_but_user_inactive'] == 1
+    assert bf['after']['students_active_but_user_inactive'] == 0
+    assert db.session.get(Student, s_desync.student_id).is_active is False
+
+    # Scope excludes both banned and desynced
+    assert get_student_user_ids_for_tutor(tutor.id) == [u_active.id]
+    assert get_student_pk_ids_for_tutor(tutor.id) == [s_active.student_id]
+
+    # Endpoints as tutor hide banned & desynced
+    _login(client, tutor)
+    r_api = client.get('/api/teacher/analytics/360?mode=all&period=all')
+    assert r_api.status_code == 200
+    names = [s['name'] for s in r_api.get_json()['data']['catalog']['students']]
+    assert names == ['Active Student']
+
+    r_html = client.get('/teacher/analytics')
+    assert r_html.status_code == 200
+    body = r_html.get_data(as_text=True)
+    assert 'Banned Student' not in body
+    assert 'Desync Student' not in body
+
+    r_ts = client.get('/teacher/students')
+    assert r_ts.status_code == 200
+    ts_body = r_ts.get_data(as_text=True)
+    assert 'Banned Student' not in ts_body
+    assert 'Desync Student' not in ts_body
+
+    # Additional surfaces must hide banned & desynced users
+    for surface_url in ('/students', '/api/global-search?q=Banned', '/groups', '/schedule', '/assignments', '/requests'):
+        resp = client.get(surface_url, follow_redirects=True)
+        assert resp.status_code == 200, f'{surface_url} -> {resp.status_code}'
+        txt = resp.get_data(as_text=True)
+        assert 'Banned Student' not in txt, f'Banned Student leaked into {surface_url}'
+        assert 'Desync Student' not in txt, f'Desync Student leaked into {surface_url}'
+
+    # Telegram teacher student list excludes blocked Users even if Student.is_active flipped
+    from app.telegram.application import build_teacher_students
+    s_ban.is_active = True
+    db.session.commit()
+    tg_names = [row['name'] for row in build_teacher_students(tutor)]
+    assert 'Banned Student' not in tg_names
+
+    # Admin users page still shows banned user
+    _login(client, admin)
+    r_adm = client.get('/admin/users')
+    assert r_adm.status_code == 200
+    assert 'st_ban' in r_adm.get_data(as_text=True)
+
+    # Unban restores User.is_active & Student.is_active
+    set_user_active_state(u_ban, True, actor_user=admin, reason='test_unblock')
+    db.session.commit()
+    assert u_ban.is_active is True
+    assert db.session.get(Student, s_ban.student_id).is_active is True
+
+
+def test_analytics_360_modes_rbac_reschedules_checkpoints_and_parent_report(client_and_app):
+    client, _app = client_and_app
+    from app.models import (
+        Answer, Assignment, AssignmentTask, GradebookEntry, Lesson,
+        LessonRescheduleEvent, StudentDiagnosticCheckpoint, Submission, Tasks,
+        TeacherStudentNote, db,
+    )
+
+    tutor_a = _mk_user('tut_a', 'tutor', full_name='Tutor A')
+    tutor_b = _mk_user('tut_b', 'tutor', full_name='Tutor B')
+    ua1 = _mk_user('ua1', 'student', full_name='Ivan Petrov')
+    ua2 = _mk_user('ua2', 'student', full_name='Anna Petrova')
+    ub1 = _mk_user('ub1', 'student', full_name='Other Student')
+
+    sa1 = _mk_student(ua1, tutor_a, name='Ivan Petrov')
+    sa2 = _mk_student(ua2, tutor_a, name='Anna Petrova')
+    sb1 = _mk_student(ub1, tutor_b, name='Other Student')
+
+    now = datetime.now(timezone.utc)
+    # Lessons + reschedule event (no double count with is_rescheduled=True)
+    l1 = Lesson(student_id=sa1.student_id, teacher_id=tutor_a.id, topic='Рекурсия', status='completed', lesson_date=(now - timedelta(days=2)).replace(tzinfo=None), is_rescheduled=True)
+    l2 = Lesson(student_id=sa2.student_id, teacher_id=tutor_a.id, topic='Графы', status='completed', lesson_date=(now - timedelta(days=1)).replace(tzinfo=None), is_rescheduled=False)
+    db.session.add_all([l1, l2])
+    db.session.flush()
+    db.session.add(LessonRescheduleEvent(
+        lesson_id=l1.lesson_id,
+        student_id=sa1.student_id,
+        teacher_id=tutor_a.id,
+        old_date=now - timedelta(days=3),
+        new_date=now - timedelta(days=2),
+        initiated_by_role='student',
+        reason='Болел',
+    ))
+
+    # Tasks & 4 work types
+    t5 = Tasks(task_number=5, content_html='<p>Task 5</p>', answer='42', is_active=True)
+    db.session.add(t5)
+    db.session.flush()
+
+    a_hw = Assignment(title='HW 1', assignment_type='homework', created_by_id=tutor_a.id, is_active=True)
+    a_test = Assignment(title='KR 1', assignment_type='test', created_by_id=tutor_a.id, is_active=True)
+    db.session.add_all([a_hw, a_test])
+    db.session.flush()
+    at_hw = AssignmentTask(assignment_id=a_hw.assignment_id, task_id=t5.task_id, order_index=0, max_score=1)
+    at_test = AssignmentTask(assignment_id=a_test.assignment_id, task_id=t5.task_id, order_index=0, max_score=1)
+    db.session.add_all([at_hw, at_test])
+    db.session.flush()
+
+    sub_hw = Submission(assignment_id=a_hw.assignment_id, student_id=sa1.student_id, status='GRADED', percentage=100.0, total_score=1, max_score=1, graded_at=now)
+    sub_test = Submission(assignment_id=a_test.assignment_id, student_id=sa2.student_id, status='GRADED', percentage=0.0, total_score=0, max_score=1, graded_at=now)
+    db.session.add_all([sub_hw, sub_test])
+    db.session.flush()
+    db.session.add(Answer(submission_id=sub_hw.submission_id, assignment_task_id=at_hw.assignment_task_id, is_correct=True, score=1, max_score=1, reviewed_at=now))
+    db.session.add(Answer(submission_id=sub_test.submission_id, assignment_task_id=at_test.assignment_task_id, is_correct=False, score=0, max_score=1, reviewed_at=now))
+
+    # Private teacher note (MUST NEVER appear in parent report!)
+    db.session.add(TeacherStudentNote(teacher_id=tutor_a.id, student_id=sa1.student_id, notes='SECRET_TUTOR_NOTE_123'))
+    db.session.commit()
+
+    _login(client, tutor_a)
+
+    # RBAC: tutor_a cannot access tutor_b's student
+    r_forbid = client.get(f'/api/teacher/analytics/360?mode=custom&student_ids={sb1.student_id}')
+    assert r_forbid.status_code == 403
+    r_rep_forbid = client.get(f'/api/teacher/analytics/parent-report?student_ids={sb1.student_id}')
+    assert r_rep_forbid.status_code == 403
+
+    # Multi-select: 2 students together
+    r_multi = client.get(f'/api/teacher/analytics/360?mode=custom&student_ids={sa1.student_id},{sa2.student_id}&period=30d')
+    assert r_multi.status_code == 200
+    d = r_multi.get_json()['data']
+    assert d['kpi']['selected_students_count'] == 2
+    assert d['kpi']['lessons_completed'] == 2
+    assert d['kpi']['lessons_rescheduled'] == 1
+    assert d['kpi']['reschedule_events_total'] == 1
+    assert d['kpi']['avg_score'] == 50.0
+    m5 = next(row for row in d['task_matrix'] if row['task_number'] == 5)
+    assert m5['total'] == 2 and m5['correct'] == 1 and m5['pct'] == 50.0
+    assert m5['by_type']['homework']['pct'] == 100
+    assert m5['by_type']['test']['pct'] == 0
+
+    # Create checkpoint with assignment + task_number link + gradebook sync
+    r_cp = client.post('/api/teacher/analytics/checkpoints', json={
+        'student_id': sa1.student_id,
+        'title': 'Срез январь',
+        'score_value': 20,
+        'max_score': 29,
+        'predicted_score': 82,
+        'target_score': 90,
+        'grade_text': '5',
+        'teacher_comment': 'Хорошая динамика',
+        'assignment_ids': [a_hw.assignment_id],
+        'task_numbers': [5, 19],
+        'sync_gradebook': True,
+    })
+    assert r_cp.status_code == 201
+    cp_id = r_cp.get_json()['checkpoint_id']
+    gb_id = r_cp.get_json()['gradebook_entry_id']
+    assert gb_id is not None
+    assert db.session.get(GradebookEntry, gb_id).checkpoint_id == cp_id
+
+    # Edit checkpoint
+    r_patch = client.patch(f'/api/teacher/analytics/checkpoints/{cp_id}', json={
+        'score_value': 24,
+        'grade_text': '5+',
+    })
+    assert r_patch.status_code == 200
+    assert db.session.get(StudentDiagnosticCheckpoint, cp_id).score_value == 24.0
+    assert db.session.get(GradebookEntry, gb_id).score == 24
+
+    # Parent report excludes private note!
+    r_rep = client.get(f'/api/teacher/analytics/parent-report?student_ids={sa1.student_id},{sa2.student_id}&period=30d')
+    assert r_rep.status_code == 200
+    rep_json = json.dumps(r_rep.get_json(), ensure_ascii=False)
+    assert 'SECRET_TUTOR_NOTE_123' not in rep_json
+    assert 'Срез январь' in rep_json
+
+    # CSV export works
+    r_csv = client.get(f'/api/teacher/analytics/parent-report?student_ids={sa1.student_id}&format=csv')
+    assert r_csv.status_code == 200
+    assert 'text/csv' in r_csv.content_type
+    assert 'SECRET_TUTOR_NOTE_123' not in r_csv.get_data(as_text=True)
+
+    # Delete checkpoint removes synced gradebook entry
+    r_del = client.delete(f'/api/teacher/analytics/checkpoints/{cp_id}')
+    assert r_del.status_code == 200
+    assert db.session.get(StudentDiagnosticCheckpoint, cp_id) is None
+    assert db.session.get(GradebookEntry, gb_id) is None
+
+
+def test_admin_teacher_invite_endpoint_fixed(client_and_app):
+    client, _app = client_and_app
+    admin = _mk_user('adm_inv', 'admin', full_name='Admin Invite')
+    _login(client, admin)
+    resp = client.post('/admin/api/teachers/invites/create', json={'note': 'Test invite'})
+    assert resp.status_code == 200
+    payload = resp.get_json()
+    assert payload.get('success') is True
+    assert '/invite/' in (payload.get('invite_url') or '')

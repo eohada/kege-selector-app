@@ -520,7 +520,7 @@ def api_admin_teacher_invite_create():
     db.session.add(inv)
     db.session.commit()
 
-    invite_url = url_for('auth.invite_accept', token=raw_token, _external=True)
+    invite_url = url_for('onboarding.invite_accept', token=raw_token, _external=True)
     return jsonify(
         {
             'success': True,

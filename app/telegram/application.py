@@ -618,8 +618,11 @@ def build_teacher_students(user: User, *, query: str = '', limit: int = 50, sele
     if not student_ids:
         return ()
     limit = max(1, min(int(limit), 100))
-    rows = _exclude_demo_students(
-        db.session.query(Student).filter(Student.student_id.in_(student_ids), Student.is_active.is_(True))
+    from app.utils.qa_visibility import apply_active_student_user_filter
+    rows = apply_active_student_user_filter(
+        _exclude_demo_students(
+            db.session.query(Student).filter(Student.student_id.in_(student_ids), Student.is_active.is_(True))
+        )
     )
     term = (query or '').strip()
     if term:

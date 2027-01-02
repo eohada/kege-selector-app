@@ -3309,8 +3309,18 @@ def admin_user_edit(user_id):
                 set_single_role(user, role)
             elif not UserRole.query.filter_by(user_id=user.id).first():
                 db.session.add(UserRole(user_id=user.id, role=user.role))
-            user.is_active = is_active
-            if (old_is_active and not is_active) or (role and role != old_role):
+            if old_is_active != bool(is_active):
+                from app.utils.user_lifecycle import set_user_active_state
+                set_user_active_state(
+                    user,
+                    bool(is_active),
+                    actor_user=current_user,
+                    reason='admin_edit',
+                    bump_session_version=(old_is_active and not is_active),
+                )
+            else:
+                user.is_active = is_active
+            if role and role != old_role:
                 user.session_version = int(getattr(user, 'session_version', 0) or 0) + 1
             
             if current_user.is_creator():
