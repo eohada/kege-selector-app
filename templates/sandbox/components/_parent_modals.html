@@ -108,11 +108,18 @@
   window.ParentModals = {
     open(id) {
       const el = document.getElementById(id);
-      if (el) el.hidden = false;
+      if (el && el.hidden) {
+        el.hidden = false;
+        el.style.overscrollBehavior = 'contain';
+        if (window.BooModalScrollLock) window.BooModalScrollLock.lock();
+      }
     },
     close(id) {
       const el = document.getElementById(id);
-      if (el) el.hidden = true;
+      if (el && !el.hidden) {
+        el.hidden = true;
+        if (window.BooModalScrollLock) window.BooModalScrollLock.unlock();
+      }
     },
     openLink() {
       showErr('pc-link-err', '');

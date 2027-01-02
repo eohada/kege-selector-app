@@ -3723,6 +3723,74 @@ def api_teacher_analytics_family_comment():
     return jsonify({'success': True, 'id': comment.id, 'student_id': student_id, 'body': comment.body}), 201
 
 
+@main_bp.route('/api/teacher/analytics/lessons/<int:lesson_id>/outcome', methods=['POST'])
+@login_required
+def api_teacher_analytics_lesson_outcome_save(lesson_id: int):
+    """Быстрое сохранение/обновление итога урока и заметок прямо из Drawer'а Аналитики 360°."""
+    active_role = get_active_role()
+    if active_role in ('student', 'parent'):
+        return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+
+    from core.db_models import LessonOutcome
+    from app.utils.relationship_scope import is_creator_or_admin
+
+    lesson = db.session.get(Lesson, int(lesson_id))
+    if not lesson:
+        return jsonify({'success': False, 'error': 'Урок не найден'}), 404
+    if not is_creator_or_admin(current_user):
+        if lesson.teacher_id != current_user.id or (
+            lesson.student_id is not None and not _analytics_can_access_student_pk(current_user, int(lesson.student_id))
+        ):
+            return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+
+    data = request.get_json(silent=True) or {}
+    covered_raw = data.get('covered')
+    if isinstance(covered_raw, str):
+        covered_list = [x.strip() for x in covered_raw.replace('\n', ',').split(',') if x.strip()][:20]
+    elif isinstance(covered_raw, list):
+        covered_list = [str(x).strip() for x in covered_raw if str(x).strip()][:20]
+    else:
+        covered_list = None
+
+    outcome = LessonOutcome.query.filter_by(lesson_id=lesson.lesson_id).first()
+    if not outcome:
+        outcome = LessonOutcome(lesson_id=lesson.lesson_id, created_by_user_id=current_user.id)
+        db.session.add(outcome)
+
+    if covered_list is not None:
+        outcome.covered = covered_list
+    if 'mastery' in data:
+        mval = str(data.get('mastery') or '').strip().lower()[:20]
+        outcome.mastery = mval or None
+    if 'next_action' in data:
+        outcome.next_action = str(data.get('next_action') or '').strip()[:30] or None
+    if 'teacher_note' in data:
+        outcome.teacher_note = str(data.get('teacher_note') or '').strip()[:4000] or None
+    if 'comprehension_score' in data:
+        raw_cs = data.get('comprehension_score')
+        if raw_cs in (None, ''):
+            outcome.comprehension_score = None
+        else:
+            try:
+                outcome.comprehension_score = max(1, min(5, int(raw_cs)))
+            except (TypeError, ValueError):
+                pass
+    if 'homework_assigned' in data:
+        outcome.homework_assigned = bool(data.get('homework_assigned'))
+
+    if 'lesson_notes' in data:
+        lesson.notes = str(data.get('lesson_notes') or '').strip()[:5000] or None
+    if 'homework_result_notes' in data:
+        lesson.homework_result_notes = str(data.get('homework_result_notes') or '').strip()[:3000] or None
+
+    db.session.commit()
+    return jsonify({
+        'success': True,
+        'lesson_id': lesson.lesson_id,
+        'outcome_id': outcome.outcome_id,
+    }), 200
+
+
 @main_bp.route('/api/teacher/todos', methods=['GET', 'POST'])
 @login_required
 def api_teacher_todos_collection():

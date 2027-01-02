@@ -306,3 +306,115 @@ def test_admin_teacher_invite_endpoint_fixed(client_and_app):
     payload = resp.get_json()
     assert payload.get('success') is True
     assert '/invite/' in (payload.get('invite_url') or '')
+
+
+def test_v3_50_1_classwork_outcomes_consistency_and_private_exclusion(client_and_app):
+    client, _app = client_and_app
+    from app.models import (
+        Assignment, AssignmentTask, Lesson, LessonOutcome, LessonTask,
+        Student, Submission, Tasks, db,
+    )
+
+    tutor = _mk_user('tut_501', 'tutor', full_name='Tutor 501')
+    tutor2 = _mk_user('tut_502', 'tutor', full_name='Tutor 502')
+    u_st = _mk_user('st_501', 'student', full_name='Olga Smirnova')
+    st = _mk_student(u_st, tutor, name='Olga Smirnova')
+    st.notes = 'SECRET_STUDENT_CARD_NOTE'
+    db.session.flush()
+
+    now = datetime.now(timezone.utc)
+    lesson = Lesson(
+        student_id=st.student_id,
+        teacher_id=tutor.id,
+        topic='Комбинаторика 08',
+        status='completed',
+        lesson_date=(now - timedelta(days=1)).replace(tzinfo=None),
+        notes='SECRET_LESSON_PRIVATE_NOTE',
+        homework_result_notes='Разобрано ДЗ №2',
+    )
+    db.session.add(lesson)
+    db.session.flush()
+
+    db.session.add(LessonOutcome(
+        lesson_id=lesson.lesson_id,
+        covered=['Правило произведения', '№8'],
+        mastery='good',
+        comprehension_score=4,
+        teacher_note='SECRET_OUTCOME_PRIVATE_NOTE',
+        created_by_user_id=tutor.id,
+    ))
+
+    # 3 classwork tasks: 1 pending with student_submission (ungraded), 1 graded correct, 1 untouched pending
+    t8_a = Tasks(task_number=8, content_html='<p>Task 8a</p>', answer='12', is_active=True)
+    t8_b = Tasks(task_number=8, content_html='<p>Task 8b</p>', answer='15', is_active=True)
+    t8_c = Tasks(task_number=5, content_html='<p>Task 5c</p>', answer='7', is_active=True)
+    db.session.add_all([t8_a, t8_b, t8_c])
+    db.session.flush()
+    db.session.add_all([
+        LessonTask(lesson_id=lesson.lesson_id, task_id=t8_a.task_id, assignment_type='classwork', status='pending', student_submission='12'),
+        LessonTask(lesson_id=lesson.lesson_id, task_id=t8_b.task_id, assignment_type='classwork', status='graded', submission_correct=True, student_answer='15'),
+        LessonTask(lesson_id=lesson.lesson_id, task_id=t8_c.task_id, assignment_type='classwork', status='pending'),
+    ])
+
+    # 2 homework submissions (1 graded, 1 assigned) -> MUST match 1/2 in BOTH work_types AND students_table!
+    hw = Assignment(title='HW 501', assignment_type='homework', created_by_id=tutor.id, is_active=True)
+    db.session.add(hw)
+    db.session.flush()
+    hw2 = Assignment(title='HW 502', assignment_type='homework', created_by_id=tutor.id, is_active=True)
+    db.session.add(hw2)
+    db.session.flush()
+    db.session.add(Submission(assignment_id=hw.assignment_id, student_id=st.student_id, status='GRADED', percentage=80.0, total_score=4, max_score=5, graded_at=now))
+    db.session.add(Submission(assignment_id=hw2.assignment_id, student_id=st.student_id, status='ASSIGNED'))
+    db.session.commit()
+
+    # RBAC: foreign tutor cannot update lesson outcome
+    _login(client, tutor2)
+    assert client.post(f'/api/teacher/analytics/lessons/{lesson.lesson_id}/outcome', json={'teacher_note': 'hack'}).status_code == 403
+
+    _login(client, tutor)
+    r = client.get(f'/api/teacher/analytics/360?mode=custom&student_ids={st.student_id}&period=30d')
+    assert r.status_code == 200
+    d = r.get_json()['data']
+
+    # Classwork NEVER says 0/0 (из 3)!
+    lh = d['lesson_history'][0]
+    assert lh['classwork_total'] == 3
+    assert lh['classwork_done'] == 2
+    assert lh['classwork_checked'] == 1
+    assert lh['classwork_correct'] == 1
+    assert '0/0' not in lh['classwork_label']
+    assert lh['has_outcome'] is True
+    assert 'Правило произведения' in lh['outcome_preview']
+
+    # 1-to-1 consistency between KPI, HW tile, and students_table
+    hw_tile = next(x for x in d['work_types_summary'] if x['key'] == 'homework')
+    st_row = d['students_table'][0]
+    assert d['kpi']['graded_works_count'] == hw_tile['count_graded'] == st_row['graded_count'] == 1
+    assert d['kpi']['total_works_count'] == hw_tile['count_total'] == st_row['total_works'] == 2
+
+    # Historical Student.notes surfaced in Dossier!
+    assert any('SECRET_STUDENT_CARD_NOTE' in n['body'] for n in d['private_notes'])
+    assert len(d['lesson_notes_feed']) == 1
+
+    # KPI explanations present and clean
+    assert 'перенос' not in d['kpi_explanations']['problem_topics']['breakdown'].lower()
+    assert 'до дедлайна' in d['kpi_explanations']['hw_on_time']['breakdown'].lower()
+
+    # Inline outcome save works
+    r_upd = client.post(f'/api/teacher/analytics/lessons/{lesson.lesson_id}/outcome', json={
+        'covered': 'Графы, Дейкстра',
+        'mastery': 'high',
+        'comprehension_score': 5,
+        'teacher_note': 'Updated outcome note',
+    })
+    assert r_upd.status_code == 200
+    r2 = client.get(f'/api/teacher/analytics/360?mode=custom&student_ids={st.student_id}&period=30d')
+    assert r2.get_json()['data']['lesson_history'][0]['outcome_detail']['comprehension_score'] == 5
+    assert 'Дейкстра' in r2.get_json()['data']['lesson_history'][0]['outcome_detail']['covered_text']
+
+    # Parent report NEVER leaks any private note!
+    r_rep = client.get(f'/api/teacher/analytics/parent-report?student_ids={st.student_id}&period=30d')
+    assert r_rep.status_code == 200
+    rep_str = json.dumps(r_rep.get_json(), ensure_ascii=False)
+    for secret in ('SECRET_STUDENT_CARD_NOTE', 'SECRET_LESSON_PRIVATE_NOTE', 'SECRET_OUTCOME_PRIVATE_NOTE'):
+        assert secret not in rep_str, f'{secret} leaked into parent report!'

@@ -655,6 +655,136 @@
       }());
     }());
   </script>
+  <script>
+    (function () {
+      if (window.BooModalScrollLock) return;
+      var lockCount = 0;
+      var savedScrollY = 0;
+      var saved = null;
+      var SCROLL_SEL = '[data-boo-scroll-area], .a360-modal-body, .a360-drawer-body, .pc-modal-box';
+
+      function findScrollableAncestor(target) {
+        var el = target && target.nodeType === 1 ? target : (target && target.parentElement);
+        while (el && el !== document.body && el !== document.documentElement) {
+          if (el.matches && el.matches(SCROLL_SEL)) return el;
+          el = el.parentElement;
+        }
+        return null;
+      }
+
+      function onWheel(e) {
+        if (lockCount <= 0) return;
+        var box = findScrollableAncestor(e.target);
+        if (!box) {
+          e.preventDefault();
+          return;
+        }
+        var maxScroll = box.scrollHeight - box.clientHeight;
+        if (maxScroll <= 0) {
+          e.preventDefault();
+          return;
+        }
+        var atTop = box.scrollTop <= 0 && e.deltaY < 0;
+        var atBottom = box.scrollTop >= maxScroll - 1 && e.deltaY > 0;
+        if (atTop || atBottom) {
+          e.preventDefault();
+        }
+      }
+
+      var lastTouchY = null;
+      function onTouchStart(e) {
+        if (e.touches && e.touches.length) lastTouchY = e.touches[0].clientY;
+      }
+      function onTouchMove(e) {
+        if (lockCount <= 0) return;
+        var box = findScrollableAncestor(e.target);
+        if (!box) {
+          e.preventDefault();
+          return;
+        }
+        var maxScroll = box.scrollHeight - box.clientHeight;
+        if (maxScroll <= 0) {
+          e.preventDefault();
+          return;
+        }
+        if (e.touches && e.touches.length && lastTouchY !== null) {
+          var dy = lastTouchY - e.touches[0].clientY;
+          lastTouchY = e.touches[0].clientY;
+          if ((box.scrollTop <= 0 && dy < 0) || (box.scrollTop >= maxScroll - 1 && dy > 0)) {
+            e.preventDefault();
+          }
+        }
+      }
+
+      window.BooModalScrollLock = {
+        lock: function () {
+          lockCount += 1;
+          if (lockCount > 1) return;
+          var html = document.documentElement;
+          var body = document.body;
+          var main = document.getElementById('dashboard-main');
+          savedScrollY = window.scrollY || window.pageYOffset || html.scrollTop || 0;
+          var sbw = Math.max(0, window.innerWidth - html.clientWidth);
+          saved = {
+            htmlOverflow: html.style.overflow,
+            htmlOverscroll: html.style.overscrollBehavior,
+            bodyOverflow: body.style.overflow,
+            bodyOverscroll: body.style.overscrollBehavior,
+            bodyPaddingRight: body.style.paddingRight,
+            mainOverflow: main ? main.style.overflow : '',
+            mainOverscroll: main ? main.style.overscrollBehavior : '',
+          };
+          html.style.overflow = 'hidden';
+          html.style.overscrollBehavior = 'none';
+          body.style.overflow = 'hidden';
+          body.style.overscrollBehavior = 'none';
+          if (sbw > 0) body.style.paddingRight = sbw + 'px';
+          if (main) {
+            main.style.overflow = 'hidden';
+            main.style.overscrollBehavior = 'none';
+          }
+          html.classList.add('boo-modal-scroll-locked');
+          body.classList.add('boo-modal-scroll-locked');
+          document.addEventListener('wheel', onWheel, { passive: false, capture: true });
+          document.addEventListener('touchstart', onTouchStart, { passive: true, capture: true });
+          document.addEventListener('touchmove', onTouchMove, { passive: false, capture: true });
+        },
+        unlock: function () {
+          if (lockCount <= 0) return;
+          lockCount -= 1;
+          if (lockCount > 0) return;
+          var html = document.documentElement;
+          var body = document.body;
+          var main = document.getElementById('dashboard-main');
+          document.removeEventListener('wheel', onWheel, { capture: true });
+          document.removeEventListener('touchstart', onTouchStart, { capture: true });
+          document.removeEventListener('touchmove', onTouchMove, { capture: true });
+          if (saved) {
+            html.style.overflow = saved.htmlOverflow;
+            html.style.overscrollBehavior = saved.htmlOverscroll;
+            body.style.overflow = saved.bodyOverflow;
+            body.style.overscrollBehavior = saved.bodyOverscroll;
+            body.style.paddingRight = saved.bodyPaddingRight;
+            if (main) {
+              main.style.overflow = saved.mainOverflow;
+              main.style.overscrollBehavior = saved.mainOverscroll;
+            }
+          }
+          html.classList.remove('boo-modal-scroll-locked');
+          body.classList.remove('boo-modal-scroll-locked');
+          window.scrollTo(0, savedScrollY);
+          saved = null;
+        },
+        isLocked: function () {
+          return lockCount > 0;
+        },
+        reset: function () {
+          lockCount = lockCount > 0 ? 1 : 0;
+          this.unlock();
+        }
+      };
+    }());
+  </script>
   {% include 'sandbox/components/_boo_live_assets.html' %}
   {% block extra_scripts %}{% endblock %}
 </body>

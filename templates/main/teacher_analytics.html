@@ -2,23 +2,25 @@
 {% block title %}Аналитика 360° — BooStudy{% endblock %}
 
 {% block extra_head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/analytics-360.css') }}?v=3.50.0">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/analytics-360.css') }}?v=3.50.1">
 {% endblock %}
 
 {% block sandbox_content %}
 <div id="a360-shell" class="a360-shell">
   <div class="a360-container">
 
-    <!-- Header -->
+    <!-- Compact Header -->
     <header class="a360-header">
       <div class="a360-title-wrap">
-        <span class="a360-kicker"><i class="ph-bold ph-chart-line-up"></i><span>Аналитический центр 360°</span></span>
-        <h1 class="a360-title">Успеваемость, уроки и контроль прогресса</h1>
-        <p id="a360-subtitle" class="a360-subtitle">Все активные ученики: {{ active_students_count|default(0) }}</p>
+        <span class="a360-kicker"><i class="ph-bold ph-chart-line-up"></i><span>Аналитический центр</span></span>
+        <div class="a360-title-line">
+          <h1 class="a360-title">Аналитика 360°</h1>
+          <span id="a360-subtitle" class="a360-subtitle">· Все активные: {{ active_students_count|default(0) }} уч.</span>
+        </div>
       </div>
       <div class="a360-header-actions">
         <button type="button" id="a360-parent-report-btn" class="a360-btn a360-btn-soft">
-          <i class="ph-bold ph-file-text"></i><span>Отчёт для родителя</span>
+          <i class="ph-bold ph-file-text"></i><span>Отчёт родителю</span>
         </button>
         <button type="button" id="a360-new-cp-btn" class="a360-btn a360-btn-primary">
           <i class="ph-bold ph-plus"></i><span>Контрольная точка</span>
@@ -26,128 +28,151 @@
       </div>
     </header>
 
-    <!-- Filter Bar -->
-    <section class="a360-filters" aria-label="Фильтры аналитики">
-      <div class="a360-filter-row">
-        <div class="a360-filter-group">
-          <div class="a360-pills" role="group" aria-label="Режим выборки">
-            <button type="button" class="a360-pill" data-mode-btn="all"><i class="ph-bold ph-users"></i><span>Все активные</span></button>
-            <button type="button" class="a360-pill" data-mode-btn="group"><i class="ph-bold ph-users-three"></i><span>Группа</span></button>
-            <button type="button" class="a360-pill" data-mode-btn="custom"><i class="ph-bold ph-user-list"></i><span>Выборка</span></button>
-          </div>
+    <!-- Single Compact Filter Toolbar -->
+    <section class="a360-toolbar" aria-label="Фильтры аналитики">
+      <div class="a360-toolbar-left">
+        <div class="a360-pills" role="group" aria-label="Режим выборки">
+          <button type="button" class="a360-pill" data-mode-btn="all">Все</button>
+          <button type="button" class="a360-pill" data-mode-btn="group">Группа</button>
+          <button type="button" class="a360-pill" data-mode-btn="custom">Выборка</button>
+        </div>
 
-          <!-- Group custom dropdown -->
-          <div id="a360-group-dd" class="a360-dd" style="display:none;">
-            <button type="button" class="a360-dd-trigger" data-dd-trigger="group" aria-haspopup="listbox">
-              <span id="a360-group-dd-label" class="a360-dd-label">Выберите группу</span>
-              <i class="ph-bold ph-caret-down"></i>
-            </button>
-            <div class="a360-dd-panel" role="listbox">
-              <div id="a360-group-dd-list" class="a360-dd-list"></div>
-            </div>
-          </div>
-
-          <!-- Multi-select students custom dropdown -->
-          <div id="a360-student-dd" class="a360-dd" style="display:none;">
-            <button type="button" class="a360-dd-trigger" data-dd-trigger="student" aria-haspopup="listbox">
-              <span id="a360-student-dd-label" class="a360-dd-label">Выберите учеников</span>
-              <i class="ph-bold ph-caret-down"></i>
-            </button>
-            <div class="a360-dd-panel" role="listbox">
-              <input type="text" id="a360-student-search" class="a360-dd-search" placeholder="Поиск ученика...">
-              <div id="a360-student-dd-list" class="a360-dd-list"></div>
-              <div class="a360-dd-footer">
-                <button type="button" id="a360-student-clear" class="a360-btn a360-btn-sm">Сбросить</button>
-                <button type="button" id="a360-student-apply" class="a360-btn a360-btn-sm a360-btn-primary">Применить</button>
-              </div>
-            </div>
+        <div id="a360-group-dd" class="a360-dd" style="display:none;">
+          <button type="button" class="a360-dd-trigger" data-dd-trigger="group" aria-haspopup="listbox">
+            <span id="a360-group-dd-label" class="a360-dd-label">Выберите группу</span>
+            <i class="ph-bold ph-caret-down"></i>
+          </button>
+          <div class="a360-dd-panel" role="listbox">
+            <div id="a360-group-dd-list" class="a360-dd-list"></div>
           </div>
         </div>
 
-        <div class="a360-filter-group">
-          <div class="a360-pills" role="group" aria-label="Тип работ">
-            <button type="button" class="a360-pill" data-wt-btn="all">Все</button>
-            <button type="button" class="a360-pill" data-wt-btn="classwork">Классные</button>
-            <button type="button" class="a360-pill" data-wt-btn="homework">ДЗ</button>
-            <button type="button" class="a360-pill" data-wt-btn="test">Контрольные</button>
-            <button type="button" class="a360-pill" data-wt-btn="exam">Пробники</button>
+        <div id="a360-student-dd" class="a360-dd" style="display:none;">
+          <button type="button" class="a360-dd-trigger" data-dd-trigger="student" aria-haspopup="listbox">
+            <span id="a360-student-dd-label" class="a360-dd-label">Выберите учеников</span>
+            <i class="ph-bold ph-caret-down"></i>
+          </button>
+          <div class="a360-dd-panel" role="listbox">
+            <input type="text" id="a360-student-search" class="a360-dd-search" placeholder="Поиск ученика...">
+            <div id="a360-student-dd-list" class="a360-dd-list"></div>
+            <div class="a360-dd-footer">
+              <button type="button" id="a360-student-clear" class="a360-btn a360-btn-sm">Сбросить</button>
+              <button type="button" id="a360-student-apply" class="a360-btn a360-btn-sm a360-btn-primary">Применить</button>
+            </div>
           </div>
         </div>
       </div>
 
-      <div class="a360-filter-row">
-        <div class="a360-filter-group">
-          <div class="a360-pills" role="group" aria-label="Период">
-            <button type="button" class="a360-pill" data-period-btn="7d">7 дней</button>
-            <button type="button" class="a360-pill" data-period-btn="30d">30 дней</button>
-            <button type="button" class="a360-pill" data-period-btn="month">Текущий месяц</button>
-            <button type="button" class="a360-pill" data-period-btn="year">Учебный год</button>
-            <button type="button" class="a360-pill" data-period-btn="all">Всё время</button>
-            <button type="button" class="a360-pill" data-period-btn="custom">Свой диапазон</button>
+      <div class="a360-toolbar-right">
+        <div class="a360-dd">
+          <button type="button" class="a360-dd-trigger" data-dd-trigger="period" aria-haspopup="listbox">
+            <span style="display:inline-flex;align-items:center;gap:6px;"><i class="ph ph-calendar-blank"></i><span id="a360-period-label" class="a360-dd-label">30 дней</span></span>
+            <i class="ph-bold ph-caret-down"></i>
+          </button>
+          <div class="a360-dd-panel a360-dd-panel-right" role="listbox">
+            <button type="button" class="a360-dd-option" data-period-opt="7d">7 дней</button>
+            <button type="button" class="a360-dd-option" data-period-opt="30d">30 дней</button>
+            <button type="button" class="a360-dd-option" data-period-opt="month">Текущий месяц</button>
+            <button type="button" class="a360-dd-option" data-period-opt="year">Учебный год</button>
+            <button type="button" class="a360-dd-option" data-period-opt="all">Всё время</button>
+            <button type="button" class="a360-dd-option" data-period-opt="custom">Свой диапазон</button>
           </div>
-          <div id="a360-custom-range" class="a360-date-range" style="display:none;">
-            <input type="date" id="a360-date-from" class="a360-input" value="{{ initial_analytics.date_from or '' }}">
-            <span class="a360-list-meta">—</span>
-            <input type="date" id="a360-date-to" class="a360-input" value="{{ initial_analytics.date_to or '' }}">
-            <button type="button" id="a360-apply-dates" class="a360-btn a360-btn-sm a360-btn-primary">OK</button>
+        </div>
+
+        <div id="a360-custom-range" class="a360-date-range" style="display:none;">
+          <input type="date" id="a360-date-from" class="a360-input" style="width:136px;" value="{{ initial_analytics.date_from or '' }}">
+          <span class="a360-list-meta">—</span>
+          <input type="date" id="a360-date-to" class="a360-input" style="width:136px;" value="{{ initial_analytics.date_to or '' }}">
+          <button type="button" id="a360-apply-dates" class="a360-btn a360-btn-sm a360-btn-primary">OK</button>
+        </div>
+
+        <div class="a360-dd">
+          <button type="button" class="a360-dd-trigger" data-dd-trigger="wt" aria-haspopup="listbox">
+            <span style="display:inline-flex;align-items:center;gap:6px;"><i class="ph ph-stack"></i><span id="a360-wt-label" class="a360-dd-label">Все работы</span></span>
+            <i class="ph-bold ph-caret-down"></i>
+          </button>
+          <div class="a360-dd-panel a360-dd-panel-right" role="listbox">
+            <button type="button" class="a360-dd-option" data-wt-opt="all">Все работы</button>
+            <button type="button" class="a360-dd-option" data-wt-opt="classwork">Классные</button>
+            <button type="button" class="a360-dd-option" data-wt-opt="homework">ДЗ</button>
+            <button type="button" class="a360-dd-option" data-wt-opt="test">Контрольные</button>
+            <button type="button" class="a360-dd-option" data-wt-opt="exam">Пробники</button>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- KPI Strip -->
+    <!-- Single-Student Context Strip -->
+    <div id="a360-student-strip" class="a360-student-strip" style="display:none;"></div>
+
+    <!-- KPI Strip with Formula '?' Popovers -->
     <section class="a360-kpi-grid" aria-label="Ключевые показатели">
-      <div class="a360-kpi-card">
+      <div class="a360-kpi-card is-clickable" data-kpi-jump="lessons" title="Перейти к истории уроков">
         <div class="a360-kpi-head">
-          <span class="a360-kpi-label">Посещаемость</span>
+          <span class="a360-kpi-label-wrap">
+            <span class="a360-kpi-label">Посещаемость</span>
+            <span class="a360-help"><button type="button" class="a360-help-btn" aria-label="Как считается">?</button><span id="help-attendance" class="a360-help-pop"></span></span>
+          </span>
           <span class="a360-kpi-icon" style="background:var(--a360-violet-soft);color:var(--a360-violet);"><i class="ph-bold ph-calendar-check"></i></span>
         </div>
         <div id="kpi-attendance" class="a360-kpi-value">{{ attendance_pct|default(0) }}%</div>
         <div id="kpi-lessons-meta" class="a360-kpi-meta">—</div>
       </div>
+
       <div class="a360-kpi-card">
         <div class="a360-kpi-head">
-          <span class="a360-kpi-label">Средний результат</span>
+          <span class="a360-kpi-label-wrap">
+            <span class="a360-kpi-label">Средний результат</span>
+            <span class="a360-help"><button type="button" class="a360-help-btn" aria-label="Как считается">?</button><span id="help-avg_score" class="a360-help-pop"></span></span>
+          </span>
           <span class="a360-kpi-icon" style="background:var(--a360-indigo-soft);color:var(--a360-indigo);"><i class="ph-bold ph-target"></i></span>
         </div>
         <div id="kpi-avg-score" class="a360-kpi-value">{{ avg_score|default(0) }}%</div>
         <div id="kpi-students-meta" class="a360-kpi-meta">—</div>
       </div>
+
       <div class="a360-kpi-card">
         <div class="a360-kpi-head">
-          <span class="a360-kpi-label">Сдача ДЗ в срок</span>
+          <span class="a360-kpi-label-wrap">
+            <span class="a360-kpi-label">Сдача ДЗ в срок</span>
+            <span class="a360-help"><button type="button" class="a360-help-btn" aria-label="Как считается">?</button><span id="help-hw_on_time" class="a360-help-pop"></span></span>
+          </span>
           <span class="a360-kpi-icon" style="background:var(--a360-emerald-soft);color:var(--a360-emerald);"><i class="ph-bold ph-clock-countdown"></i></span>
         </div>
         <div id="kpi-hw-ontime" class="a360-kpi-value">{{ hw_on_time_pct|default(0) }}%</div>
         <div id="kpi-debtors-meta" class="a360-kpi-meta">—</div>
       </div>
-      <div class="a360-kpi-card">
+
+      <div class="a360-kpi-card is-clickable" data-kpi-jump="matrix-problem" title="Открыть проблемные номера">
         <div class="a360-kpi-head">
-          <span class="a360-kpi-label">Проблемные номера</span>
+          <span class="a360-kpi-label-wrap">
+            <span class="a360-kpi-label">Проблемные номера</span>
+            <span class="a360-help"><button type="button" class="a360-help-btn" aria-label="Как считается">?</button><span id="help-problem_topics" class="a360-help-pop"></span></span>
+          </span>
           <span class="a360-kpi-icon" style="background:var(--a360-amber-soft);color:var(--a360-amber);"><i class="ph-bold ph-warning-octagon"></i></span>
         </div>
         <div id="kpi-problems" class="a360-kpi-value">{{ problem_topics_count|default(0) }}</div>
-        <div id="kpi-resch-meta" class="a360-kpi-meta">—</div>
+        <div id="kpi-problems-meta" class="a360-kpi-meta">—</div>
       </div>
     </section>
 
-    <!-- Tabs -->
+    <!-- Clean Inline Underline Tabs -->
     <nav class="a360-tabs" aria-label="Разделы аналитики">
       <button type="button" class="a360-tab is-active" data-tab-btn="summary"><i class="ph-bold ph-squares-four"></i><span>Сводка и динамика</span></button>
-      <button type="button" class="a360-tab" data-tab-btn="matrix"><i class="ph-bold ph-grid-four"></i><span>Матрица по номерам</span></button>
-      <button type="button" class="a360-tab" data-tab-btn="checkpoints"><i class="ph-bold ph-flag-checkered"></i><span>Контрольные точки</span></button>
-      <button type="button" class="a360-tab" data-tab-btn="lessons"><i class="ph-bold ph-calendar-dots"></i><span>История уроков</span></button>
-      <button type="button" class="a360-tab" data-tab-btn="dossier"><i class="ph-bold ph-identification-card"></i><span>Досье и заметки</span></button>
+      <button type="button" class="a360-tab" data-tab-btn="matrix"><i class="ph-bold ph-grid-four"></i><span>Матрица по номерам</span><span id="cnt-matrix" class="a360-tab-count">0</span></button>
+      <button type="button" class="a360-tab" data-tab-btn="checkpoints"><i class="ph-bold ph-flag-checkered"></i><span>Контрольные точки</span><span id="cnt-checkpoints" class="a360-tab-count">0</span></button>
+      <button type="button" class="a360-tab" data-tab-btn="lessons"><i class="ph-bold ph-calendar-dots"></i><span>История уроков</span><span id="cnt-lessons" class="a360-tab-count">0</span></button>
+      <button type="button" class="a360-tab" data-tab-btn="dossier"><i class="ph-bold ph-identification-card"></i><span>Досье и заметки</span><span id="cnt-dossier" class="a360-tab-count">0</span></button>
     </nav>
 
-    <!-- TAB 1: Summary & Dynamics -->
+    <!-- TAB 1: Summary -->
     <section class="a360-panel is-active" data-tab-panel="summary">
       <div class="a360-bento-main">
         <div class="a360-bento-col">
           <div class="a360-card">
             <div class="a360-card-head">
               <h2 class="a360-card-title"><i class="ph-bold ph-stack" style="color:var(--a360-indigo);"></i><span>Результативность по 4 типам работ</span></h2>
-              <span class="a360-card-sub">Без архивных работ и отозванных сдач</span>
+              <span class="a360-card-sub">Классные — из LessonTasks · остальные — единый расчёт</span>
             </div>
             <div id="a360-worktypes-grid" class="a360-worktypes-grid"></div>
           </div>
@@ -155,7 +180,7 @@
           <div class="a360-card">
             <div class="a360-card-head">
               <h2 class="a360-card-title"><i class="ph-bold ph-trend-up" style="color:var(--a360-indigo);"></i><span>Динамика результатов</span></h2>
-              <span class="a360-card-sub">Синие — работы · фиолетовые — контрольные точки</span>
+              <span class="a360-card-sub">Наведите на точку для деталей</span>
             </div>
             <div id="a360-chart-box" class="a360-chart-box"></div>
           </div>
@@ -163,19 +188,12 @@
           <div class="a360-card">
             <div class="a360-card-head">
               <h2 class="a360-card-title"><i class="ph-bold ph-users" style="color:var(--a360-indigo);"></i><span>Ученики в выборке</span></h2>
-              <span class="a360-card-sub">Нажмите на ученика, чтобы открыть режим 360°</span>
+              <span class="a360-card-sub">Кликните по строке для режима 360°</span>
             </div>
             <div class="a360-table-wrap">
               <table class="a360-table">
                 <thead>
-                  <tr>
-                    <th>Ученик</th>
-                    <th>Средний %</th>
-                    <th>Проверено</th>
-                    <th>Уроки</th>
-                    <th>Просрочки</th>
-                    <th></th>
-                  </tr>
+                  <tr><th>Ученик</th><th>Средний %</th><th>Проверено</th><th>Уроки</th><th>Просрочки</th><th></th></tr>
                 </thead>
                 <tbody id="a360-students-tbody"></tbody>
               </table>
@@ -187,7 +205,7 @@
           <div class="a360-card">
             <div class="a360-card-head">
               <h2 class="a360-card-title"><i class="ph-bold ph-user-minus" style="color:var(--a360-rose);"></i><span>Требуют внимания (ДЗ)</span></h2>
-              <span class="a360-card-sub">Топ-10 по просрочкам</span>
+              <span class="a360-card-sub">Топ-10 открытых</span>
             </div>
             <div id="a360-debtors-list" class="a360-list"></div>
           </div>
@@ -195,36 +213,37 @@
           <div class="a360-card">
             <div class="a360-card-head">
               <h2 class="a360-card-title"><i class="ph-bold ph-warning-octagon" style="color:var(--a360-amber);"></i><span>Слабые номера экзамена</span></h2>
-              <span class="a360-card-sub">Из реальных ответов и тренажёра</span>
+              <span class="a360-card-sub">Успех &lt; 65%</span>
             </div>
             <div id="a360-problems-preview" class="a360-list"></div>
+          </div>
+
+          <div class="a360-card">
+            <div class="a360-card-head">
+              <h2 class="a360-card-title"><i class="ph-bold ph-check-square-offset" style="color:var(--a360-emerald);"></i><span>Последние проверенные</span></h2>
+              <span class="a360-card-sub">Быстрый переход</span>
+            </div>
+            <div id="a360-recent-works" class="a360-list"></div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- TAB 2: Exam Task Matrix -->
+    <!-- TAB 2: Matrix -->
     <section class="a360-panel" data-tab-panel="matrix">
       <div class="a360-card">
-        <div class="a360-card-head">
+        <div class="a360-subbar">
           <h2 class="a360-card-title"><i class="ph-bold ph-grid-four" style="color:var(--a360-indigo);"></i><span>Матрица по номерам экзамена</span></h2>
-          <span class="a360-card-sub">Источники: Answers · LessonTasks · analytics_events</span>
+          <div class="a360-pills">
+            <button type="button" class="a360-pill is-active" data-matrix-filter="all">Все</button>
+            <button type="button" class="a360-pill" data-matrix-filter="problem">Только проблемные</button>
+            <button type="button" class="a360-pill" data-matrix-filter="strong">Сильные</button>
+          </div>
         </div>
         <div class="a360-table-wrap">
           <table class="a360-table">
             <thead>
-              <tr>
-                <th>Номер</th>
-                <th>Верно / Всего</th>
-                <th>Итого %</th>
-                <th>Классные</th>
-                <th>ДЗ</th>
-                <th>Контрольные</th>
-                <th>Пробники</th>
-                <th>Статус</th>
-                <th>Последнее решение</th>
-                <th></th>
-              </tr>
+              <tr><th>Номер</th><th>Верно / Всего</th><th>Итого %</th><th>Классные</th><th>ДЗ</th><th>Контрольные</th><th>Пробники</th><th>Статус</th><th>Последнее решение</th><th></th></tr>
             </thead>
             <tbody id="a360-matrix-tbody"></tbody>
           </table>
@@ -238,34 +257,39 @@
         <div class="a360-card-head">
           <div>
             <h2 class="a360-card-title"><i class="ph-bold ph-flag-checkered" style="color:var(--a360-violet);"></i><span>Контрольные точки и оценки</span></h2>
-            <div class="a360-card-sub">Привязка к работам, номерам экзамена и журналу оценок</div>
+            <div class="a360-card-sub">Синхронизация с журналом оценок и привязка к работам</div>
           </div>
           <button type="button" id="a360-new-cp-btn-tab" class="a360-btn a360-btn-primary a360-btn-sm">
-            <i class="ph-bold ph-plus"></i><span>Создать контрольную точку</span>
+            <i class="ph-bold ph-plus"></i><span>Создать точку</span>
           </button>
         </div>
         <div id="a360-checkpoints-grid" class="a360-cp-grid"></div>
       </div>
     </section>
 
-    <!-- TAB 4: Lessons & Reschedules -->
+    <!-- TAB 4: Lessons & Outcomes -->
     <section class="a360-panel" data-tab-panel="lessons">
       <div class="a360-card">
-        <div class="a360-card-head">
-          <h2 class="a360-card-title"><i class="ph-bold ph-calendar-dots" style="color:var(--a360-indigo);"></i><span>История уроков и переносов</span></h2>
-          <span class="a360-card-sub">Часовой пояс: {{ initial_analytics.timezone }}</span>
+        <div class="a360-subbar">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <h2 class="a360-card-title"><i class="ph-bold ph-calendar-dots" style="color:var(--a360-indigo);"></i><span>История уроков и итогов</span></h2>
+            <span class="a360-card-sub">Клик по уроку открывает карточку итогов</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <input type="text" id="a360-lessons-search" class="a360-input" style="width:190px;" placeholder="Поиск по теме...">
+            <div class="a360-pills">
+              <button type="button" class="a360-pill is-active" data-lessons-filter="all">Все</button>
+              <button type="button" class="a360-pill" data-lessons-filter="completed">Проведённые</button>
+              <button type="button" class="a360-pill" data-lessons-filter="rescheduled">Перенесённые</button>
+              <button type="button" class="a360-pill" data-lessons-filter="with_outcome">С итогами</button>
+              <button type="button" class="a360-pill" data-lessons-filter="no_outcome">Без итогов</button>
+            </div>
+          </div>
         </div>
         <div class="a360-table-wrap">
           <table class="a360-table">
             <thead>
-              <tr>
-                <th>Дата и время</th>
-                <th>Ученик</th>
-                <th>Тема и итог</th>
-                <th>Статус</th>
-                <th>Переносы</th>
-                <th>Классная работа</th>
-              </tr>
+              <tr><th>Дата и время</th><th>Ученик</th><th>Тема и итог</th><th>Статус</th><th>Переносы</th><th>Классная работа</th></tr>
             </thead>
             <tbody id="a360-lessons-tbody"></tbody>
           </table>
@@ -281,10 +305,9 @@
             <h2 class="a360-card-title"><i class="ph-bold ph-lock-simple" style="color:var(--a360-amber);"></i><span>Личные заметки преподавателя</span></h2>
             <span class="a360-badge a360-badge-working">Не видны родителям</span>
           </div>
-          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">
+          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
             <textarea id="a360-private-note-input" class="a360-textarea" placeholder="Рабочая заметка по ученику..."></textarea>
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-              <span id="a360-note-student-hint" class="a360-list-meta"></span>
+            <div style="display:flex;justify-content:flex-end;">
               <button type="button" id="a360-save-private-note-btn" class="a360-btn a360-btn-primary a360-btn-sm">
                 <i class="ph-bold ph-floppy-disk"></i><span>Сохранить заметку</span>
               </button>
@@ -298,7 +321,7 @@
             <h2 class="a360-card-title"><i class="ph-bold ph-chats" style="color:var(--a360-emerald);"></i><span>Комментарии для семьи</span></h2>
             <span class="a360-badge a360-badge-strong">Видны родителю</span>
           </div>
-          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">
+          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
             <textarea id="a360-family-note-input" class="a360-textarea" placeholder="Публичный комментарий о прогрессе..."></textarea>
             <div style="display:flex;justify-content:flex-end;">
               <button type="button" id="a360-save-family-note-btn" class="a360-btn a360-btn-primary a360-btn-sm">
@@ -310,6 +333,14 @@
         </div>
       </div>
 
+      <div class="a360-card" style="margin-bottom:12px;">
+        <div class="a360-card-head">
+          <h2 class="a360-card-title"><i class="ph-bold ph-notebook" style="color:var(--a360-violet);"></i><span>Лента итогов и заметок по урокам</span></h2>
+          <span class="a360-card-sub">Клик открывает Drawer урока</span>
+        </div>
+        <div id="a360-lesson-notes-feed" class="a360-list"></div>
+      </div>
+
       <div class="a360-card">
         <div class="a360-card-head">
           <h2 class="a360-card-title"><i class="ph-bold ph-files" style="color:var(--a360-indigo);"></i><span>Реестр работ выборки</span></h2>
@@ -318,13 +349,7 @@
         <div class="a360-table-wrap">
           <table class="a360-table">
             <thead>
-              <tr>
-                <th>Работа</th>
-                <th>Тип</th>
-                <th>Статус</th>
-                <th>Результат</th>
-                <th></th>
-              </tr>
+              <tr><th>Работа</th><th>Тип</th><th>Статус</th><th>Результат</th><th></th></tr>
             </thead>
             <tbody id="a360-works-tbody"></tbody>
           </table>
@@ -337,43 +362,40 @@
 {% endblock %}
 
 {% block shell_overlays %}
+<!-- Slide-over Lesson Drawer -->
+<div id="a360-lesson-drawer" class="a360-drawer-backdrop" role="dialog" aria-modal="true" aria-labelledby="a360-drawer-title">
+  <div class="a360-drawer">
+    <div class="a360-modal-head">
+      <div style="min-width:0;">
+        <h3 id="a360-drawer-title" class="a360-modal-title">Урок</h3>
+        <div id="a360-drawer-sub" class="a360-list-meta"></div>
+      </div>
+      <button type="button" class="a360-btn a360-btn-icon" data-close-overlay="a360-lesson-drawer" aria-label="Закрыть"><i class="ph-bold ph-x"></i></button>
+    </div>
+    <div id="a360-drawer-body" class="a360-drawer-body" data-boo-scroll-area></div>
+    <div class="a360-modal-foot">
+      <button type="button" class="a360-btn" data-close-overlay="a360-lesson-drawer">Закрыть</button>
+      <button type="button" id="a360-drawer-save" class="a360-btn a360-btn-primary"><i class="ph-bold ph-floppy-disk"></i><span>Сохранить итог</span></button>
+    </div>
+  </div>
+</div>
+
 <!-- Checkpoint Modal -->
 <div id="a360-cp-modal" class="a360-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="a360-cp-modal-title">
   <div class="a360-modal">
     <div class="a360-modal-head">
       <h3 id="a360-cp-modal-title" class="a360-modal-title">Новая контрольная точка</h3>
-      <button type="button" class="a360-btn a360-btn-icon" data-close-modal="a360-cp-modal" aria-label="Закрыть"><i class="ph-bold ph-x"></i></button>
+      <button type="button" class="a360-btn a360-btn-icon" data-close-overlay="a360-cp-modal" aria-label="Закрыть"><i class="ph-bold ph-x"></i></button>
     </div>
-    <div class="a360-modal-body">
+    <div class="a360-modal-body" data-boo-scroll-area>
       <div class="a360-form-grid">
-        <div class="a360-field">
-          <label for="cp-student-id">Ученик</label>
-          <select id="cp-student-id" class="a360-select"></select>
-        </div>
-        <div class="a360-field">
-          <label for="cp-course-id">Курс</label>
-          <select id="cp-course-id" class="a360-select"></select>
-        </div>
-        <div class="a360-field">
-          <label for="cp-title">Название</label>
-          <input id="cp-title" class="a360-input" placeholder="Например: Срез декабрь">
-        </div>
-        <div class="a360-field">
-          <label for="cp-date">Дата</label>
-          <input id="cp-date" type="date" class="a360-input">
-        </div>
-        <div class="a360-field">
-          <label for="cp-score">Балл</label>
-          <input id="cp-score" type="number" step="0.5" class="a360-input" placeholder="18">
-        </div>
-        <div class="a360-field">
-          <label for="cp-max-score">Макс. балл</label>
-          <input id="cp-max-score" type="number" step="0.5" class="a360-input" placeholder="29">
-        </div>
-        <div class="a360-field">
-          <label for="cp-grade">Оценка / пометка</label>
-          <input id="cp-grade" class="a360-input" placeholder="5, зачёт, хорошо">
-        </div>
+        <div class="a360-field"><label for="cp-student-id">Ученик</label><select id="cp-student-id" class="a360-select"></select></div>
+        <div class="a360-field"><label for="cp-course-id">Курс</label><select id="cp-course-id" class="a360-select"></select></div>
+        <div class="a360-field"><label for="cp-title">Название</label><input id="cp-title" class="a360-input" placeholder="Например: Срез декабрь"></div>
+        <div class="a360-field"><label for="cp-date">Дата</label><input id="cp-date" type="date" class="a360-input"></div>
+        <div class="a360-field"><label for="cp-score">Балл</label><input id="cp-score" type="number" step="0.5" class="a360-input" placeholder="18"></div>
+        <div class="a360-field"><label for="cp-max-score">Макс. балл</label><input id="cp-max-score" type="number" step="0.5" class="a360-input" placeholder="29"></div>
+        <div class="a360-field"><label for="cp-grade">Оценка / пометка</label><input id="cp-grade" class="a360-input" placeholder="5, зачёт, хорошо"></div>
         <div class="a360-field">
           <label for="cp-predicted">Прогноз / Цель</label>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
@@ -382,29 +404,20 @@
           </div>
         </div>
       </div>
-
       <div id="cp-links-wrap" class="a360-form-grid">
-        <div class="a360-field">
-          <label for="cp-assignments">Привязать к работам</label>
-          <select id="cp-assignments" class="a360-select" multiple style="height:88px;padding:6px;"></select>
-        </div>
+        <div class="a360-field"><label for="cp-assignments">Привязать к работам</label><select id="cp-assignments" class="a360-select" multiple></select></div>
         <div class="a360-field">
           <label for="cp-task-numbers">Номера экзамена (через запятую)</label>
           <input id="cp-task-numbers" class="a360-input" placeholder="1, 5, 19, 27">
           <label style="display:flex;align-items:center;gap:8px;margin-top:8px;cursor:pointer;color:var(--a360-text);">
-            <input id="cp-sync-gb" type="checkbox" checked>
-            <span>Отразить в журнале оценок</span>
+            <input id="cp-sync-gb" type="checkbox" checked><span>Отразить в журнале оценок</span>
           </label>
         </div>
       </div>
-
-      <div class="a360-field">
-        <label for="cp-comment">Комментарий</label>
-        <textarea id="cp-comment" class="a360-textarea" placeholder="Итоги среза, сильные стороны и план доработки..."></textarea>
-      </div>
+      <div class="a360-field"><label for="cp-comment">Комментарий</label><textarea id="cp-comment" class="a360-textarea" placeholder="Итоги среза, сильные стороны и план доработки..."></textarea></div>
     </div>
     <div class="a360-modal-foot">
-      <button type="button" class="a360-btn" data-close-modal="a360-cp-modal">Отмена</button>
+      <button type="button" class="a360-btn" data-close-overlay="a360-cp-modal">Отмена</button>
       <button type="button" id="a360-cp-save" class="a360-btn a360-btn-primary">Сохранить</button>
     </div>
   </div>
@@ -415,12 +428,12 @@
   <div class="a360-modal">
     <div class="a360-modal-head">
       <h3 id="a360-report-title" class="a360-modal-title">Отчёт для родителя</h3>
-      <button type="button" class="a360-btn a360-btn-icon" data-close-modal="a360-report-modal" aria-label="Закрыть"><i class="ph-bold ph-x"></i></button>
+      <button type="button" class="a360-btn a360-btn-icon" data-close-overlay="a360-report-modal" aria-label="Закрыть"><i class="ph-bold ph-x"></i></button>
     </div>
-    <div class="a360-modal-body">
+    <div class="a360-modal-body" data-boo-scroll-area>
       <div class="a360-list-meta" style="display:flex;align-items:center;gap:6px;">
         <i class="ph-bold ph-shield-check" style="color:var(--a360-emerald);"></i>
-        <span>Личные заметки преподавателя и внутренние комментарии уроков автоматически исключены.</span>
+        <span>Личные заметки преподавателя, заметки карточки и внутренние комментарии уроков автоматически исключены.</span>
       </div>
       <pre id="a360-report-text" class="a360-report-pre"></pre>
     </div>
@@ -431,18 +444,18 @@
   </div>
 </div>
 
-<!-- Custom Confirm Modal (no native window.confirm) -->
+<!-- Custom Confirm Modal -->
 <div id="a360-confirm-modal" class="a360-modal-backdrop" role="dialog" aria-modal="true">
   <div class="a360-modal a360-modal-sm">
     <div class="a360-modal-head">
       <h3 class="a360-modal-title">Удалить контрольную точку?</h3>
-      <button type="button" class="a360-btn a360-btn-icon" data-close-modal="a360-confirm-modal" aria-label="Закрыть"><i class="ph-bold ph-x"></i></button>
+      <button type="button" class="a360-btn a360-btn-icon" data-close-overlay="a360-confirm-modal" aria-label="Закрыть"><i class="ph-bold ph-x"></i></button>
     </div>
-    <div class="a360-modal-body">
+    <div class="a360-modal-body" data-boo-scroll-area>
       <p style="margin:0;font-size:13px;color:var(--a360-text-muted);">Связанная запись в журнале оценок также будет удалена.</p>
     </div>
     <div class="a360-modal-foot">
-      <button type="button" class="a360-btn" data-close-modal="a360-confirm-modal">Отмена</button>
+      <button type="button" class="a360-btn" data-close-overlay="a360-confirm-modal">Отмена</button>
       <button type="button" id="a360-confirm-yes" class="a360-btn a360-btn-danger">Удалить</button>
     </div>
   </div>
@@ -453,5 +466,5 @@
 
 {% block extra_scripts %}
 <script id="a360-initial-data" type="application/json">{{ initial_analytics | tojson }}</script>
-<script src="{{ url_for('static', filename='js/analytics-360.js') }}?v=3.50.0" defer></script>
+<script src="{{ url_for('static', filename='js/analytics-360.js') }}?v=3.50.1" defer></script>
 {% endblock %}

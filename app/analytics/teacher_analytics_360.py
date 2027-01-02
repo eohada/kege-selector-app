@@ -1,13 +1,13 @@
-"""Analytics Center 360° aggregation service (v3.50.0).
+"""Analytics Center 360° aggregation service (v3.50.1).
 
-Strictly read-only aggregation over real production data sources:
-- Active, non-blocked students only (Users.is_active == True & Students.is_active == True)
-- Strict RBAC: tutors see only their assigned active students; foreign IDs raise PermissionError -> 403
-- 4 canonical work types: classwork | homework | test | exam
-- Real task-number metrics from analytics_events, Answers, LessonTasks (NOT empty LessonTaskAttempts)
-- Deduplicated reschedule tracking: lesson_reschedule_events + historical Lessons.is_rescheduled
-- Naive/aware datetime safe handling without altering DB column types
-- Parent report strictly excludes private TeacherStudentNote and Lesson.notes
+Upgrades over v3.50.0:
+- Honest single-source-of-truth formulas: KPI cards, 4 work-type tiles, and students table agree 1-to-1
+- Accurate classwork calculation from LessonTasks (handles answered pending rows, no '0/0 (из N)')
+- Real LessonOutcomes (covered, mastery, next_action, teacher_note, comprehension_score, etc.),
+  Lessons.notes, Lessons.homework_result_notes, Lessons.review_summaries
+- 360° Dossier includes TeacherStudentNote + historical Student.notes + lesson notes feed + student card
+- Transparent formula tooltips ('?') and breakdown text for every KPI & work-type tile
+- Parent report strictly excludes ALL private notes (TeacherStudentNote, Student.notes, Lesson.notes, LessonOutcome.teacher_note)
 """
 from __future__ import annotations
 
@@ -43,9 +43,8 @@ from app.models import (
     Tasks,
     TeacherStudentNote,
     User,
-    UserMastery,
+    UserProfile,
     db,
-    moscow_now,
     utc_now,
 )
 from app.utils.datetime_utc import effective_timezone_name
@@ -74,13 +73,19 @@ WORK_TYPE_LABELS_LONG = {
     'test': 'Контрольная работа',
     'exam': 'Пробник',
 }
-
+MASTERY_LABELS = {
+    'high': 'Высокое',
+    'good': 'Хорошее',
+    'medium': 'Среднее',
+    'partial': 'Частичное',
+    'low': 'Низкое',
+    'needs_work': 'Нужна доработка',
+}
 VALID_PERIODS = ('7d', '30d', 'month', 'year', 'all', 'custom')
 VALID_MODES = ('all', 'group', 'custom')
 
 
 def _to_utc_aware(dt: Any) -> datetime | None:
-    """Safely normalize naive or aware datetime to timezone-aware UTC."""
     if dt is None:
         return None
     if isinstance(dt, date) and not isinstance(dt, datetime):
@@ -112,7 +117,6 @@ def _resolve_period_bounds(
     date_to_raw: str | None,
     tz_name: str,
 ) -> tuple[str, datetime | None, datetime | None, str | None, str | None]:
-    """Return (period_key, start_utc, end_utc, date_from_str, date_to_str)."""
     p = (period or '30d').strip().lower()
     if p not in VALID_PERIODS:
         p = '30d'
@@ -121,28 +125,21 @@ def _resolve_period_bounds(
     except Exception:
         tz = timezone.utc
 
-    now_local = utc_now().astimezone(tz)
-    today_local = now_local.date()
-
+    today_local = utc_now().astimezone(tz).date()
     if p == 'all':
         return 'all', None, None, None, None
 
     if p == '7d':
-        start_d = today_local - timedelta(days=6)
-        end_d = today_local
+        start_d, end_d = today_local - timedelta(days=6), today_local
     elif p == '30d':
-        start_d = today_local - timedelta(days=29)
-        end_d = today_local
+        start_d, end_d = today_local - timedelta(days=29), today_local
     elif p == 'month':
-        start_d = today_local.replace(day=1)
-        end_d = today_local
+        start_d, end_d = today_local.replace(day=1), today_local
     elif p == 'year':
         sy = today_local.year if today_local.month >= 9 else today_local.year - 1
-        start_d = date(sy, 9, 1)
-        end_d = today_local
-    else:  # custom
-        start_d = None
-        end_d = None
+        start_d, end_d = date(sy, 9, 1), today_local
+    else:
+        start_d = end_d = None
         if date_from_raw:
             try:
                 start_d = date.fromisoformat(date_from_raw.strip()[:10])
@@ -191,8 +188,71 @@ def _normalize_work_type(raw: str | None) -> str | None:
     return None
 
 
+def _lesson_task_state(lt: LessonTask) -> tuple[bool, bool, bool]:
+    """Return (is_done, is_checked, is_correct) honestly from real LessonTasks columns."""
+    st = (lt.status or '').strip().lower()
+    has_answer = bool((lt.student_answer or '').strip() or (lt.student_submission or '').strip())
+    is_checked = (lt.submission_correct is not None) or (st == 'graded')
+    is_done = is_checked or has_answer or (st == 'submitted')
+    is_correct = bool(lt.submission_correct is True)
+    return is_done, is_checked, is_correct
+
+
+def _format_classwork_label(total: int, done: int, checked: int, correct: int) -> str:
+    if total <= 0:
+        return '—'
+    if checked > 0:
+        pct = round((correct / checked) * 100)
+        return f'верно {correct}/{checked} ({pct}%) · выдано {total}'
+    if done > 0:
+        return f'сдано {done}/{total} · ждёт проверки'
+    return f'выдано {total} · не начато'
+
+
+def _covered_to_text(covered: Any) -> list[str]:
+    if not covered:
+        return []
+    if isinstance(covered, str):
+        return [covered.strip()] if covered.strip() else []
+    if isinstance(covered, list):
+        out = []
+        for item in covered:
+            if isinstance(item, str) and item.strip():
+                out.append(item.strip())
+            elif isinstance(item, dict):
+                t = item.get('title') or item.get('topic') or item.get('name') or ''
+                if str(t).strip():
+                    out.append(str(t).strip())
+        return out
+    return []
+
+
+def _review_summary_text(summaries: Any) -> str:
+    if not summaries or not isinstance(summaries, dict):
+        return ''
+    parts = []
+    for k, v in summaries.items():
+        if not v:
+            continue
+        label = WORK_TYPE_LABELS.get(k, k)
+        if isinstance(v, dict):
+            comment = (v.get('comment') or v.get('summary') or v.get('notes') or '').strip()
+            status = (v.get('status') or '').strip()
+            pct = v.get('percent') if v.get('percent') is not None else v.get('score_percent')
+            seg = label
+            if pct is not None:
+                seg += f': {pct}%'
+            elif status:
+                seg += f': {status}'
+            if comment:
+                seg += f' — {comment[:140]}'
+            parts.append(seg)
+        elif isinstance(v, str) and v.strip():
+            parts.append(f'{label}: {v.strip()[:140]}')
+    return ' · '.join(parts)
+
+
 def _get_family_comments_for_students(student_ids: list[int], tz_name: str) -> list[dict[str, Any]]:
-    """Safely load active FamilyLearningComment rows."""
     if not student_ids:
         return []
     try:
@@ -204,7 +264,7 @@ def _get_family_comments_for_students(student_ids: list[int], tz_name: str) -> l
                 FamilyLearningComment.revoked_at.is_(None),
             )
             .order_by(FamilyLearningComment.created_at.desc())
-            .limit(100)
+            .limit(120)
             .all()
         )
         author_ids = list({int(r.author_id) for r in rows if r.author_id})
@@ -232,7 +292,6 @@ def _get_family_comments_for_students(student_ids: list[int], tz_name: str) -> l
 
 
 def resolve_teacher_catalog(actor: User) -> tuple[list[Student], list[SchoolGroup], dict[int, list[int]], bool]:
-    """Return (active_students, non_empty_active_groups, group_member_sids, is_admin)."""
     admin = is_creator_or_admin(actor)
 
     if admin:
@@ -270,7 +329,6 @@ def resolve_teacher_catalog(actor: User) -> tuple[list[Student], list[SchoolGrou
             if gs.student_id is not None and int(gs.student_id) in active_student_id_set:
                 group_members[int(gs.group_id)].append(int(gs.student_id))
 
-    # Hide empty groups (0 active students) from analytics summary by default
     non_empty_groups = [g for g in raw_groups if len(group_members.get(int(g.group_id), [])) > 0]
     return students, non_empty_groups, dict(group_members), admin
 
@@ -286,17 +344,11 @@ def build_analytics_360(
     date_to: str | None = None,
     work_type_filter: str | None = None,
 ) -> dict[str, Any]:
-    """Build complete Analytics Center 360° payload for the given actor and filters.
-
-    Raises PermissionError when a non-admin actor requests foreign student_id / group_id.
-    """
     tz_name = effective_timezone_name(actor)
     all_students, groups, group_members, admin = resolve_teacher_catalog(actor)
     students_by_id: dict[int, Student] = {int(s.student_id): s for s in all_students}
     allowed_id_set = set(students_by_id.keys())
-    groups_by_id: dict[int, SchoolGroup] = {int(g.group_id): g for g in groups}
 
-    # Resolve avatar availability once per request
     avatar_pool = collect_existing_avatar_files()
 
     def _avatar_meta(st: Student) -> tuple[str, str]:
@@ -304,7 +356,6 @@ def build_analytics_360(
         safe = resolve_safe_avatar_url(raw, existing_files=avatar_pool, fallback='')
         return safe, make_initials(st.name or (st.user.full_name if getattr(st, 'user', None) else None))
 
-    # Resolve mode & selected student IDs with strict RBAC
     norm_mode = (mode or 'all').strip().lower()
     if norm_mode not in VALID_MODES:
         norm_mode = 'all'
@@ -332,7 +383,6 @@ def build_analytics_360(
         norm_mode = 'all'
         selected_ids = list(students_by_id.keys())
 
-    # If user picked a single student in custom mode, expose dossier flags
     is_single_student = len(selected_ids) == 1
     single_student = students_by_id.get(selected_ids[0]) if is_single_student else None
 
@@ -343,13 +393,23 @@ def build_analytics_360(
     wt_filter_raw = (work_type_filter or 'all').strip().lower()
     wt_filter = wt_filter_raw if wt_filter_raw in WORK_TYPES else 'all'
 
-    # Map student -> group names (only non-empty active groups)
     student_group_names: dict[int, list[str]] = defaultdict(list)
     for g in groups:
         for sid in group_members.get(int(g.group_id), []):
             student_group_names[sid].append(g.title)
 
-    # Load lessons (strictly active & scoped)
+    # Preload UserProfiles for TG status on dossier cards
+    selected_user_ids = [
+        int(students_by_id[sid].user_id)
+        for sid in selected_ids
+        if sid in students_by_id and students_by_id[sid].user_id is not None
+    ]
+    profiles_by_uid: dict[int, UserProfile] = {}
+    if selected_user_ids:
+        for prof in UserProfile.query.filter(UserProfile.user_id.in_(selected_user_ids)).all():
+            profiles_by_uid[int(prof.user_id)] = prof
+
+    # ---- Lessons (strictly active & scoped) ----
     lessons: list[Lesson] = []
     if selected_ids:
         lq = apply_active_lesson_user_filter(
@@ -367,22 +427,19 @@ def build_analytics_360(
 
     lesson_ids = [int(l.lesson_id) for l in lessons]
 
-    # Reschedule events (deduplicated with historical Lessons.is_rescheduled)
     reschedule_events_by_lesson: dict[int, list[LessonRescheduleEvent]] = defaultdict(list)
     if lesson_ids:
         try:
-            rev_rows = (
+            for ev in (
                 LessonRescheduleEvent.query
                 .filter(LessonRescheduleEvent.lesson_id.in_(lesson_ids))
                 .order_by(LessonRescheduleEvent.created_at.desc())
                 .all()
-            )
-            for ev in rev_rows:
+            ):
                 reschedule_events_by_lesson[int(ev.lesson_id)].append(ev)
         except Exception:
             pass
 
-    # Lesson outcomes (public summaries)
     outcomes_by_lesson: dict[int, LessonOutcome] = {}
     if lesson_ids:
         try:
@@ -391,7 +448,6 @@ def build_analytics_360(
         except Exception:
             pass
 
-    # LessonTasks (for classwork + legacy homework inside lesson rooms)
     lesson_tasks: list[LessonTask] = []
     lesson_tasks_by_lesson: dict[int, list[LessonTask]] = defaultdict(list)
     if lesson_ids:
@@ -404,15 +460,16 @@ def build_analytics_360(
         for lt in lesson_tasks:
             lesson_tasks_by_lesson[int(lt.lesson_id)].append(lt)
 
+    family_comments = _get_family_comments_for_students(selected_ids, tz_name)
+    family_comments_by_lesson: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for fc in family_comments:
+        if fc.get('lesson_id'):
+            family_comments_by_lesson[int(fc['lesson_id'])].append(fc)
+
     # Lesson counts & reschedule totals
     now_utc = utc_now()
-    lessons_completed = 0
-    lessons_planned = 0
-    lessons_cancelled = 0
-    lessons_missed = 0
-    lessons_in_progress = 0
-    rescheduled_lessons_count = 0
-    reschedule_events_total = 0
+    lessons_completed = lessons_planned = lessons_cancelled = lessons_missed = lessons_in_progress = 0
+    rescheduled_lessons_count = reschedule_events_total = 0
 
     for l in lessons:
         st = (l.status or 'planned').strip().lower()
@@ -438,7 +495,7 @@ def build_analytics_360(
     finished_total = lessons_completed + lessons_cancelled + lessons_missed
     attendance_pct = round((lessons_completed / finished_total) * 100, 1) if finished_total > 0 else 0.0
 
-    # Load Submissions (exclude inactive Assignments & REVOKED submissions!)
+    # ---- Submissions (SINGLE SOURCE OF TRUTH for KPI, Work Types, and Students Table!) ----
     submissions: list[Submission] = []
     all_student_submissions_for_overdue: list[Submission] = []
     if selected_ids:
@@ -472,7 +529,7 @@ def build_analytics_360(
                 continue
             submissions.append(s)
 
-    # Load Answers for filtered submissions (for real task-number matrix!)
+    # Load Answers for filtered submissions
     sub_ids = [int(s.submission_id) for s in submissions]
     answers: list[Answer] = []
     if sub_ids:
@@ -488,11 +545,6 @@ def build_analytics_360(
         )
 
     # Load AnalyticsEvent for selected student user_ids
-    selected_user_ids = [
-        int(students_by_id[sid].user_id)
-        for sid in selected_ids
-        if sid in students_by_id and students_by_id[sid].user_id is not None
-    ]
     events: list[AnalyticsEvent] = []
     if selected_user_ids:
         ev_q = AnalyticsEvent.query.filter(AnalyticsEvent.user_id.in_(selected_user_ids))
@@ -502,7 +554,6 @@ def build_analytics_360(
             ev_q = ev_q.filter(AnalyticsEvent.timestamp <= end_utc)
         events = ev_q.all()
 
-    # Load RematchQueue counts per task_type
     rematch_due_by_num: dict[int, int] = defaultdict(int)
     if selected_user_ids:
         rq_rows = (
@@ -519,7 +570,9 @@ def build_analytics_360(
             if tnum is not None:
                 rematch_due_by_num[int(tnum)] = int(cnt)
 
-    # ---- 4 Work Types Breakdown ----
+    # ---- 4 Work Types Breakdown (STRICTLY consistent with students_table!) ----
+    # Assignment-based submissions drive homework/test/exam (and classwork assignments if any);
+    # LessonTasks(classwork) drive real classroom task progress separately and honestly!
     type_buckets: dict[str, dict[str, Any]] = {
         wt: {
             'key': wt,
@@ -527,9 +580,9 @@ def build_analytics_360(
             'label_long': WORK_TYPE_LABELS_LONG[wt],
             'count_total': 0,
             'count_graded': 0,
+            'count_done': 0,
+            'count_correct': 0,
             'pct_values': [],
-            'avg_pct': 0.0,
-            'has_data': False,
         }
         for wt in WORK_TYPES
     }
@@ -538,64 +591,104 @@ def build_analytics_360(
         atype = _normalize_work_type(getattr(s.assignment, 'assignment_type', None))
         if not atype or atype not in type_buckets:
             continue
-        type_buckets[atype]['count_total'] += 1
+        b = type_buckets[atype]
+        b['count_total'] += 1
+        if s.status in ('SUBMITTED', 'NEEDS_MANUAL_REVIEW', 'GRADED'):
+            b['count_done'] += 1
         if s.status == 'GRADED' and s.percentage is not None:
-            type_buckets[atype]['count_graded'] += 1
-            type_buckets[atype]['pct_values'].append(float(s.percentage))
+            b['count_graded'] += 1
+            b['pct_values'].append(float(s.percentage))
 
-    # Add classwork / homework items solved directly in Lesson room (LessonTasks)
+    # Classwork LessonTasks stats (honest counts including pending rows that have answers!)
+    cw_lt_total = cw_lt_done = cw_lt_checked = cw_lt_correct = 0
     for lt in lesson_tasks:
         lt_type = _normalize_work_type(lt.assignment_type or 'homework')
-        if not lt_type or (wt_filter != 'all' and lt_type != wt_filter):
+        if lt_type != 'classwork':
             continue
-        if lt.submission_correct is not None or (lt.status or '').lower() in ('submitted', 'graded'):
-            type_buckets[lt_type]['count_total'] += 1
-            if lt.submission_correct is not None:
-                type_buckets[lt_type]['count_graded'] += 1
-                type_buckets[lt_type]['pct_values'].append(100.0 if lt.submission_correct else 0.0)
+        is_done, is_checked, is_correct = _lesson_task_state(lt)
+        cw_lt_total += 1
+        if is_done:
+            cw_lt_done += 1
+        if is_checked:
+            cw_lt_checked += 1
+            if is_correct:
+                cw_lt_correct += 1
 
     work_types_summary = []
-    all_pct_values = []
     for wt in WORK_TYPES:
         b = type_buckets[wt]
-        vals = b['pct_values']
-        avg_v = round(sum(vals) / len(vals), 1) if vals else 0.0
-        b['avg_pct'] = avg_v
-        b['has_data'] = len(vals) > 0
-        if vals:
-            all_pct_values.extend(vals)
-        work_types_summary.append({
-            'key': wt,
-            'label': b['label'],
-            'label_long': b['label_long'],
-            'count_total': b['count_total'],
-            'count_graded': b['count_graded'],
-            'avg_pct': avg_v,
-            'has_data': b['has_data'],
-        })
+        if wt == 'classwork' and cw_lt_total > 0:
+            # Show classroom tasks honestly: checked accuracy when available, else completion %
+            total_cw = cw_lt_total + b['count_total']
+            done_cw = cw_lt_done + b['count_done']
+            checked_cw = cw_lt_checked + b['count_graded']
+            if cw_lt_checked > 0:
+                cw_pct_vals = b['pct_values'] + [100.0 if i < cw_lt_correct else 0.0 for i in range(cw_lt_checked)]
+                avg_v = round(sum(cw_pct_vals) / len(cw_pct_vals), 1)
+                has_data = True
+                metric_mode = 'accuracy'
+                subtext = f'Верно: {cw_lt_correct}/{cw_lt_checked} · Сдано: {done_cw}/{total_cw}'
+                formula = 'Доля верных ответов среди проверенных классных заданий в комнате урока (LessonTasks).'
+            else:
+                avg_v = round((done_cw / total_cw) * 100, 1) if total_cw > 0 else 0.0
+                has_data = done_cw > 0
+                metric_mode = 'completion'
+                subtext = f'Выполнено: {done_cw}/{total_cw}' + (' · ждут проверки' if done_cw > 0 else '')
+                formula = 'Процент классных заданий (LessonTasks) с внесённым ответом/решением из всех выданных на уроках.'
+            work_types_summary.append({
+                'key': wt,
+                'label': b['label'],
+                'label_long': b['label_long'],
+                'count_total': total_cw,
+                'count_graded': checked_cw,
+                'count_done': done_cw,
+                'avg_pct': avg_v,
+                'has_data': has_data,
+                'metric_mode': metric_mode,
+                'subtext': subtext,
+                'formula': formula,
+            })
+        else:
+            vals = b['pct_values']
+            avg_v = round(sum(vals) / len(vals), 1) if vals else 0.0
+            has_data = len(vals) > 0
+            subtext = f'Проверено: {b["count_graded"]} из {b["count_total"]}' if b['count_total'] > 0 else 'Работ не выдавалось'
+            work_types_summary.append({
+                'key': wt,
+                'label': b['label'],
+                'label_long': b['label_long'],
+                'count_total': b['count_total'],
+                'count_graded': b['count_graded'],
+                'count_done': b['count_done'],
+                'avg_pct': avg_v,
+                'has_data': has_data,
+                'metric_mode': 'accuracy',
+                'subtext': subtext,
+                'formula': f'Средний % по проверенным работам типа «{b["label_long"]}» (без архивных и отозванных).',
+            })
 
-    # Overall average score
+    # Overall average score (strictly from graded Submissions in the same filtered dataset)
     graded_subs = [s for s in submissions if s.status == 'GRADED' and s.percentage is not None]
     submitted_subs = [s for s in submissions if s.status in {'GRADED', 'SUBMITTED', 'NEEDS_MANUAL_REVIEW'}]
-    if graded_subs:
-        avg_score = round(sum(float(s.percentage) for s in graded_subs) / len(graded_subs), 1)
-    elif all_pct_values:
-        avg_score = round(sum(all_pct_values) / len(all_pct_values), 1)
-    else:
-        avg_score = 0.0
+    avg_score = round(sum(float(s.percentage) for s in graded_subs) / len(graded_subs), 1) if graded_subs else 0.0
 
-    # Homework on-time % & overdue debtors (SORT BEFORE LIMIT!)
+    # Homework on-time % (explicit counts: on_time vs late vs currently overdue)
+    hw_submitted = [
+        s for s in submitted_subs
+        if _normalize_work_type(getattr(s.assignment, 'assignment_type', None)) == 'homework'
+    ]
+    basis_for_ontime = hw_submitted if hw_submitted else submitted_subs
+    on_time_cnt = sum(1 for s in basis_for_ontime if not getattr(s, 'is_late', False))
+    late_cnt = len(basis_for_ontime) - on_time_cnt
+    hw_on_time_pct = round((on_time_cnt / len(basis_for_ontime)) * 100, 1) if basis_for_ontime else 0.0
+
+    # Overdue right now (open past-deadline submissions)
     overdue_by_student: dict[int, int] = defaultdict(int)
     for s in all_student_submissions_for_overdue:
         deadline_aware = _to_utc_aware(getattr(s.assignment, 'deadline', None))
         if deadline_aware and deadline_aware < now_utc and s.status in {'ASSIGNED', 'IN_PROGRESS', 'RETURNED'}:
             overdue_by_student[int(s.student_id)] += 1
-
-    if submitted_subs:
-        on_time_cnt = sum(1 for s in submitted_subs if not getattr(s, 'is_late', False))
-        hw_on_time_pct = round((on_time_cnt / len(submitted_subs)) * 100, 1)
-    else:
-        hw_on_time_pct = 0.0
+    current_overdue_total = sum(overdue_by_student.values())
 
     debtors = []
     for sid in selected_ids:
@@ -617,9 +710,9 @@ def build_analytics_360(
     debtors.sort(key=lambda d: (-d['overdue_count'], d['name']))
     debtors_top = debtors[:10]
 
-    # ---- Task Number Matrix (REAL sources: Answers + LessonTasks + AnalyticsEvent) ----
+    # ---- Task Number Matrix (Answers + LessonTasks + AnalyticsEvent) ----
     matrix_map: dict[int, dict[str, Any]] = {}
-    seen_answer_event_keys: set[tuple[int, int]] = set()  # avoid double counting Answer + AnalyticsEvent for same answer_id
+    seen_answer_event_keys: set[tuple[int, int]] = set()
 
     def _touch_num(num: int, is_correct: bool, wt: str | None, ts: Any) -> None:
         if num <= 0 or num > 100:
@@ -645,7 +738,6 @@ def build_analytics_360(
         if aware_ts and (entry['last_seen'] is None or aware_ts > entry['last_seen']):
             entry['last_seen'] = aware_ts
 
-    # 1) Answers (most accurate per work type)
     for ans in answers:
         if ans.is_correct is None:
             continue
@@ -661,9 +753,9 @@ def build_analytics_360(
         _touch_num(num, bool(ans.is_correct), wt, ans.reviewed_at or ans.updated_at or ans.created_at)
         seen_answer_event_keys.add((int(ans.answer_id), num))
 
-    # 2) LessonTasks (classroom & legacy lesson homework)
     for lt in lesson_tasks:
-        if lt.submission_correct is None:
+        is_done, is_checked, is_correct = _lesson_task_state(lt)
+        if not is_checked:
             continue
         task_obj = lt.task
         num = int(getattr(task_obj, 'task_number', 0) or 0) if task_obj else 0
@@ -672,9 +764,8 @@ def build_analytics_360(
         wt = _normalize_work_type(lt.assignment_type or 'homework')
         if wt_filter != 'all' and wt != wt_filter:
             continue
-        _touch_num(num, bool(lt.submission_correct), wt, lt.date_assigned)
+        _touch_num(num, is_correct, wt, lt.date_assigned)
 
-    # 3) AnalyticsEvent (only trainer/unlinked events not already counted via Answer)
     if wt_filter == 'all':
         for ev in events:
             if ev.answer_id is not None and ev.task_type is not None:
@@ -690,8 +781,7 @@ def build_analytics_360(
     strong_topics = []
     for num in sorted(matrix_map.keys()):
         e = matrix_map[num]
-        total = e['total']
-        correct = e['correct']
+        total, correct = e['total'], e['correct']
         pct = round((correct / total) * 100, 1) if total > 0 else 0.0
         if pct >= 75:
             status_key, status_label = 'strong', 'Сильно'
@@ -722,7 +812,8 @@ def build_analytics_360(
             'rematch_due': rematch_due_by_num.get(num, 0),
         }
         task_matrix.append(row_item)
-        if status_key == 'gap' or pct < 60:
+        # Transparent rule: problem = success < 65% with >= 2 attempts (or < 50% with 1 attempt)
+        if (total >= 2 and pct < 65) or (total == 1 and pct < 50):
             problem_topics.append(row_item)
         elif status_key == 'strong':
             strong_topics.append(row_item)
@@ -730,7 +821,7 @@ def build_analytics_360(
     problem_topics.sort(key=lambda r: (r['pct'], -r['total']))
     strong_topics.sort(key=lambda r: (-r['pct'], -r['total']))
 
-    # ---- Checkpoints (StudentDiagnosticCheckpoints + links) ----
+    # ---- Checkpoints ----
     checkpoints = []
     if selected_ids:
         cp_rows = (
@@ -748,9 +839,8 @@ def build_analytics_360(
         for cp in cp_rows:
             if not _in_range(cp.created_at, start_utc, end_utc):
                 continue
-            links_out = []
-            for lk in (cp.links or []):
-                links_out.append({
+            links_out = [
+                {
                     'id': lk.id,
                     'assignment_id': lk.assignment_id,
                     'assignment_title': lk.assignment.title if lk.assignment else None,
@@ -758,10 +848,14 @@ def build_analytics_360(
                     'lesson_id': lk.lesson_id,
                     'gradebook_entry_id': lk.gradebook_entry_id,
                     'task_number': lk.task_number,
-                })
-            pct_val = None
-            if cp.score_value is not None and cp.max_score and float(cp.max_score) > 0:
-                pct_val = round((float(cp.score_value) / float(cp.max_score)) * 100, 1)
+                }
+                for lk in (cp.links or [])
+            ]
+            pct_val = (
+                round((float(cp.score_value) / float(cp.max_score)) * 100, 1)
+                if cp.score_value is not None and cp.max_score and float(cp.max_score) > 0
+                else None
+            )
             checkpoints.append({
                 'checkpoint_id': cp.checkpoint_id,
                 'student_id': cp.student_id,
@@ -782,25 +876,32 @@ def build_analytics_360(
                 'created_by_name': (cp.created_by.full_name or cp.created_by.username) if cp.created_by else 'Система',
                 'can_edit': bool(admin or cp.created_by_user_id == actor.id),
                 'created_at': _format_local_dt(cp.created_at, tz_name),
-                'created_date_iso': (_to_utc_aware(cp.created_at).astimezone(ZoneInfo(tz_name)).date().isoformat()
-                                     if _to_utc_aware(cp.created_at) else ''),
+                'created_date_iso': (
+                    _to_utc_aware(cp.created_at).astimezone(ZoneInfo(tz_name)).date().isoformat()
+                    if _to_utc_aware(cp.created_at) else ''
+                ),
                 'links': links_out,
                 'has_gradebook': any(l.get('gradebook_entry_id') for l in links_out),
             })
 
-    # ---- Dynamics Timeline (for SVG chart) ----
+    # ---- Dynamics Timeline (with rich tooltip payload!) ----
     timeline_points = []
     for s in graded_subs:
         ts = _to_utc_aware(s.graded_at or s.submitted_at or s.created_at)
         if not ts:
             continue
+        atype = _normalize_work_type(getattr(s.assignment, 'assignment_type', None)) or 'homework'
         timeline_points.append({
             'ts': ts.isoformat(),
             'date_label': _format_local_dt(ts, tz_name, '%d.%m'),
             'full_date': _format_local_dt(ts, tz_name, '%d.%m.%Y'),
             'val': round(float(s.percentage or 0), 1),
-            'kind': _normalize_work_type(getattr(s.assignment, 'assignment_type', None)) or 'homework',
+            'score': s.total_score,
+            'max_score': s.max_score,
+            'kind': atype,
+            'kind_label': WORK_TYPE_LABELS_LONG.get(atype, atype),
             'title': s.assignment.title if s.assignment else 'Работа',
+            'student_name': s.student.name if s.student else '',
         })
     for cp in checkpoints:
         if cp['pct'] is not None and cp['created_date_iso']:
@@ -814,12 +915,16 @@ def build_analytics_360(
                     'date_label': cp_dt.strftime('%d.%m'),
                     'full_date': cp['created_at'],
                     'val': cp['pct'],
+                    'score': cp['score_value'],
+                    'max_score': cp['max_score'],
                     'kind': 'checkpoint',
+                    'kind_label': 'Контрольная точка',
                     'title': cp['title'],
+                    'student_name': cp['student_name'],
                 })
     timeline_points.sort(key=lambda p: p['ts'])
 
-    # ---- Per-Student Summary Table ----
+    # ---- Per-Student Summary Table (IDENTICAL counts to submissions!) ----
     subs_by_student: dict[int, list[Submission]] = defaultdict(list)
     for s in submissions:
         subs_by_student[int(s.student_id)].append(s)
@@ -855,10 +960,12 @@ def build_analytics_360(
             'target_score': st.target_score,
         })
 
-    # ---- Lesson History & Reschedules ----
+    # ---- Full Lesson History (with REAL LessonOutcome + Lessons.notes + review_summaries + classwork tasks!) ----
     lesson_history = []
+    lesson_notes_feed = []
     for l in lessons[:200]:
-        st = l.student or students_by_id.get(int(l.student_id)) if l.student_id else None
+        st = l.student or (students_by_id.get(int(l.student_id)) if l.student_id else None)
+        st_name = st.name if st else 'Ученик'
         evs = reschedule_events_by_lesson.get(int(l.lesson_id), [])
         ev_payload = [
             {
@@ -870,16 +977,76 @@ def build_analytics_360(
             }
             for ev in evs
         ]
+
         l_tasks = lesson_tasks_by_lesson.get(int(l.lesson_id), [])
-        cw_tasks = [t for t in l_tasks if (t.assignment_type or 'homework') == 'classwork']
-        cw_done = sum(1 for t in cw_tasks if t.submission_correct is not None or (t.status or '').lower() in ('submitted', 'graded'))
-        cw_correct = sum(1 for t in cw_tasks if t.submission_correct is True)
+        cw_items = []
+        cw_total = cw_done = cw_checked = cw_correct = 0
+        for lt in l_tasks:
+            lt_type = _normalize_work_type(lt.assignment_type or 'homework')
+            if lt_type != 'classwork':
+                continue
+            is_done, is_checked, is_correct = _lesson_task_state(lt)
+            cw_total += 1
+            if is_done:
+                cw_done += 1
+            if is_checked:
+                cw_checked += 1
+                if is_correct:
+                    cw_correct += 1
+            t_obj = lt.task
+            cw_items.append({
+                'lesson_task_id': lt.lesson_task_id,
+                'task_id': lt.task_id,
+                'task_number': int(t_obj.task_number) if t_obj and t_obj.task_number else None,
+                'status': (lt.status or 'pending').lower(),
+                'is_done': is_done,
+                'is_checked': is_checked,
+                'is_correct': is_correct if is_checked else None,
+                'has_answer': bool((lt.student_answer or '').strip() or (lt.student_submission or '').strip()),
+                'teacher_comment': lt.teacher_comment or '',
+            })
+
+        cw_label = _format_classwork_label(cw_total, cw_done, cw_checked, cw_correct)
+
         out_obj = outcomes_by_lesson.get(int(l.lesson_id))
-        outcome_text = ''
-        if out_obj:
-            outcome_text = getattr(out_obj, 'summary', None) or getattr(out_obj, 'homework_plan', None) or getattr(out_obj, 'notes', None) or ''
-        st_name = st.name if st else 'Ученик'
-        lesson_history.append({
+        covered_list = _covered_to_text(getattr(out_obj, 'covered', None)) if out_obj else []
+        mastery_raw = (getattr(out_obj, 'mastery', None) or '').strip().lower() if out_obj else ''
+        outcome_teacher_note = (getattr(out_obj, 'teacher_note', None) or '').strip() if out_obj else ''
+        next_action = (getattr(out_obj, 'next_action', None) or '').strip() if out_obj else ''
+        comp_score = getattr(out_obj, 'comprehension_score', None) if out_obj else None
+        indep_level = (getattr(out_obj, 'independence_level', None) or '').strip() if out_obj else ''
+        pacing = (getattr(out_obj, 'pacing', None) or '').strip() if out_obj else ''
+        hw_assigned = bool(getattr(out_obj, 'homework_assigned', False)) if out_obj else False
+
+        lesson_notes = (l.notes or '').strip()
+        hw_result_notes = (l.homework_result_notes or '').strip()
+        hw_text = (l.homework or '').strip()
+        hw_status = (l.homework_status or '').strip()
+        hw_pct = l.homework_result_percent
+        review_sum_text = _review_summary_text(l.review_summaries)
+        lesson_fc = family_comments_by_lesson.get(int(l.lesson_id), [])
+
+        has_outcome = bool(
+            out_obj and (covered_list or outcome_teacher_note or mastery_raw or next_action or comp_score)
+        ) or bool(lesson_notes or hw_result_notes or review_sum_text)
+
+        # Crisp 1-2 line preview for table cell
+        preview_parts = []
+        if covered_list:
+            preview_parts.append('Пройдено: ' + ', '.join(covered_list[:3]))
+        if outcome_teacher_note:
+            preview_parts.append(outcome_teacher_note[:160])
+        elif lesson_notes:
+            preview_parts.append(lesson_notes[:160])
+        if hw_result_notes:
+            preview_parts.append('ДЗ: ' + hw_result_notes[:120])
+        elif review_sum_text:
+            preview_parts.append(review_sum_text[:120])
+        elif hw_pct is not None:
+            preview_parts.append(f'ДЗ на уроке: {hw_pct}%')
+        outcome_preview = ' · '.join(preview_parts)
+
+        lesson_entry = {
             'lesson_id': l.lesson_id,
             'student_id': l.student_id,
             'student_name': st_name,
@@ -890,14 +1057,53 @@ def build_analytics_360(
             'is_rescheduled': bool(evs or getattr(l, 'is_rescheduled', False)),
             'reschedule_count': len(evs) if evs else (1 if getattr(l, 'is_rescheduled', False) else 0),
             'reschedule_events': ev_payload,
-            'classwork_total': len(cw_tasks),
+            'classwork_total': cw_total,
             'classwork_done': cw_done,
+            'classwork_checked': cw_checked,
             'classwork_correct': cw_correct,
-            'outcome_summary': outcome_text,
-            'teacher_note_private': l.notes or '',
-        })
+            'classwork_label': cw_label,
+            'classwork_items': cw_items,
+            'has_outcome': has_outcome,
+            'outcome_preview': outcome_preview,
+            'outcome_detail': {
+                'covered': covered_list,
+                'covered_text': ', '.join(covered_list),
+                'mastery': mastery_raw,
+                'mastery_label': MASTERY_LABELS.get(mastery_raw, mastery_raw) if mastery_raw else '',
+                'comprehension_score': comp_score,
+                'independence_level': indep_level,
+                'pacing': pacing,
+                'next_action': next_action,
+                'homework_assigned': hw_assigned,
+                'teacher_note': outcome_teacher_note,
+                'lesson_notes': lesson_notes,
+                'homework': hw_text,
+                'homework_status': hw_status if hw_status and hw_status != 'not_assigned' else '',
+                'homework_result_percent': hw_pct,
+                'homework_result_notes': hw_result_notes,
+                'review_summary_text': review_sum_text,
+                'family_comments': lesson_fc,
+            },
+        }
+        lesson_history.append(lesson_entry)
 
-    # ---- Dossier: Private Teacher Notes + Family Comments + Works Registry ----
+        if has_outcome:
+            lesson_notes_feed.append({
+                'lesson_id': l.lesson_id,
+                'student_id': l.student_id,
+                'student_name': st_name,
+                'date_formatted': lesson_entry['date_formatted'],
+                'topic': lesson_entry['topic'],
+                'covered_text': ', '.join(covered_list),
+                'mastery_label': MASTERY_LABELS.get(mastery_raw, mastery_raw) if mastery_raw else '',
+                'comprehension_score': comp_score,
+                'teacher_note': outcome_teacher_note,
+                'lesson_notes': lesson_notes,
+                'hw_result_notes': hw_result_notes,
+                'review_summary_text': review_sum_text,
+            })
+
+    # ---- 360° Dossier: TeacherStudentNote + historical Student.notes + lesson feed + student card ----
     private_notes = []
     if selected_ids:
         try:
@@ -909,18 +1115,66 @@ def build_analytics_360(
             if not admin:
                 nq = nq.filter(TeacherStudentNote.teacher_id == actor.id)
             for n in nq.order_by(TeacherStudentNote.updated_at.desc(), TeacherStudentNote.id.desc()).limit(100).all():
-                private_notes.append({
-                    'id': n.id,
-                    'student_id': n.student_id,
-                    'student_name': n.student.name if n.student else f'Ученик #{n.student_id}',
-                    'body': n.notes or '',
-                    'updated_at': _format_local_dt(n.updated_at, tz_name),
-                })
+                if (n.notes or '').strip():
+                    private_notes.append({
+                        'id': n.id,
+                        'source': 'teacher_note',
+                        'source_label': 'Рабочая заметка',
+                        'student_id': n.student_id,
+                        'student_name': n.student.name if n.student else f'Ученик #{n.student_id}',
+                        'body': n.notes.strip(),
+                        'updated_at': _format_local_dt(n.updated_at, tz_name),
+                    })
         except Exception as exc:
             logger.warning('Failed to load TeacherStudentNote: %s', exc)
 
-    family_comments = _get_family_comments_for_students(selected_ids, tz_name)
+        # Include historical Students.notes so existing notes are NEVER hidden!
+        for sid in selected_ids:
+            st = students_by_id.get(sid)
+            if st and (st.notes or '').strip():
+                private_notes.append({
+                    'id': f'legacy-{sid}',
+                    'source': 'student_notes',
+                    'source_label': 'Заметка из карточки ученика',
+                    'student_id': sid,
+                    'student_name': st.name or f'Ученик #{sid}',
+                    'body': st.notes.strip(),
+                    'updated_at': _format_local_dt(st.updated_at, tz_name),
+                })
 
+    # Single-student rich context card
+    single_student_payload = None
+    if single_student:
+        u_obj = getattr(single_student, 'user', None)
+        prof = profiles_by_uid.get(int(single_student.user_id)) if single_student.user_id else None
+        if prof and prof.telegram_chat_id:
+            tg_state, tg_label = 'linked', 'Telegram привязан'
+        elif prof and prof.telegram_id:
+            tg_state, tg_label = 'pending', 'Указан без бота'
+        else:
+            tg_state, tg_label = 'none', 'Telegram не привязан'
+        av_url, initials = _avatar_meta(single_student)
+        single_student_payload = {
+            'student_id': int(single_student.student_id),
+            'name': single_student.name or (u_obj.full_name if u_obj else f'Ученик #{single_student.student_id}'),
+            'avatar_url': av_url,
+            'initials': initials,
+            'target_score': single_student.target_score,
+            'diagnostic_level': single_student.diagnostic_level,
+            'lessons_balance': int(single_student.lessons_balance or 0),
+            'school_class': single_student.school_class,
+            'programming_language': single_student.programming_language,
+            'goal_text': single_student.goal_text or '',
+            'group_names': student_group_names.get(int(single_student.student_id), []),
+            'tg_state': tg_state,
+            'tg_label': tg_label,
+            'profile_url': f'/student/{single_student.student_id}/info',
+            'schedule_url': f'/schedule?student_id={single_student.student_id}',
+            'assign_url': f'/assignments/create?student_id={single_student.student_id}',
+            'gradebook_url': f'/student/{single_student.student_id}/gradebook',
+        }
+
+    # Works registry (sorted newest first, same dataset as KPI!)
     works_registry = []
     for s in sorted(
         submissions,
@@ -946,16 +1200,12 @@ def build_analytics_360(
             'review_url': f'/submissions/{s.submission_id}/grade',
         })
 
-    # Available assignments & courses for Checkpoint modal dropdowns
     available_assignments = []
     if selected_ids:
         aq = (
             Assignment.query
             .join(Submission, Submission.assignment_id == Assignment.assignment_id)
-            .filter(
-                Submission.student_id.in_(selected_ids),
-                Assignment.is_active.is_(True),
-            )
+            .filter(Submission.student_id.in_(selected_ids), Assignment.is_active.is_(True))
             .distinct()
             .order_by(Assignment.created_at.desc())
             .limit(80)
@@ -975,7 +1225,6 @@ def build_analytics_360(
         for c in Course.query.filter_by(is_active=True).order_by(Course.title.asc()).limit(50).all()
     ]
 
-    # Catalog for selectors
     catalog_students = []
     for st in all_students:
         av_url, initials = _avatar_meta(st)
@@ -998,18 +1247,32 @@ def build_analytics_360(
         for g in groups
     ]
 
+    problem_labels_str = ', '.join(t['label'] for t in problem_topics[:6]) if problem_topics else 'нет'
+    kpi_explanations = {
+        'attendance': {
+            'formula': 'Проведено / (Проведено + Отменено + Пропуски) × 100%',
+            'breakdown': f'Проведено: {lessons_completed} из {finished_total} · Отменено: {lessons_cancelled + lessons_missed} · Перенесено: {rescheduled_lessons_count}',
+        },
+        'avg_score': {
+            'formula': 'Среднее значение % по проверенным работам (GRADED) за выбранный период. Исключены архивные работы и отозванные сдачи.',
+            'breakdown': f'Проверено: {len(graded_subs)} из {len(submissions)} работ в выборке',
+        },
+        'hw_on_time': {
+            'formula': 'Сдано до дедлайна / Все сданные ДЗ за период × 100%. Текущие просрочки считаются отдельно по открытым работам.',
+            'breakdown': f'{on_time_cnt} из {len(basis_for_ontime)} до дедлайна · с опозданием: {late_cnt} · сейчас просрочено: {current_overdue_total}',
+        },
+        'problem_topics': {
+            'formula': 'Номера экзамена с успехом < 65% (при ≥ 2 попытках) или < 50% (при 1 попытке). Источники: Answers, проверенные LessonTasks и analytics_events.',
+            'breakdown': f'Слабые номера: {problem_labels_str}',
+        },
+    }
+
     return {
         'mode': norm_mode,
         'selected_group_id': selected_group_id,
         'selected_student_ids': selected_ids,
         'is_single_student': is_single_student,
-        'single_student': {
-            'student_id': int(single_student.student_id),
-            'name': single_student.name,
-            'target_score': single_student.target_score,
-            'diagnostic_level': single_student.diagnostic_level,
-            'group_names': student_group_names.get(int(single_student.student_id), []),
-        } if single_student else None,
+        'single_student': single_student_payload,
         'period': period_key,
         'date_from': date_from_str,
         'date_to': date_to_str,
@@ -1018,10 +1281,18 @@ def build_analytics_360(
         'kpi': {
             'selected_students_count': len(selected_ids),
             'avg_score': avg_score,
+            'graded_works_count': len(graded_subs),
+            'total_works_count': len(submissions),
             'hw_on_time_pct': hw_on_time_pct,
+            'hw_on_time_count': on_time_cnt,
+            'hw_late_count': late_cnt,
+            'hw_submitted_basis_count': len(basis_for_ontime),
+            'current_overdue_total': current_overdue_total,
             'problem_topics_count': len(problem_topics),
+            'problem_labels': [t['label'] for t in problem_topics[:8]],
             'attendance_pct': attendance_pct,
             'lessons_completed': lessons_completed,
+            'lessons_finished_total': finished_total,
             'lessons_planned': lessons_planned,
             'lessons_cancelled': lessons_cancelled,
             'lessons_missed': lessons_missed,
@@ -1029,16 +1300,22 @@ def build_analytics_360(
             'lessons_rescheduled': rescheduled_lessons_count,
             'reschedule_events_total': reschedule_events_total,
             'debtors_count': len(debtors),
+            'classwork_total': cw_lt_total,
+            'classwork_done': cw_lt_done,
+            'classwork_checked': cw_lt_checked,
+            'classwork_correct': cw_lt_correct,
         },
+        'kpi_explanations': kpi_explanations,
         'work_types_summary': work_types_summary,
         'timeline': timeline_points,
         'students_table': students_table,
         'debtors': debtors_top,
         'task_matrix': task_matrix,
-        'problem_topics': problem_topics[:12],
+        'problem_topics': problem_topics[:16],
         'strong_topics': strong_topics[:8],
         'checkpoints': checkpoints,
         'lesson_history': lesson_history,
+        'lesson_notes_feed': lesson_notes_feed[:50],
         'private_notes': private_notes,
         'family_comments': family_comments,
         'works_registry': works_registry,
@@ -1060,7 +1337,7 @@ def build_parent_report(
     date_to: str | None = None,
     work_type_filter: str | None = None,
 ) -> dict[str, Any]:
-    """Generate family-safe report payload. NEVER includes private teacher notes or Lesson.notes."""
+    """Family-safe report. NEVER includes private notes, Student.notes, Lesson.notes, or LessonOutcome.teacher_note."""
     data = build_analytics_360(
         actor,
         mode='custom',
@@ -1086,17 +1363,18 @@ def build_parent_report(
         f"Отчёт по обучению: {', '.join(names) or 'ученик'}",
         f"Период: {period_text}",
         '',
-        f"Посещаемость: {kpi['attendance_pct']}%",
-        f"Уроки: проведено {kpi['lessons_completed']}, перенесено {kpi['lessons_rescheduled']}, отменено {kpi['lessons_cancelled']}",
-        f"Средний результат: {kpi['avg_score']}% | Сдача ДЗ в срок: {kpi['hw_on_time_pct']}%",
+        f"Посещаемость: {kpi['attendance_pct']}% (проведено {kpi['lessons_completed']} из {kpi['lessons_finished_total']})",
+        f"Перенесено уроков: {kpi['lessons_rescheduled']} | Отменено: {kpi['lessons_cancelled']}",
+        f"Средний результат по проверенным работам: {kpi['avg_score']}% ({kpi['graded_works_count']} из {kpi['total_works_count']})",
+        f"Сдача ДЗ в срок: {kpi['hw_on_time_pct']}% ({kpi['hw_on_time_count']} из {kpi['hw_submitted_basis_count']} до дедлайна)",
         '',
         'Результаты по типам работ:',
     ]
     for wt in data['work_types_summary']:
-        if wt['count_graded'] > 0:
-            lines.append(f"• {wt['label_long']}: {wt['avg_pct']}% ({wt['count_graded']} пров.)")
+        if wt['has_data']:
+            lines.append(f"• {wt['label_long']}: {wt['avg_pct']}% ({wt['subtext']})")
         elif wt['count_total'] > 0:
-            lines.append(f"• {wt['label_long']}: {wt['count_total']} в работе")
+            lines.append(f"• {wt['label_long']}: {wt['subtext']}")
 
     if data['strong_topics']:
         lines.append('')
@@ -1115,7 +1393,6 @@ def build_parent_report(
                 score_part = f" — {cp['grade_text']}"
             lines.append(f"• {cp['title']} ({cp['created_at']}){score_part}")
 
-    # Strictly public-only fields! No private_notes, no teacher_note_private!
     return {
         'title': f"Отчёт для родителя: {', '.join(names) or 'Выборка'}",
         'period_label': period_text,
@@ -1167,9 +1444,9 @@ def render_parent_report_csv(report: dict[str, Any]) -> str:
             s.get('overdue_count', 0),
         ])
     writer.writerow([])
-    writer.writerow(['Тип работы', 'Средний %', 'Проверено', 'Всего'])
+    writer.writerow(['Тип работы', 'Значение %', 'Расшифровка'])
     for wt in report.get('work_types_summary', []):
-        writer.writerow([wt.get('label_long', ''), wt.get('avg_pct', ''), wt.get('count_graded', 0), wt.get('count_total', 0)])
+        writer.writerow([wt.get('label_long', ''), wt.get('avg_pct', ''), wt.get('subtext', '')])
     writer.writerow([])
     writer.writerow(['Контрольная точка', 'Ученик', 'Дата', 'Балл', 'Макс', 'Оценка', 'Прогноз'])
     for cp in report.get('checkpoints', []):

@@ -1,4 +1,4 @@
-/* BooStudy Analytics Center 360° (v3.50.0) — async client controller */
+/* BooStudy Analytics Center 360° (v3.50.1) — async client, Lesson Drawer, interactive SVG tooltips & BooModalScrollLock */
 (function () {
   'use strict';
 
@@ -13,6 +13,22 @@
     return;
   }
 
+  const PERIOD_LABELS = {
+    '7d': '7 дней',
+    '30d': '30 дней',
+    'month': 'Текущий месяц',
+    'year': 'Учебный год',
+    'all': 'Всё время',
+    'custom': 'Свой диапазон',
+  };
+  const WT_LABELS = {
+    'all': 'Все работы',
+    'classwork': 'Классные',
+    'homework': 'ДЗ',
+    'test': 'Контрольные',
+    'exam': 'Пробники',
+  };
+
   const state = {
     mode: data.mode || 'all',
     groupId: data.selected_group_id || null,
@@ -22,10 +38,15 @@
     dateTo: data.date_to || '',
     workType: data.work_type || 'all',
     activeTab: 'summary',
+    matrixFilter: 'all',
+    lessonsFilter: 'all',
+    lessonsSearch: '',
     studentSearch: '',
     editingCheckpointId: null,
     pendingDeleteCheckpointId: null,
+    activeLessonId: null,
     lastParentReport: null,
+    openOverlays: new Set(),
   };
 
   const shell = document.getElementById('a360-shell');
@@ -54,26 +75,43 @@
     setTimeout(() => el.remove(), 3400);
   }
 
-  function avatarHtml(avatarUrl, initials, name) {
+  function avatarHtml(avatarUrl, initials, name, extraClass) {
+    const cls = extraClass ? (' ' + extraClass) : '';
     const safeInit = esc(initials || 'У');
     if (avatarUrl) {
       return (
-        '<img class="a360-avatar" src="' + esc(avatarUrl) + '" alt="' + esc(name || 'Ученик') + '" ' +
-        'onerror="this.replaceWith(Object.assign(document.createElement(\'span\'),{className:\'a360-avatar-fallback\',textContent:\'' + safeInit.replace(/'/g, '') + '\'}))">'
+        '<img class="a360-avatar' + cls + '" src="' + esc(avatarUrl) + '" alt="' + esc(name || 'Ученик') + '" ' +
+        'onerror="this.replaceWith(Object.assign(document.createElement(\'span\'),{className:\'a360-avatar-fallback' + cls + '\',textContent:\'' + safeInit.replace(/'/g, '') + '\'}))">'
       );
     }
-    return '<span class="a360-avatar-fallback" aria-hidden="true">' + safeInit + '</span>';
+    return '<span class="a360-avatar-fallback' + cls + '" aria-hidden="true">' + safeInit + '</span>';
+  }
+
+  function openOverlay(id) {
+    const el = document.getElementById(id);
+    if (!el || state.openOverlays.has(id)) return;
+    el.classList.add('is-open');
+    state.openOverlays.add(id);
+    if (window.BooModalScrollLock) window.BooModalScrollLock.lock();
+  }
+
+  function closeOverlay(id) {
+    const el = document.getElementById(id);
+    if (!el || !state.openOverlays.has(id)) return;
+    el.classList.remove('is-open');
+    state.openOverlays.delete(id);
+    if (window.BooModalScrollLock) window.BooModalScrollLock.unlock();
+  }
+
+  function closeAllOverlays() {
+    Array.from(state.openOverlays).forEach((id) => closeOverlay(id));
   }
 
   function buildQueryParams() {
     const p = new URLSearchParams();
     p.set('mode', state.mode);
-    if (state.mode === 'group' && state.groupId) {
-      p.set('group_id', String(state.groupId));
-    }
-    if (state.mode === 'custom' && state.studentIds.length > 0) {
-      p.set('student_ids', state.studentIds.join(','));
-    }
+    if (state.mode === 'group' && state.groupId) p.set('group_id', String(state.groupId));
+    if (state.mode === 'custom' && state.studentIds.length > 0) p.set('student_ids', state.studentIds.join(','));
     p.set('period', state.period);
     if (state.period === 'custom') {
       if (state.dateFrom) p.set('date_from', state.dateFrom);
@@ -87,8 +125,7 @@
     if (!shell) return;
     shell.classList.add('is-loading');
     try {
-      const qs = buildQueryParams().toString();
-      const resp = await fetch('/api/teacher/analytics/360?' + qs, {
+      const resp = await fetch('/api/teacher/analytics/360?' + buildQueryParams().toString(), {
         headers: { 'Accept': 'application/json' },
         credentials: 'same-origin',
       });
@@ -106,6 +143,9 @@
       state.dateTo = data.date_to || '';
       state.workType = data.work_type || 'all';
       renderAll();
+      if (state.activeLessonId && state.openOverlays.has('a360-lesson-drawer')) {
+        renderLessonDrawerContent(state.activeLessonId);
+      }
     } catch (err) {
       toast('Ошибка сети при загрузке аналитики', 'error');
     } finally {
@@ -117,12 +157,17 @@
     document.querySelectorAll('[data-mode-btn]').forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.modeBtn === state.mode);
     });
-    document.querySelectorAll('[data-period-btn]').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.dataset.periodBtn === state.period);
+    document.querySelectorAll('[data-period-opt]').forEach((btn) => {
+      btn.classList.toggle('is-selected', btn.dataset.periodOpt === state.period);
     });
-    document.querySelectorAll('[data-wt-btn]').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.dataset.wtBtn === state.workType);
+    document.querySelectorAll('[data-wt-opt]').forEach((btn) => {
+      btn.classList.toggle('is-selected', btn.dataset.wtOpt === state.workType);
     });
+
+    const pLbl = document.getElementById('a360-period-label');
+    if (pLbl) pLbl.textContent = PERIOD_LABELS[state.period] || state.period;
+    const wLbl = document.getElementById('a360-wt-label');
+    if (wLbl) wLbl.textContent = WT_LABELS[state.workType] || state.workType;
 
     const groupDd = document.getElementById('a360-group-dd');
     const studentDd = document.getElementById('a360-student-dd');
@@ -133,27 +178,67 @@
     if (customRange) customRange.style.display = state.period === 'custom' ? 'inline-flex' : 'none';
 
     const reportBtn = document.getElementById('a360-parent-report-btn');
-    if (reportBtn) {
-      reportBtn.disabled = state.studentIds.length === 0;
-    }
+    if (reportBtn) reportBtn.disabled = state.studentIds.length === 0;
 
     const subtitleEl = document.getElementById('a360-subtitle');
     if (subtitleEl) {
       if (data.is_single_student && data.single_student) {
-        subtitleEl.textContent = 'Режим 360° досье: ' + data.single_student.name +
-          (data.single_student.target_score ? ' · цель ' + data.single_student.target_score : '');
+        subtitleEl.textContent = '· ' + data.single_student.name;
       } else if (state.mode === 'group' && state.groupId) {
         const g = (data.catalog.groups || []).find((x) => x.group_id === Number(state.groupId));
-        subtitleEl.textContent = g ? ('Группа: ' + g.title + ' · ' + state.studentIds.length + ' акт. уч.') : 'Выборка по группе';
+        subtitleEl.textContent = g ? ('· ' + g.title + ' (' + state.studentIds.length + ' уч.)') : '';
       } else if (state.mode === 'custom') {
-        subtitleEl.textContent = 'Произвольная выборка: ' + state.studentIds.length + ' ученик(ов)';
+        subtitleEl.textContent = '· Выборка: ' + state.studentIds.length + ' уч.';
       } else {
-        subtitleEl.textContent = 'Все активные ученики: ' + (data.kpi.selected_students_count || 0);
+        subtitleEl.textContent = '· Все активные: ' + (data.kpi.selected_students_count || 0) + ' уч.';
       }
     }
 
     renderGroupDropdown();
     renderStudentDropdown();
+    renderStudentContextStrip();
+    renderTabCounts();
+  }
+
+  function renderStudentContextStrip() {
+    const strip = document.getElementById('a360-student-strip');
+    if (!strip) return;
+    const s = data.is_single_student ? data.single_student : null;
+    if (!s) {
+      strip.style.display = 'none';
+      return;
+    }
+    strip.style.display = 'flex';
+    const tgCls = s.tg_state === 'linked' ? 'a360-badge-strong' : s.tg_state === 'pending' ? 'a360-badge-working' : 'a360-badge-muted';
+    strip.innerHTML =
+      '<div class="a360-student-strip-main">' +
+      avatarHtml(s.avatar_url, s.initials, s.name, 'a360-avatar-lg') +
+      '<div>' +
+      '<div class="a360-student-strip-name">' + esc(s.name) + '</div>' +
+      '<div class="a360-student-strip-meta">' +
+      '<span>Баланс: <strong>' + s.lessons_balance + ' ур.</strong></span>' +
+      (s.target_score ? '<span>Цель: <strong>' + s.target_score + '</strong></span>' : '') +
+      (s.group_names && s.group_names.length ? '<span>' + esc(s.group_names.join(', ')) + '</span>' : '') +
+      '<span class="a360-badge ' + tgCls + '">' + esc(s.tg_label) + '</span>' +
+      '</div></div></div>' +
+      '<div class="a360-student-strip-actions">' +
+      '<a class="a360-btn a360-btn-sm" href="' + esc(s.profile_url) + '"><i class="ph ph-user"></i><span>Профиль</span></a>' +
+      '<a class="a360-btn a360-btn-sm" href="' + esc(s.schedule_url) + '"><i class="ph ph-calendar"></i><span>Расписание</span></a>' +
+      '<a class="a360-btn a360-btn-sm" href="' + esc(s.assign_url) + '"><i class="ph ph-plus-circle"></i><span>Выдать ДЗ</span></a>' +
+      '<button type="button" class="a360-btn a360-btn-sm" id="a360-reset-single-btn"><i class="ph ph-x"></i><span>К общему виду</span></button>' +
+      '</div>';
+    document.getElementById('a360-reset-single-btn')?.addEventListener('click', () => {
+      state.mode = 'all';
+      refreshData();
+    });
+  }
+
+  function renderTabCounts() {
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+    set('cnt-matrix', (data.task_matrix || []).length);
+    set('cnt-checkpoints', (data.checkpoints || []).length);
+    set('cnt-lessons', (data.lesson_history || []).length);
+    set('cnt-dossier', (data.private_notes || []).length + (data.lesson_notes_feed || []).length);
   }
 
   function renderGroupDropdown() {
@@ -161,22 +246,16 @@
     const list = document.getElementById('a360-group-dd-list');
     const groups = (data.catalog && data.catalog.groups) || [];
     const current = groups.find((g) => g.group_id === Number(state.groupId));
-    if (label) {
-      label.textContent = current ? current.title : (groups.length ? 'Выберите группу' : 'Нет активных групп');
-    }
+    if (label) label.textContent = current ? current.title : (groups.length ? 'Выберите группу' : 'Нет групп');
     if (!list) return;
     if (!groups.length) {
-      list.innerHTML = '<div class="a360-empty" style="padding:14px;">Нет групп с активными учениками</div>';
+      list.innerHTML = '<div class="a360-empty">Нет групп с активными учениками</div>';
       return;
     }
     list.innerHTML = groups.map((g) => {
       const sel = g.group_id === Number(state.groupId);
-      return (
-        '<button type="button" class="a360-dd-option' + (sel ? ' is-selected' : '') + '" data-select-group="' + g.group_id + '">' +
-        '<span>' + esc(g.title) + '</span>' +
-        '<span class="a360-dd-option-meta">' + g.students_count + ' уч.</span>' +
-        '</button>'
-      );
+      return '<button type="button" class="a360-dd-option' + (sel ? ' is-selected' : '') + '" data-select-group="' + g.group_id + '">' +
+        '<span>' + esc(g.title) + '</span><span class="a360-dd-option-meta">' + g.students_count + ' уч.</span></button>';
     }).join('');
   }
 
@@ -185,49 +264,50 @@
     const list = document.getElementById('a360-student-dd-list');
     const allSt = (data.catalog && data.catalog.students) || [];
     const selSet = new Set(state.studentIds.map(Number));
-
     if (label) {
-      if (selSet.size === 0) {
-        label.textContent = 'Выберите учеников';
-      } else if (selSet.size === 1) {
+      if (selSet.size === 0) label.textContent = 'Выберите учеников';
+      else if (selSet.size === 1) {
         const one = allSt.find((s) => selSet.has(s.student_id));
         label.textContent = one ? one.name : '1 ученик';
-      } else {
-        label.textContent = 'Выбрано: ' + selSet.size + ' уч.';
-      }
+      } else label.textContent = 'Выбрано: ' + selSet.size + ' уч.';
     }
     if (!list) return;
     const q = state.studentSearch.trim().toLowerCase();
     const filtered = allSt.filter((s) => !q || (s.name || '').toLowerCase().includes(q));
     if (!filtered.length) {
-      list.innerHTML = '<div class="a360-empty" style="padding:14px;">Никого не найдено</div>';
+      list.innerHTML = '<div class="a360-empty">Никого не найдено</div>';
       return;
     }
     list.innerHTML = filtered.map((s) => {
       const sel = selSet.has(s.student_id);
-      return (
-        '<button type="button" class="a360-dd-option' + (sel ? ' is-selected' : '') + '" data-toggle-student="' + s.student_id + '">' +
+      return '<button type="button" class="a360-dd-option' + (sel ? ' is-selected' : '') + '" data-toggle-student="' + s.student_id + '">' +
         '<span style="display:flex;align-items:center;gap:8px;min-width:0;">' +
         avatarHtml(s.avatar_url, s.initials, s.name) +
-        '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(s.name) + '</span>' +
-        '</span>' +
-        (sel ? '<i class="ph-bold ph-check"></i>' : '') +
-        '</button>'
-      );
+        '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(s.name) + '</span></span>' +
+        (sel ? '<i class="ph-bold ph-check"></i>' : '') + '</button>';
     }).join('');
   }
 
   function renderKpi() {
     const k = data.kpi || {};
+    const exp = data.kpi_explanations || {};
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
     set('kpi-attendance', (k.attendance_pct ?? 0) + '%');
-    set('kpi-lessons-meta', 'Проведено: ' + (k.lessons_completed || 0) + ' · Перенесено: ' + (k.lessons_rescheduled || 0) + ' · Отменено: ' + (k.lessons_cancelled || 0));
+    set('kpi-lessons-meta', 'Проведено: ' + (k.lessons_completed || 0) + ' из ' + (k.lessons_finished_total || 0) + ' · Перен.: ' + (k.lessons_rescheduled || 0) + ' · Отм.: ' + (k.lessons_cancelled || 0));
     set('kpi-avg-score', (k.avg_score ?? 0) + '%');
-    set('kpi-students-meta', 'В выборке: ' + (k.selected_students_count || 0) + ' акт. уч.');
+    set('kpi-students-meta', 'Проверено: ' + (k.graded_works_count || 0) + ' из ' + (k.total_works_count || 0) + ' работ');
     set('kpi-hw-ontime', (k.hw_on_time_pct ?? 0) + '%');
-    set('kpi-debtors-meta', (k.debtors_count || 0) > 0 ? ('Должников: ' + k.debtors_count) : 'Просрочек нет');
+    set('kpi-debtors-meta', (k.hw_on_time_count || 0) + ' из ' + (k.hw_submitted_basis_count || 0) + ' до срока · опозд.: ' + (k.hw_late_count || 0) + ' · просрочено: ' + (k.current_overdue_total || 0));
     set('kpi-problems', String(k.problem_topics_count || 0));
-    set('kpi-resch-meta', 'Событий переноса: ' + (k.reschedule_events_total || 0));
+    const lbls = (k.problem_labels || []);
+    set('kpi-problems-meta', lbls.length ? ('Номера (<65%): ' + lbls.join(', ')) : 'Нет слабых номеров');
+
+    ['attendance', 'avg_score', 'hw_on_time', 'problem_topics'].forEach((key) => {
+      const el = document.getElementById('help-' + key);
+      if (el && exp[key]) {
+        el.innerHTML = '<strong>Как считается</strong><br>' + esc(exp[key].formula) + '<div style="margin-top:5px;color:#CBD5E1;">' + esc(exp[key].breakdown) + '</div>';
+      }
+    });
   }
 
   function renderWorkTypes() {
@@ -239,10 +319,14 @@
       const pct = wt.has_data ? wt.avg_pct : 0;
       return (
         '<div class="a360-wt-tile">' +
-        '<div class="a360-wt-name">' + esc(wt.label_long) + '</div>' +
+        '<div class="a360-wt-head">' +
+        '<span class="a360-wt-name">' + esc(wt.label_long) + '</span>' +
+        '<span class="a360-help"><button type="button" class="a360-help-btn" aria-label="Как считается">?</button>' +
+        '<span class="a360-help-pop">' + esc(wt.formula || '') + '</span></span>' +
+        '</div>' +
         '<div class="a360-wt-val">' + (wt.has_data ? (wt.avg_pct + '%') : '—') + '</div>' +
         '<div class="a360-wt-bar"><span style="width:' + Math.max(0, Math.min(100, pct)) + '%;background:' + col + ';"></span></div>' +
-        '<div class="a360-wt-meta">Проверено: ' + wt.count_graded + ' / ' + wt.count_total + '</div>' +
+        '<div class="a360-wt-meta">' + esc(wt.subtext || '') + '</div>' +
         '</div>'
       );
     }).join('');
@@ -256,7 +340,7 @@
       box.innerHTML = '<div class="a360-empty"><i class="ph ph-chart-line"></i><span>Нет проверенных работ или контрольных точек за период</span></div>';
       return;
     }
-    const W = 720, H = 220, padL = 36, padR = 20, padT = 18, padB = 30;
+    const W = 740, H = 210, padL = 34, padR = 18, padT = 18, padB = 28;
     const uw = W - padL - padR;
     const uh = H - padT - padB;
     const coords = pts.map((p, i) => {
@@ -280,24 +364,40 @@
       '<text x="' + c.x.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" font-size="10" fill="#64748B" font-weight="600">' + esc(c.p.date_label) + '</text>'
     )).join('');
 
-    const dots = coords.map((c) => {
-      const isCp = c.p.kind === 'checkpoint';
-      const fill = isCp ? '#7C3AED' : '#4F46E5';
-      const r = isCp ? 5.5 : 4;
-      return '<circle cx="' + c.x.toFixed(1) + '" cy="' + c.y.toFixed(1) + '" r="' + r + '" fill="' + fill + '" stroke="#FFFFFF" stroke-width="2">' +
-        '<title>' + esc(c.p.full_date + ' · ' + c.p.title + ': ' + c.p.val + '%') + '</title></circle>';
+    const dots = coords.map((c, i) => {
+      const fill = c.p.kind === 'checkpoint' ? '#7C3AED' : c.p.kind === 'exam' ? '#059669' : '#4F46E5';
+      const r = c.p.kind === 'checkpoint' ? 5.5 : 4.5;
+      return '<circle class="a360-chart-dot" data-pt-idx="' + i + '" cx="' + c.x.toFixed(1) + '" cy="' + c.y.toFixed(1) + '" r="' + r + '" fill="' + fill + '" stroke="#FFFFFF" stroke-width="2"></circle>';
     }).join('');
 
     box.innerHTML =
-      '<svg class="a360-chart-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="Динамика результатов">' +
+      '<svg class="a360-chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Динамика результатов">' +
       '<defs><linearGradient id="a360Area" x1="0" y1="0" x2="0" y2="1">' +
       '<stop offset="0%" stop-color="#4F46E5" stop-opacity="0.16"/>' +
-      '<stop offset="100%" stop-color="#4F46E5" stop-opacity="0.0"/>' +
-      '</linearGradient></defs>' +
+      '<stop offset="100%" stop-color="#4F46E5" stop-opacity="0.0"/></linearGradient></defs>' +
       gridLines +
       (coords.length > 1 ? '<path d="' + areaPath + '" fill="url(#a360Area)"/>' : '') +
       (coords.length > 1 ? '<path d="' + linePath + '" fill="none" stroke="#4F46E5" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>' : '') +
-      dots + labels + '</svg>';
+      dots + labels + '</svg>' +
+      '<div id="a360-chart-tooltip" class="a360-chart-tooltip"></div>';
+
+    const tip = document.getElementById('a360-chart-tooltip');
+    box.querySelectorAll('.a360-chart-dot').forEach((dot) => {
+      const idx = Number(dot.dataset.ptIdx);
+      const item = coords[idx];
+      if (!item || !tip) return;
+      dot.addEventListener('mouseenter', () => {
+        const p = item.p;
+        const scorePart = (p.score !== null && p.score !== undefined && p.max_score) ? (p.score + '/' + p.max_score + ' · ') : '';
+        tip.innerHTML = '<strong>' + esc(p.title) + '</strong>' +
+          '<div class="a360-chart-tooltip-meta">' + esc(p.kind_label || '') + ' · ' + esc(p.full_date) + '</div>' +
+          '<div style="margin-top:3px;font-weight:700;color:#A5B4FC;">' + esc(scorePart + p.val + '%') + '</div>';
+        tip.style.left = ((item.x / W) * 100) + '%';
+        tip.style.top = ((item.y / H) * 100) + '%';
+        tip.classList.add('is-visible');
+      });
+      dot.addEventListener('mouseleave', () => tip.classList.remove('is-visible'));
+    });
   }
 
   function renderStudentsTable() {
@@ -305,54 +405,64 @@
     if (!tbody) return;
     const rows = data.students_table || [];
     if (!rows.length) {
-      tbody.innerHTML = '<tr><td colspan="6"><div class="a360-empty"><i class="ph ph-users"></i><span>Нет активных учеников в текущей выборке</span></div></td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6"><div class="a360-empty"><i class="ph ph-users"></i><span>Нет активных учеников в выборке</span></div></td></tr>';
       return;
     }
     tbody.innerHTML = rows.map((s) => (
-      '<tr class="is-clickable" data-focus-student="' + s.student_id + '" title="Открыть 360° досье ученика">' +
+      '<tr class="is-clickable" data-focus-student="' + s.student_id + '" title="Открыть 360° досье">' +
       '<td><div class="a360-list-person">' + avatarHtml(s.avatar_url, s.initials, s.name) +
       '<div><div class="a360-list-name">' + esc(s.name) + '</div><div class="a360-list-meta">' + esc(s.group_name) + '</div></div></div></td>' +
       '<td><strong>' + (s.avg_score !== null ? (s.avg_score + '%') : '—') + '</strong></td>' +
-      '<td>' + s.graded_count + ' / ' + s.total_works + '</td>' +
+      '<td>' + s.graded_count + ' из ' + s.total_works + '</td>' +
       '<td>' + s.lessons_completed + (s.lessons_rescheduled ? (' <span class="a360-badge a360-badge-rescheduled">перен. ' + s.lessons_rescheduled + '</span>') : '') + '</td>' +
       '<td>' + (s.overdue_count > 0 ? '<span class="a360-badge a360-badge-overdue">' + s.overdue_count + '</span>' : '<span class="a360-badge a360-badge-strong">0</span>') + '</td>' +
-      '<td style="text-align:right;"><button type="button" class="a360-btn a360-btn-sm" data-focus-student="' + s.student_id + '">Досье</button></td>' +
+      '<td style="text-align:right;"><button type="button" class="a360-btn a360-btn-sm" data-focus-student="' + s.student_id + '">360°</button></td>' +
       '</tr>'
     )).join('');
   }
 
-  function renderDebtors() {
+  function renderDebtorsAndSide() {
     const box = document.getElementById('a360-debtors-list');
-    if (!box) return;
-    const rows = data.debtors || [];
-    if (!rows.length) {
-      box.innerHTML = '<div class="a360-empty"><i class="ph ph-check-circle"></i><span>Просроченных ДЗ нет</span></div>';
-      return;
+    if (box) {
+      const rows = data.debtors || [];
+      if (!rows.length) {
+        box.innerHTML = '<div class="a360-ok-strip"><i class="ph-bold ph-check-circle"></i><span>Просроченных ДЗ нет — все открытые работы в сроке</span></div>';
+      } else {
+        box.innerHTML = rows.map((d) => (
+          '<div class="a360-list-item">' +
+          '<div class="a360-list-person">' + avatarHtml(d.avatar_url, d.initials, d.name) +
+          '<div><div class="a360-list-name">' + esc(d.name) + '</div><div class="a360-list-meta">' + esc(d.group_name) + ' · просрочено: ' + d.overdue_count + '</div></div></div>' +
+          '<button type="button" class="a360-btn a360-btn-sm a360-btn-soft" data-remind-student="' + d.student_id + '" data-remind-name="' + esc(d.name) + '">' +
+          '<i class="ph-bold ph-paper-plane-tilt"></i><span>Напомнить</span></button></div>'
+        )).join('');
+      }
     }
-    box.innerHTML = rows.map((d) => (
-      '<div class="a360-list-item">' +
-      '<div class="a360-list-person">' + avatarHtml(d.avatar_url, d.initials, d.name) +
-      '<div><div class="a360-list-name">' + esc(d.name) + '</div><div class="a360-list-meta">' + esc(d.group_name) + ' · просрочено: ' + d.overdue_count + '</div></div></div>' +
-      '<button type="button" class="a360-btn a360-btn-sm a360-btn-soft" data-remind-student="' + d.student_id + '" data-remind-name="' + esc(d.name) + '" title="Напомнить в Telegram">' +
-      '<i class="ph-bold ph-paper-plane-tilt"></i><span>Напомнить</span></button>' +
-      '</div>'
-    )).join('');
-  }
 
-  function renderProblemPreview() {
-    const box = document.getElementById('a360-problems-preview');
-    if (!box) return;
-    const rows = (data.problem_topics || []).slice(0, 6);
-    if (!rows.length) {
-      box.innerHTML = '<div class="a360-empty"><i class="ph ph-sparkle"></i><span>Критических пробелов не выявлено</span></div>';
-      return;
+    const pbox = document.getElementById('a360-problems-preview');
+    if (pbox) {
+      const rows = (data.problem_topics || []).slice(0, 6);
+      pbox.innerHTML = rows.length
+        ? rows.map((t) => (
+          '<div class="a360-list-item">' +
+          '<div><div class="a360-list-name">Задание ' + esc(t.label) + '</div>' +
+          '<div class="a360-list-meta">Верно: ' + t.correct + ' из ' + t.total + '</div></div>' +
+          '<span class="a360-badge ' + (t.pct < 50 ? 'a360-badge-gap' : 'a360-badge-working') + '">' + t.pct + '%</span></div>'
+        )).join('')
+        : '<div class="a360-ok-strip"><i class="ph-bold ph-sparkle"></i><span>Критических пробелов не выявлено</span></div>';
     }
-    box.innerHTML = rows.map((t) => (
-      '<div class="a360-list-item">' +
-      '<div><div class="a360-list-name">Задание ' + esc(t.label) + '</div><div class="a360-list-meta">Попыток: ' + t.total + ' · верно: ' + t.correct + '</div></div>' +
-      '<span class="a360-badge ' + (t.pct < 50 ? 'a360-badge-gap' : 'a360-badge-working') + '">' + t.pct + '%</span>' +
-      '</div>'
-    )).join('');
+
+    const rbox = document.getElementById('a360-recent-works');
+    if (rbox) {
+      const graded = (data.works_registry || []).filter((w) => w.percentage !== null).slice(0, 4);
+      rbox.innerHTML = graded.length
+        ? graded.map((w) => (
+          '<a class="a360-list-item is-clickable" href="' + esc(w.review_url) + '" style="text-decoration:none;">' +
+          '<div style="min-width:0;"><div class="a360-list-name">' + esc(w.title) + '</div>' +
+          '<div class="a360-list-meta">' + esc(w.work_type_label) + ' · ' + esc(w.date_label) + '</div></div>' +
+          '<span class="a360-badge ' + (w.percentage >= 75 ? 'a360-badge-strong' : w.percentage >= 50 ? 'a360-badge-working' : 'a360-badge-gap') + '">' + w.percentage + '%</span></a>'
+        )).join('')
+        : '<div class="a360-empty"><i class="ph ph-files"></i><span>Нет проверенных работ</span></div>';
+    }
   }
 
   function cellHtml(bt) {
@@ -362,11 +472,15 @@
   }
 
   function renderMatrix() {
+    document.querySelectorAll('[data-matrix-filter]').forEach((b) => b.classList.toggle('is-active', b.dataset.matrixFilter === state.matrixFilter));
     const tbody = document.getElementById('a360-matrix-tbody');
     if (!tbody) return;
-    const rows = data.task_matrix || [];
+    let rows = data.task_matrix || [];
+    if (state.matrixFilter === 'problem') rows = rows.filter((r) => (r.total >= 2 && r.pct < 65) || (r.total === 1 && r.pct < 50));
+    else if (state.matrixFilter === 'strong') rows = rows.filter((r) => r.status === 'strong');
+
     if (!rows.length) {
-      tbody.innerHTML = '<tr><td colspan="9"><div class="a360-empty"><i class="ph ph-grid-four"></i><span>Недостаточно решений для построения матрицы за выбранный период</span></div></td></tr>';
+      tbody.innerHTML = '<tr><td colspan="10"><div class="a360-empty"><i class="ph ph-grid-four"></i><span>Нет номеров под выбранный фильтр</span></div></td></tr>';
       return;
     }
     tbody.innerHTML = rows.map((r) => (
@@ -380,8 +494,7 @@
       '<td>' + cellHtml(r.by_type.exam) + '</td>' +
       '<td><span class="a360-badge a360-badge-' + r.status + '">' + esc(r.status_label) + '</span></td>' +
       '<td style="white-space:nowrap;">' + esc(r.last_seen) + '</td>' +
-      '<td style="text-align:right;"><a class="a360-btn a360-btn-sm" href="/assignments/create?task_number=' + r.task_number + '"><i class="ph-bold ph-plus"></i><span>Практика</span></a></td>' +
-      '</tr>'
+      '<td style="text-align:right;"><a class="a360-btn a360-btn-sm" href="/assignments/create?task_number=' + r.task_number + '"><i class="ph-bold ph-plus"></i><span>Практика</span></a></td></tr>'
     )).join('');
   }
 
@@ -390,7 +503,7 @@
     if (!box) return;
     const rows = data.checkpoints || [];
     if (!rows.length) {
-      box.innerHTML = '<div class="a360-empty" style="grid-column:1/-1;"><i class="ph ph-flag-checkered"></i><span>Контрольных точек пока нет. Создайте первую точку, чтобы фиксировать прогресс и оценки.</span></div>';
+      box.innerHTML = '<div class="a360-empty" style="grid-column:1/-1;"><i class="ph ph-flag-checkered"></i><span>Контрольных точек пока нет</span></div>';
       return;
     }
     box.innerHTML = rows.map((cp) => {
@@ -407,33 +520,37 @@
         '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
         '<div><div style="font-size:14px;font-weight:700;">' + esc(cp.title) + '</div>' +
         '<div class="a360-list-meta">' + esc(cp.student_name) + ' · ' + esc(cp.created_at) + '</div></div>' +
-        (cp.has_gradebook ? '<span class="a360-badge a360-badge-info">В журнале</span>' : '') +
-        '</div>' +
-        '<div style="display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
+        (cp.has_gradebook ? '<span class="a360-badge a360-badge-info">В журнале</span>' : '') + '</div>' +
+        '<div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
         '<div class="a360-cp-score">' + esc(scoreLabel) + '</div>' +
-        '<div class="a360-list-meta">' +
-        (cp.predicted_score !== null ? ('Прогноз: ' + cp.predicted_score) : '') +
-        (cp.target_score !== null ? (' · Цель: ' + cp.target_score) : '') +
-        '</div></div>' +
-        (cp.teacher_comment ? '<div style="font-size:13px;color:#334155;line-height:1.45;">' + esc(cp.teacher_comment) + '</div>' : '') +
+        '<div class="a360-list-meta">' + (cp.predicted_score !== null ? ('Прогноз: ' + cp.predicted_score) : '') +
+        (cp.target_score !== null ? (' · Цель: ' + cp.target_score) : '') + '</div></div>' +
+        (cp.teacher_comment ? '<div style="font-size:12.5px;color:#334155;line-height:1.45;">' + esc(cp.teacher_comment) + '</div>' : '') +
         (linkChips ? '<div class="a360-chips">' + linkChips + '</div>' : '') +
         (cp.can_edit ? (
-          '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:auto;">' +
+          '<div style="display:flex;gap:6px;justify-content:flex-end;margin-top:auto;">' +
           '<button type="button" class="a360-btn a360-btn-sm" data-edit-cp="' + cp.checkpoint_id + '"><i class="ph ph-pencil-simple"></i><span>Изменить</span></button>' +
-          '<button type="button" class="a360-btn a360-btn-sm a360-btn-danger" data-del-cp="' + cp.checkpoint_id + '"><i class="ph ph-trash"></i></button>' +
-          '</div>'
-        ) : '') +
-        '</div>'
+          '<button type="button" class="a360-btn a360-btn-sm a360-btn-danger" data-del-cp="' + cp.checkpoint_id + '"><i class="ph ph-trash"></i></button></div>'
+        ) : '') + '</div>'
       );
     }).join('');
   }
 
   function renderLessons() {
+    document.querySelectorAll('[data-lessons-filter]').forEach((b) => b.classList.toggle('is-active', b.dataset.lessonsFilter === state.lessonsFilter));
     const tbody = document.getElementById('a360-lessons-tbody');
     if (!tbody) return;
-    const rows = data.lesson_history || [];
+    let rows = data.lesson_history || [];
+    if (state.lessonsFilter === 'completed') rows = rows.filter((l) => l.status === 'completed');
+    else if (state.lessonsFilter === 'rescheduled') rows = rows.filter((l) => l.is_rescheduled);
+    else if (state.lessonsFilter === 'with_outcome') rows = rows.filter((l) => l.has_outcome);
+    else if (state.lessonsFilter === 'no_outcome') rows = rows.filter((l) => !l.has_outcome && l.status === 'completed');
+
+    const q = state.lessonsSearch.trim().toLowerCase();
+    if (q) rows = rows.filter((l) => ((l.topic || '') + ' ' + (l.outcome_preview || '') + ' ' + (l.student_name || '')).toLowerCase().includes(q));
+
     if (!rows.length) {
-      tbody.innerHTML = '<tr><td colspan="6"><div class="a360-empty"><i class="ph ph-calendar-blank"></i><span>Уроков за выбранный период не найдено</span></div></td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6"><div class="a360-empty"><i class="ph ph-calendar-blank"></i><span>Уроков под выбранный фильтр не найдено</span></div></td></tr>';
       return;
     }
     const statusMap = {
@@ -449,25 +566,125 @@
       if (l.is_rescheduled) {
         const lastEv = (l.reschedule_events && l.reschedule_events[0]) || null;
         reschHtml = '<span class="a360-badge a360-badge-rescheduled">Перенесён ×' + l.reschedule_count + '</span>' +
-          (lastEv ? ('<div class="a360-list-meta" style="margin-top:3px;">' + esc(lastEv.old_date) + ' → ' + esc(lastEv.new_date) + '</div>') : '');
+          (lastEv ? ('<div class="a360-list-meta" style="margin-top:2px;">' + esc(lastEv.old_date) + ' → ' + esc(lastEv.new_date) + '</div>') : '');
       }
-      const cw = l.classwork_total > 0 ? (l.classwork_correct + '/' + l.classwork_done + ' (из ' + l.classwork_total + ')') : '—';
+      const outcomeBadge = l.has_outcome
+        ? '<span class="a360-badge a360-badge-strong">Есть итог</span>'
+        : '<span class="a360-badge a360-badge-muted">Итог не заполнен</span>';
       return (
-        '<tr>' +
+        '<tr class="is-clickable" data-open-lesson="' + l.lesson_id + '">' +
         '<td style="white-space:nowrap;"><strong>' + esc(l.date_formatted) + '</strong><div class="a360-list-meta">' + l.duration + ' мин</div></td>' +
         '<td>' + esc(l.student_name) + '</td>' +
-        '<td>' + esc(l.topic) + (l.outcome_summary ? '<div class="a360-list-meta">' + esc(l.outcome_summary) + '</div>' : '') + '</td>' +
+        '<td><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><strong>' + esc(l.topic) + '</strong>' + outcomeBadge + '</div>' +
+        (l.outcome_preview ? '<div class="a360-outcome-preview">' + esc(l.outcome_preview) + '</div>' : '') + '</td>' +
         '<td><span class="a360-badge a360-badge-' + stMeta[1] + '">' + esc(stMeta[0]) + '</span></td>' +
         '<td>' + reschHtml + '</td>' +
-        '<td>' + esc(cw) + '</td>' +
+        '<td>' + esc(l.classwork_label || '—') + '</td>' +
         '</tr>'
       );
     }).join('');
   }
 
+  function renderLessonDrawerContent(lessonId) {
+    const l = (data.lesson_history || []).find((x) => x.lesson_id === Number(lessonId));
+    if (!l) return;
+    state.activeLessonId = l.lesson_id;
+    document.getElementById('a360-drawer-title').textContent = l.topic || 'Урок';
+    document.getElementById('a360-drawer-sub').textContent = l.student_name + ' · ' + l.date_formatted + ' · ' + l.duration + ' мин';
+
+    const od = l.outcome_detail || {};
+    const body = document.getElementById('a360-drawer-body');
+    if (!body) return;
+
+    const reschBlock = l.is_rescheduled ? (
+      '<div class="a360-drawer-section"><h4><i class="ph-bold ph-arrows-clockwise"></i><span>История переносов (×' + l.reschedule_count + ')</span></h4>' +
+      ((l.reschedule_events && l.reschedule_events.length)
+        ? l.reschedule_events.map((ev) => '<div class="a360-list-meta">' + esc(ev.old_date) + ' → <strong>' + esc(ev.new_date) + '</strong> · ' + esc(ev.initiated_by_role) + (ev.reason ? (' · ' + esc(ev.reason)) : '') + '</div>').join('')
+        : '<div class="a360-list-meta">Исторический перенос (флаг урока is_rescheduled).</div>') +
+      '</div>'
+    ) : '';
+
+    const cwBlock = (l.classwork_items && l.classwork_items.length) ? (
+      '<div class="a360-drawer-section"><h4><i class="ph-bold ph-list-checks"></i><span>Классные задания (' + esc(l.classwork_label) + ')</span></h4>' +
+      '<div class="a360-chips">' +
+      l.classwork_items.map((it) => {
+        const cls = it.is_checked ? (it.is_correct ? 'a360-badge-strong' : 'a360-badge-gap') : (it.is_done ? 'a360-badge-working' : 'a360-badge-muted');
+        const txt = it.is_checked ? (it.is_correct ? 'верно' : 'ошибка') : (it.is_done ? 'сдано' : 'выдано');
+        return '<span class="a360-badge ' + cls + '">' + (it.task_number ? ('№' + it.task_number + ' · ') : '') + txt + '</span>';
+      }).join('') +
+      '</div></div>'
+    ) : '';
+
+    const summaryItems = [];
+    if (od.covered_text) summaryItems.push('<div><strong>Пройдено:</strong> ' + esc(od.covered_text) + '</div>');
+    if (od.mastery_label || od.comprehension_score) summaryItems.push('<div><strong>Усвоение:</strong> ' + esc([od.mastery_label, od.comprehension_score ? (od.comprehension_score + '/5') : ''].filter(Boolean).join(' · ')) + '</div>');
+    if (od.next_action) summaryItems.push('<div><strong>Следующий шаг:</strong> ' + esc(od.next_action) + '</div>');
+    if (od.homework) summaryItems.push('<div><strong>ДЗ:</strong> ' + esc(od.homework) + '</div>');
+    if (od.homework_result_percent !== null && od.homework_result_percent !== undefined) summaryItems.push('<div><strong>Результат ДЗ на уроке:</strong> ' + od.homework_result_percent + '%</div>');
+    if (od.review_summary_text) summaryItems.push('<div><strong>Сводка проверки:</strong> ' + esc(od.review_summary_text) + '</div>');
+    if (od.teacher_note) summaryItems.push('<div><strong>Заметка итога:</strong> ' + esc(od.teacher_note) + '</div>');
+    if (od.lesson_notes) summaryItems.push('<div><strong>Личные заметки урока:</strong> ' + esc(od.lesson_notes) + '</div>');
+    if (od.homework_result_notes) summaryItems.push('<div><strong>Проверка ДЗ:</strong> ' + esc(od.homework_result_notes) + '</div>');
+
+    const summaryBlock = '<div class="a360-drawer-section"><h4><i class="ph-bold ph-notebook"></i><span>Текущие итоги и заметки</span></h4>' +
+      (summaryItems.length ? ('<div style="font-size:13px;line-height:1.5;display:flex;flex-direction:column;gap:5px;">' + summaryItems.join('') + '</div>')
+        : '<div class="a360-list-meta">Итог урока ещё не заполнен — добавьте его ниже.</div>') + '</div>';
+
+    const editForm =
+      '<div class="a360-drawer-section"><h4><i class="ph-bold ph-pencil-simple"></i><span>Заполнить / обновить итог урока</span></h4>' +
+      '<div class="a360-form-grid">' +
+      '<div class="a360-field" style="grid-column:1/-1;"><label for="drw-covered">Что прошли (через запятую)</label>' +
+      '<input id="drw-covered" class="a360-input" value="' + esc(od.covered_text || '') + '" placeholder="Комбинаторика, №8, задачи с ограничениями"></div>' +
+      '<div class="a360-field"><label for="drw-mastery">Усвоение</label>' +
+      '<select id="drw-mastery" class="a360-select">' +
+      '<option value="">Не указано</option>' +
+      '<option value="high"' + (od.mastery === 'high' ? ' selected' : '') + '>Высокое</option>' +
+      '<option value="good"' + (od.mastery === 'good' ? ' selected' : '') + '>Хорошее</option>' +
+      '<option value="medium"' + (od.mastery === 'medium' ? ' selected' : '') + '>Среднее</option>' +
+      '<option value="low"' + (od.mastery === 'low' ? ' selected' : '') + '>Низкое</option></select></div>' +
+      '<div class="a360-field"><label for="drw-score">Понимание (1–5)</label>' +
+      '<input id="drw-score" type="number" min="1" max="5" class="a360-input" value="' + esc(od.comprehension_score || '') + '"></div>' +
+      '<div class="a360-field" style="grid-column:1/-1;"><label for="drw-teacher-note">Итог / рекомендация</label>' +
+      '<textarea id="drw-teacher-note" class="a360-textarea" placeholder="Что получилось хорошо, над чем поработать...">' + esc(od.teacher_note || '') + '</textarea></div>' +
+      '<div class="a360-field" style="grid-column:1/-1;"><label for="drw-lesson-notes">Личная заметка урока (не видна родителям)</label>' +
+      '<textarea id="drw-lesson-notes" class="a360-textarea" placeholder="Рабочие пометки...">' + esc(od.lesson_notes || '') + '</textarea></div>' +
+      '</div></div>';
+
+    body.innerHTML = reschBlock + cwBlock + summaryBlock + editForm;
+  }
+
+  async function saveLessonOutcome() {
+    if (!state.activeLessonId) return;
+    const payload = {
+      covered: document.getElementById('drw-covered')?.value || '',
+      mastery: document.getElementById('drw-mastery')?.value || '',
+      comprehension_score: document.getElementById('drw-score')?.value || '',
+      teacher_note: document.getElementById('drw-teacher-note')?.value || '',
+      lesson_notes: document.getElementById('drw-lesson-notes')?.value || '',
+    };
+    try {
+      const resp = await fetch('/api/teacher/analytics/lessons/' + state.activeLessonId + '/outcome', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
+        credentials: 'same-origin',
+        body: JSON.stringify(payload),
+      });
+      const json = await resp.json();
+      if (!resp.ok || !json.success) {
+        toast(json.error || 'Не удалось сохранить итог', 'error');
+        return;
+      }
+      toast('Итог урока сохранён', 'success');
+      await refreshData();
+    } catch (e) {
+      toast('Ошибка сети при сохранении итога', 'error');
+    }
+  }
+
   function renderDossier() {
     const privList = document.getElementById('a360-private-notes-list');
     const famList = document.getElementById('a360-family-comments-list');
+    const feedList = document.getElementById('a360-lesson-notes-feed');
     const worksBody = document.getElementById('a360-works-tbody');
 
     if (privList) {
@@ -475,7 +692,9 @@
       privList.innerHTML = notes.length
         ? notes.map((n) => (
           '<div class="a360-note-item">' +
-          '<div class="a360-list-meta"><strong>' + esc(n.student_name) + '</strong> · ' + esc(n.updated_at) + '</div>' +
+          '<div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;" class="a360-list-meta">' +
+          '<span><strong>' + esc(n.student_name) + '</strong> · ' + esc(n.updated_at) + '</span>' +
+          '<span class="a360-badge a360-badge-muted">' + esc(n.source_label || 'Заметка') + '</span></div>' +
           '<div>' + esc(n.body) + '</div></div>'
         )).join('')
         : '<div class="a360-empty"><i class="ph ph-lock-simple"></i><span>Личных заметок пока нет</span></div>';
@@ -489,20 +708,31 @@
           '<div class="a360-list-meta"><strong>' + esc(c.author_name) + '</strong> · ' + esc(c.created_at) + '</div>' +
           '<div>' + esc(c.body) + '</div></div>'
         )).join('')
-        : '<div class="a360-empty"><i class="ph ph-chats"></i><span>Публичных комментариев для семьи пока нет</span></div>';
+        : '<div class="a360-empty"><i class="ph ph-chats"></i><span>Комментариев для семьи пока нет</span></div>';
     }
 
-    const noteStudentHint = document.getElementById('a360-note-student-hint');
+    if (feedList) {
+      const feed = data.lesson_notes_feed || [];
+      feedList.innerHTML = feed.length
+        ? feed.map((f) => (
+          '<div class="a360-note-item is-clickable" data-open-lesson="' + f.lesson_id + '">' +
+          '<div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;" class="a360-list-meta">' +
+          '<span><strong>' + esc(f.topic) + '</strong> · ' + esc(f.student_name) + ' · ' + esc(f.date_formatted) + '</span>' +
+          (f.mastery_label ? '<span class="a360-badge a360-badge-info">' + esc(f.mastery_label) + '</span>' : '') + '</div>' +
+          (f.covered_text ? '<div style="font-size:12.5px;"><strong>Пройдено:</strong> ' + esc(f.covered_text) + '</div>' : '') +
+          (f.teacher_note ? '<div style="font-size:12.5px;">' + esc(f.teacher_note) + '</div>' : '') +
+          (f.lesson_notes ? '<div style="font-size:12.5px;color:#475569;">' + esc(f.lesson_notes) + '</div>' : '') +
+          (f.hw_result_notes ? '<div style="font-size:12.5px;color:#475569;"><strong>ДЗ:</strong> ' + esc(f.hw_result_notes) + '</div>' : '') +
+          '</div>'
+        )).join('')
+        : '<div class="a360-empty"><i class="ph ph-notebook"></i><span>Заполненных итогов уроков за выбранный период нет</span></div>';
+    }
+
     const canWriteNote = state.studentIds.length >= 1;
     const privBtn = document.getElementById('a360-save-private-note-btn');
     const famBtn = document.getElementById('a360-save-family-note-btn');
     if (privBtn) privBtn.disabled = !canWriteNote;
     if (famBtn) famBtn.disabled = !canWriteNote;
-    if (noteStudentHint) {
-      noteStudentHint.textContent = data.is_single_student && data.single_student
-        ? ('Ученик: ' + data.single_student.name)
-        : (canWriteNote ? 'Сохраняется к первому ученику выборки (выберите 1 ученика для точности)' : 'Выберите ученика');
-    }
 
     if (worksBody) {
       const wr = data.works_registry || [];
@@ -513,8 +743,7 @@
           '<td><span class="a360-badge a360-badge-info">' + esc(w.work_type_label) + '</span></td>' +
           '<td><span class="a360-badge a360-badge-' + (w.status === 'GRADED' ? 'graded' : w.status === 'SUBMITTED' ? 'submitted' : 'muted') + '">' + esc(w.status) + '</span></td>' +
           '<td><strong>' + (w.percentage !== null ? (w.percentage + '%') : '—') + '</strong></td>' +
-          '<td style="text-align:right;"><a class="a360-btn a360-btn-sm" href="' + esc(w.review_url) + '">Открыть</a></td>' +
-          '</tr>'
+          '<td style="text-align:right;"><a class="a360-btn a360-btn-sm" href="' + esc(w.review_url) + '">Открыть</a></td></tr>'
         )).join('')
         : '<tr><td colspan="5"><div class="a360-empty"><i class="ph ph-files"></i><span>Работ за выбранный период нет</span></div></td></tr>';
     }
@@ -526,8 +755,7 @@
     renderWorkTypes();
     renderChart();
     renderStudentsTable();
-    renderDebtors();
-    renderProblemPreview();
+    renderDebtorsAndSide();
     renderMatrix();
     renderCheckpoints();
     renderLessons();
@@ -536,50 +764,23 @@
 
   function switchTab(tab) {
     state.activeTab = tab;
-    document.querySelectorAll('[data-tab-btn]').forEach((b) => {
-      b.classList.toggle('is-active', b.dataset.tabBtn === tab);
-    });
-    document.querySelectorAll('[data-tab-panel]').forEach((p) => {
-      p.classList.toggle('is-active', p.dataset.tabPanel === tab);
-    });
-  }
-
-  function openModal(id) {
-    const el = document.getElementById(id);
-    if (el) el.classList.add('is-open');
-  }
-  function closeModal(id) {
-    const el = document.getElementById(id);
-    if (el) el.classList.remove('is-open');
+    document.querySelectorAll('[data-tab-btn]').forEach((b) => b.classList.toggle('is-active', b.dataset.tabBtn === tab));
+    document.querySelectorAll('[data-tab-panel]').forEach((p) => p.classList.toggle('is-active', p.dataset.tabPanel === tab));
   }
 
   function openCheckpointModal(cp) {
     state.editingCheckpointId = cp ? cp.checkpoint_id : null;
-    const titleEl = document.getElementById('a360-cp-modal-title');
-    if (titleEl) titleEl.textContent = cp ? 'Редактировать контрольную точку' : 'Новая контрольная точка';
-
+    document.getElementById('a360-cp-modal-title').textContent = cp ? 'Редактировать контрольную точку' : 'Новая контрольная точка';
     const stSelect = document.getElementById('cp-student-id');
     const allSt = (data.catalog && data.catalog.students) || [];
-    if (stSelect) {
-      stSelect.innerHTML = allSt.map((s) => '<option value="' + s.student_id + '">' + esc(s.name) + '</option>').join('');
-      stSelect.value = cp ? String(cp.student_id) : String(state.studentIds[0] || (allSt[0] ? allSt[0].student_id : ''));
-      stSelect.disabled = Boolean(cp);
-    }
-
+    stSelect.innerHTML = allSt.map((s) => '<option value="' + s.student_id + '">' + esc(s.name) + '</option>').join('');
+    stSelect.value = cp ? String(cp.student_id) : String(state.studentIds[0] || (allSt[0] ? allSt[0].student_id : ''));
+    stSelect.disabled = Boolean(cp);
     const cSelect = document.getElementById('cp-course-id');
-    const courses = (data.catalog && data.catalog.courses) || [];
-    if (cSelect) {
-      cSelect.innerHTML = '<option value="">Без курса</option>' +
-        courses.map((c) => '<option value="' + c.id + '">' + esc(c.title) + '</option>').join('');
-      cSelect.value = cp && cp.course_id ? String(cp.course_id) : '';
-    }
-
+    cSelect.innerHTML = '<option value="">Без курса</option>' + ((data.catalog.courses || []).map((c) => '<option value="' + c.id + '">' + esc(c.title) + '</option>').join(''));
+    cSelect.value = cp && cp.course_id ? String(cp.course_id) : '';
     const asgSelect = document.getElementById('cp-assignments');
-    const asgs = (data.catalog && data.catalog.assignments) || [];
-    if (asgSelect) {
-      asgSelect.innerHTML = asgs.map((a) => '<option value="' + a.assignment_id + '">' + esc(a.title) + ' (' + esc(a.work_type_label) + ')</option>').join('');
-    }
-
+    asgSelect.innerHTML = (data.catalog.assignments || []).map((a) => '<option value="' + a.assignment_id + '">' + esc(a.title) + ' (' + esc(a.work_type_label) + ')</option>').join('');
     document.getElementById('cp-title').value = cp ? (cp.title || '') : '';
     document.getElementById('cp-date').value = cp ? (cp.created_date_iso || '') : new Date().toISOString().slice(0, 10);
     document.getElementById('cp-score').value = cp && cp.score_value !== null ? cp.score_value : '';
@@ -591,8 +792,7 @@
     document.getElementById('cp-comment').value = cp ? (cp.teacher_comment || '') : '';
     document.getElementById('cp-sync-gb').checked = true;
     document.getElementById('cp-links-wrap').style.display = cp ? 'none' : 'grid';
-
-    openModal('a360-cp-modal');
+    openOverlay('a360-cp-modal');
   }
 
   async function saveCheckpoint() {
@@ -611,85 +811,56 @@
       task_numbers: document.getElementById('cp-task-numbers').value,
       assignment_ids: Array.from(document.getElementById('cp-assignments').selectedOptions).map((o) => Number(o.value)),
     };
-
     const isEdit = Boolean(state.editingCheckpointId);
-    const url = isEdit
-      ? '/api/teacher/analytics/checkpoints/' + state.editingCheckpointId
-      : '/api/teacher/analytics/checkpoints';
     try {
-      const resp = await fetch(url, {
+      const resp = await fetch(isEdit ? '/api/teacher/analytics/checkpoints/' + state.editingCheckpointId : '/api/teacher/analytics/checkpoints', {
         method: isEdit ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
         credentials: 'same-origin',
         body: JSON.stringify(payload),
       });
       const json = await resp.json();
-      if (!resp.ok || !json.success) {
-        toast(json.error || 'Не удалось сохранить точку', 'error');
-        return;
-      }
-      closeModal('a360-cp-modal');
+      if (!resp.ok || !json.success) return toast(json.error || 'Не удалось сохранить точку', 'error');
+      closeOverlay('a360-cp-modal');
       toast(isEdit ? 'Контрольная точка обновлена' : 'Контрольная точка создана', 'success');
       await refreshData();
-    } catch (e) {
-      toast('Ошибка сети при сохранении точки', 'error');
-    }
+    } catch (e) { toast('Ошибка сети', 'error'); }
   }
 
   async function confirmDeleteCheckpoint() {
-    const id = state.pendingDeleteCheckpointId;
-    if (!id) return;
+    if (!state.pendingDeleteCheckpointId) return;
     try {
-      const resp = await fetch('/api/teacher/analytics/checkpoints/' + id, {
+      const resp = await fetch('/api/teacher/analytics/checkpoints/' + state.pendingDeleteCheckpointId, {
         method: 'DELETE',
         headers: { 'X-CSRFToken': csrfToken() },
         credentials: 'same-origin',
       });
       const json = await resp.json();
-      if (!resp.ok || !json.success) {
-        toast(json.error || 'Не удалось удалить точку', 'error');
-        return;
-      }
-      closeModal('a360-confirm-modal');
+      if (!resp.ok || !json.success) return toast(json.error || 'Не удалось удалить', 'error');
+      closeOverlay('a360-confirm-modal');
       state.pendingDeleteCheckpointId = null;
       toast('Контрольная точка удалена', 'success');
       await refreshData();
-    } catch (e) {
-      toast('Ошибка сети при удалении', 'error');
-    }
+    } catch (e) { toast('Ошибка сети', 'error'); }
   }
 
   async function openParentReport() {
-    if (!state.studentIds.length) {
-      toast('Выберите хотя бы одного ученика', 'error');
-      return;
-    }
-    const qs = new URLSearchParams({
-      student_ids: state.studentIds.join(','),
-      period: state.period,
-      work_type: state.workType,
-    });
+    if (!state.studentIds.length) return toast('Выберите хотя бы одного ученика', 'error');
+    const qs = new URLSearchParams({ student_ids: state.studentIds.join(','), period: state.period, work_type: state.workType });
     if (state.period === 'custom') {
       if (state.dateFrom) qs.set('date_from', state.dateFrom);
       if (state.dateTo) qs.set('date_to', state.dateTo);
     }
     try {
-      const resp = await fetch('/api/teacher/analytics/parent-report?' + qs.toString(), {
-        credentials: 'same-origin',
-      });
+      const resp = await fetch('/api/teacher/analytics/parent-report?' + qs.toString(), { credentials: 'same-origin' });
       const json = await resp.json();
-      if (!resp.ok || !json.success) {
-        toast(json.error || 'Не удалось сформировать отчёт', 'error');
-        return;
-      }
+      if (!resp.ok || !json.success) return toast(json.error || 'Не удалось сформировать отчёт', 'error');
       state.lastParentReport = json.report;
       document.getElementById('a360-report-title').textContent = json.report.title;
       document.getElementById('a360-report-text').textContent = json.report.telegram_text;
       document.getElementById('a360-report-csv').href = '/api/teacher/analytics/parent-report?' + qs.toString() + '&format=csv';
-      openModal('a360-report-modal');
-    } catch (e) {
-      toast('Ошибка сети при генерации отчёта', 'error');
-    }
+      openOverlay('a360-report-modal');
+    } catch (e) { toast('Ошибка сети', 'error'); }
   }
 
   async function sendReminder(studentId, name) {
@@ -701,57 +872,45 @@
         body: JSON.stringify({}),
       });
       const json = await resp.json();
-      if (!resp.ok || !json.success) {
-        toast(json.error || json.message || 'Не удалось отправить напоминание', 'error');
-        return;
-      }
+      if (!resp.ok || !json.success) return toast(json.error || json.message || 'Не удалось отправить', 'error');
       toast('Напоминание отправлено: ' + name, 'success');
-    } catch (e) {
-      toast('Ошибка сети при отправке напоминания', 'error');
-    }
+    } catch (e) { toast('Ошибка сети', 'error'); }
   }
 
   async function saveNote(kind) {
     const sid = state.studentIds[0];
-    if (!sid) {
-      toast('Выберите ученика', 'error');
-      return;
-    }
-    const taId = kind === 'private' ? 'a360-private-note-input' : 'a360-family-note-input';
-    const ta = document.getElementById(taId);
+    if (!sid) return toast('Выберите ученика', 'error');
+    const ta = document.getElementById(kind === 'private' ? 'a360-private-note-input' : 'a360-family-note-input');
     const body = (ta ? ta.value : '').trim();
-    if (!body) {
-      toast('Введите текст заметки', 'error');
-      return;
-    }
-    const url = kind === 'private'
-      ? '/api/teacher/analytics/notes/private'
-      : '/api/teacher/analytics/notes/family';
+    if (!body) return toast('Введите текст заметки', 'error');
     try {
-      const resp = await fetch(url, {
+      const resp = await fetch(kind === 'private' ? '/api/teacher/analytics/notes/private' : '/api/teacher/analytics/notes/family', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
         credentials: 'same-origin',
         body: JSON.stringify({ student_id: sid, body }),
       });
       const json = await resp.json();
-      if (!resp.ok || !json.success) {
-        toast(json.error || 'Не удалось сохранить', 'error');
-        return;
-      }
+      if (!resp.ok || !json.success) return toast(json.error || 'Не удалось сохранить', 'error');
       if (ta) ta.value = '';
-      toast(kind === 'private' ? 'Личная заметка сохранена' : 'Комментарий для семьи добавлен', 'success');
+      toast(kind === 'private' ? 'Личная заметка сохранена' : 'Комментарий семье отправлен', 'success');
       await refreshData();
-    } catch (e) {
-      toast('Ошибка сети', 'error');
-    }
+    } catch (e) { toast('Ошибка сети', 'error'); }
   }
 
   // Event delegation
   document.addEventListener('click', (e) => {
-    const closeDd = !e.target.closest('.a360-dd');
-    if (closeDd) {
+    if (!e.target.closest('.a360-dd')) {
       document.querySelectorAll('.a360-dd.is-open').forEach((d) => d.classList.remove('is-open'));
+    }
+    if (!e.target.closest('.a360-help')) {
+      document.querySelectorAll('.a360-help.is-open').forEach((h) => h.classList.remove('is-open'));
+    }
+    const helpBtn = e.target.closest('.a360-help-btn');
+    if (helpBtn) {
+      e.stopPropagation();
+      helpBtn.closest('.a360-help').classList.toggle('is-open');
+      return;
     }
 
     const ddTrigger = e.target.closest('[data-dd-trigger]');
@@ -765,11 +924,8 @@
 
     const modeBtn = e.target.closest('[data-mode-btn]');
     if (modeBtn) {
-      const m = modeBtn.dataset.modeBtn;
-      state.mode = m;
-      if (m === 'group' && !state.groupId && data.catalog.groups.length) {
-        state.groupId = data.catalog.groups[0].group_id;
-      }
+      state.mode = modeBtn.dataset.modeBtn;
+      if (state.mode === 'group' && !state.groupId && data.catalog.groups.length) state.groupId = data.catalog.groups[0].group_id;
       refreshData();
       return;
     }
@@ -793,24 +949,44 @@
       return;
     }
 
-    const periodBtn = e.target.closest('[data-period-btn]');
-    if (periodBtn) {
-      state.period = periodBtn.dataset.periodBtn;
+    const periodOpt = e.target.closest('[data-period-opt]');
+    if (periodOpt) {
+      state.period = periodOpt.dataset.periodOpt;
+      document.querySelectorAll('.a360-dd.is-open').forEach((d) => d.classList.remove('is-open'));
       if (state.period !== 'custom') refreshData();
       else renderFilterState();
       return;
     }
 
-    const wtBtn = e.target.closest('[data-wt-btn]');
-    if (wtBtn) {
-      state.workType = wtBtn.dataset.wtBtn;
+    const wtOpt = e.target.closest('[data-wt-opt]');
+    if (wtOpt) {
+      state.workType = wtOpt.dataset.wtOpt;
+      document.querySelectorAll('.a360-dd.is-open').forEach((d) => d.classList.remove('is-open'));
       refreshData();
       return;
     }
 
     const tabBtn = e.target.closest('[data-tab-btn]');
-    if (tabBtn) {
-      switchTab(tabBtn.dataset.tabBtn);
+    if (tabBtn) { switchTab(tabBtn.dataset.tabBtn); return; }
+
+    const kpiJump = e.target.closest('[data-kpi-jump]');
+    if (kpiJump && !e.target.closest('.a360-help')) {
+      const target = kpiJump.dataset.kpiJump;
+      if (target === 'matrix-problem') { state.matrixFilter = 'problem'; renderMatrix(); switchTab('matrix'); }
+      else if (target === 'lessons') switchTab('lessons');
+      return;
+    }
+
+    const mFilter = e.target.closest('[data-matrix-filter]');
+    if (mFilter) { state.matrixFilter = mFilter.dataset.matrixFilter; renderMatrix(); return; }
+
+    const lFilter = e.target.closest('[data-lessons-filter]');
+    if (lFilter) { state.lessonsFilter = lFilter.dataset.lessonsFilter; renderLessons(); return; }
+
+    const openLesson = e.target.closest('[data-open-lesson]');
+    if (openLesson) {
+      renderLessonDrawerContent(Number(openLesson.dataset.openLesson));
+      openOverlay('a360-lesson-drawer');
       return;
     }
 
@@ -823,52 +999,42 @@
     }
 
     const remindBtn = e.target.closest('[data-remind-student]');
-    if (remindBtn) {
-      sendReminder(Number(remindBtn.dataset.remindStudent), remindBtn.dataset.remindName || 'Ученик');
-      return;
-    }
+    if (remindBtn) { sendReminder(Number(remindBtn.dataset.remindStudent), remindBtn.dataset.remindName || 'Ученик'); return; }
 
     const editCp = e.target.closest('[data-edit-cp]');
     if (editCp) {
-      const cid = Number(editCp.dataset.editCp);
-      const cp = (data.checkpoints || []).find((x) => x.checkpoint_id === cid);
+      const cp = (data.checkpoints || []).find((x) => x.checkpoint_id === Number(editCp.dataset.editCp));
       if (cp) openCheckpointModal(cp);
       return;
     }
 
     const delCp = e.target.closest('[data-del-cp]');
-    if (delCp) {
-      state.pendingDeleteCheckpointId = Number(delCp.dataset.delCp);
-      openModal('a360-confirm-modal');
-      return;
-    }
+    if (delCp) { state.pendingDeleteCheckpointId = Number(delCp.dataset.delCp); openOverlay('a360-confirm-modal'); return; }
 
-    const closeModalBtn = e.target.closest('[data-close-modal]');
-    if (closeModalBtn) {
-      closeModal(closeModalBtn.dataset.closeModal);
+    const closeBtn = e.target.closest('[data-close-overlay]');
+    if (closeBtn) { closeOverlay(closeBtn.dataset.closeOverlay); return; }
+
+    // Click directly on backdrop closes overlay
+    if (e.target.classList && (e.target.classList.contains('a360-modal-backdrop') || e.target.classList.contains('a360-drawer-backdrop'))) {
+      closeOverlay(e.target.id);
     }
   });
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       document.querySelectorAll('.a360-dd.is-open').forEach((d) => d.classList.remove('is-open'));
-      document.querySelectorAll('.a360-modal-backdrop.is-open').forEach((m) => m.classList.remove('is-open'));
+      closeAllOverlays();
     }
   });
 
-  document.getElementById('a360-student-search')?.addEventListener('input', (e) => {
-    state.studentSearch = e.target.value || '';
-    renderStudentDropdown();
-  });
+  document.getElementById('a360-student-search')?.addEventListener('input', (e) => { state.studentSearch = e.target.value || ''; renderStudentDropdown(); });
+  document.getElementById('a360-lessons-search')?.addEventListener('input', (e) => { state.lessonsSearch = e.target.value || ''; renderLessons(); });
   document.getElementById('a360-student-apply')?.addEventListener('click', () => {
     document.querySelectorAll('.a360-dd.is-open').forEach((d) => d.classList.remove('is-open'));
     state.mode = 'custom';
     refreshData();
   });
-  document.getElementById('a360-student-clear')?.addEventListener('click', () => {
-    state.studentIds = [];
-    renderStudentDropdown();
-  });
+  document.getElementById('a360-student-clear')?.addEventListener('click', () => { state.studentIds = []; renderStudentDropdown(); });
   document.getElementById('a360-apply-dates')?.addEventListener('click', () => {
     state.dateFrom = document.getElementById('a360-date-from').value;
     state.dateTo = document.getElementById('a360-date-to').value;
@@ -879,6 +1045,7 @@
   document.getElementById('a360-new-cp-btn-tab')?.addEventListener('click', () => openCheckpointModal(null));
   document.getElementById('a360-cp-save')?.addEventListener('click', saveCheckpoint);
   document.getElementById('a360-confirm-yes')?.addEventListener('click', confirmDeleteCheckpoint);
+  document.getElementById('a360-drawer-save')?.addEventListener('click', saveLessonOutcome);
   document.getElementById('a360-save-private-note-btn')?.addEventListener('click', () => saveNote('private'));
   document.getElementById('a360-save-family-note-btn')?.addEventListener('click', () => saveNote('family'));
   document.getElementById('a360-copy-report-btn')?.addEventListener('click', async () => {
@@ -886,9 +1053,7 @@
     try {
       await navigator.clipboard.writeText(state.lastParentReport.telegram_text || '');
       toast('Отчёт скопирован для Telegram', 'success');
-    } catch (e) {
-      toast('Не удалось скопировать автоматически', 'error');
-    }
+    } catch (e) { toast('Не удалось скопировать автоматически', 'error'); }
   });
 
   renderAll();
