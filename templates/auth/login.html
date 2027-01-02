@@ -9,61 +9,279 @@
 {% endblock %}
 
 {% block body %}
-<div class="ls-page" data-login-showcase="v3.48.0">
-  <div class="ls-shell">
+<div class="ls-page" data-login-showcase="v3.48.1">
 
-    <!-- Compact Top Bar -->
-    <header class="ls-topbar">
+  <!-- Sticky Header -->
+  <header class="ls-header">
+    <div class="ls-container ls-header-inner">
       <a href="{{ url_for('auth.login') }}" class="ls-brand" aria-label="BooStudy — на страницу входа">
         <span class="ls-brand-mark" aria-hidden="true">
           <i class="ph-bold ph-graduation-cap"></i>
         </span>
         <span class="ls-brand-text">
           <span class="ls-brand-name">BooStudy</span>
-          <span class="ls-brand-sub">Платформа подготовки к ОГЭ и ЕГЭ</span>
+          <span class="ls-brand-sub">Подготовка к ОГЭ и ЕГЭ</span>
         </span>
       </a>
 
-      <div class="ls-topbar-right">
+      <nav class="ls-nav" aria-label="Разделы страницы">
+        <a href="#roles" class="ls-nav-link">Кабинеты</a>
+        <a href="#workflow" class="ls-nav-link">Как это работает</a>
+        <a href="#ecosystem" class="ls-nav-link">Экосистема</a>
+        <a href="#faq" class="ls-nav-link">Вопросы</a>
+      </nav>
+
+      <div class="ls-header-right">
         {% if is_sandbox_mode %}
         <span class="ls-sandbox-pill" data-sandbox-badge="1">
-          <i class="ph-bold ph-flask"></i>
+          <i class="ph-bold ph-flask" aria-hidden="true"></i>
           <span>Песочница</span>
         </span>
         {% endif %}
 
         <div class="ls-status-pill" role="status" aria-live="polite" data-platform-status="ok">
           <span class="ls-status-dot" aria-hidden="true"></span>
-          <span class="ls-status-text-full">Все системы работают · <span class="ls-status-ver">v{{ app_version }}</span></span>
-          <span class="ls-status-text-short">Онлайн · <span class="ls-status-ver">v{{ app_version }}</span></span>
+          <span class="ls-status-text-full">Все системы работают · <span class="ls-status-ver ls-tabular">v{{ app_version }}</span></span>
+          <span class="ls-status-text-short">Онлайн · <span class="ls-status-ver ls-tabular">v{{ app_version }}</span></span>
         </div>
 
-        {% if config.ENABLE_DEMO_CONCEPT %}
-        <a href="{{ (config.DEMO_BASE_URL + '/demo') if config.DEMO_BASE_URL else url_for('auth.demo_choose') }}" class="ls-demo-btn">
-          <i class="ph-bold ph-play-circle"></i>
-          <span>Попробовать демо</span>
-        </a>
-        {% endif %}
+        <button type="button" class="ls-header-login-btn" data-ls-focus-login>
+          <i class="ph-bold ph-sign-in" aria-hidden="true"></i>
+          <span>Войти</span>
+        </button>
       </div>
-    </header>
+    </div>
+  </header>
 
-    <!-- Main Split Layout: Showcase (~58%) + Tactile Login Card (~42%) -->
-    <main class="ls-main">
+  <main>
 
-      <!-- Left: Interactive Bento Showcase -->
-      <section class="ls-showcase" aria-label="Возможности платформы BooStudy">
-        <div class="ls-hero">
+    <!-- SECTION 1: Hero + Tactile Login Card (12-Col Grid: 7 + 5) -->
+    <section class="ls-hero-band" aria-label="Вход и знакомство с BooStudy">
+      <div class="ls-container ls-hero-grid">
+
+        <!-- Left (7 cols): Offer + 3 Bento Theses + Actions -->
+        <div class="ls-hero-left">
+          <div class="ls-eyebrow">
+            <i class="ph-bold ph-sparkle" aria-hidden="true"></i>
+            <span>Платформа подготовки к ОГЭ и ЕГЭ · Информатика, математика и другие предметы</span>
+          </div>
+
           <h1 class="ls-hero-title">
-            Подготовка к ОГЭ и ЕГЭ <span class="ls-hero-title-accent">без хаоса</span>
+            Подготовка к экзаменам, <span class="ls-hero-title-accent">в которой всё на своих местах</span>
           </h1>
+
           <p class="ls-hero-lead">
-            Единое пространство для живых видеоуроков, домашних заданий, адаптивного тренажёра и спокойствия родителей.
+            Живые видеоуроки с интерактивной доской, адаптивный тренажёр по номерам экзамена и спокойный кабинет родителя — в одном светлом пространстве без чатов и таблиц.
+          </p>
+
+          <div class="ls-hero-theses">
+            <article class="ls-thesis-card">
+              <span class="ls-thesis-icon" aria-hidden="true"><i class="ph-bold ph-video-camera"></i></span>
+              <div class="ls-thesis-title">Видеоуроки и доска</div>
+              <p class="ls-thesis-desc">Всё в браузере, без сторонних программ и потерянных ссылок.</p>
+            </article>
+            <article class="ls-thesis-card">
+              <span class="ls-thesis-icon ls-thesis-icon--sky" aria-hidden="true"><i class="ph-bold ph-lightning"></i></span>
+              <div class="ls-thesis-title">Умный тренажёр и ДЗ</div>
+              <p class="ls-thesis-desc">Задания по номерам экзамена, таймеры и мгновенная автопроверка.</p>
+            </article>
+            <article class="ls-thesis-card">
+              <span class="ls-thesis-icon ls-thesis-icon--success" aria-hidden="true"><i class="ph-bold ph-shield-check"></i></span>
+              <div class="ls-thesis-title">Спокойствие родителей</div>
+              <p class="ls-thesis-desc">Прозрачный прогресс, баланс занятий и уведомления в Telegram.</p>
+            </article>
+          </div>
+
+          <div class="ls-hero-actions">
+            <a href="#roles" class="ls-hero-cta">
+              <span>Как устроена платформа</span>
+              <i class="ph-bold ph-arrow-down" aria-hidden="true"></i>
+            </a>
+            {% if config.ENABLE_DEMO_CONCEPT %}
+            <a href="{{ (config.DEMO_BASE_URL + '/demo') if config.DEMO_BASE_URL else url_for('auth.demo_choose') }}" class="ls-hero-demo-btn">
+              <i class="ph-bold ph-play-circle" aria-hidden="true"></i>
+              <span>Открыть демо-режим</span>
+            </a>
+            {% endif %}
+          </div>
+
+          <div class="ls-hero-strip" aria-label="Ключевые модули">
+            <span class="ls-strip-item"><i class="ph-bold ph-scribble-loop" aria-hidden="true"></i> Совместная доска</span>
+            <span class="ls-strip-item"><i class="ph-bold ph-calendar-blank" aria-hidden="true"></i> Расписание TimeSpace</span>
+            <span class="ls-strip-item"><i class="ph-bold ph-paper-plane-tilt" aria-hidden="true"></i> Telegram Mini App</span>
+            <span class="ls-strip-item"><i class="ph-bold ph-users-three" aria-hidden="true"></i> Семейные связки</span>
+          </div>
+        </div>
+
+        <!-- Right (5 cols): Solid Branded Login Card -->
+        <div class="ls-hero-right">
+          <div class="ls-auth-card" id="login-card">
+            <div class="ls-auth-head">
+              <div class="ls-auth-brand-row">
+                <div class="ls-auth-emblem" aria-hidden="true">
+                  <i class="ph-bold ph-graduation-cap"></i>
+                </div>
+                <div>
+                  <h2 class="ls-auth-title">Вход в личный кабинет</h2>
+                  <p class="ls-auth-subtitle">Введите логин и пароль от аккаунта BooStudy</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Flash & Form Errors -->
+            {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+            <div class="ls-alerts" role="alert">
+              {% for category, message in messages %}
+              <div class="ls-alert {% if category in ['danger', 'error'] %}ls-alert--danger{% elif category == 'warning' %}ls-alert--warning{% elif category == 'success' %}ls-alert--success{% else %}ls-alert--info{% endif %}">
+                <i class="ph-bold {% if category in ['danger', 'error'] %}ph-warning-circle{% elif category == 'warning' %}ph-warning{% elif category == 'success' %}ph-check-circle{% else %}ph-info{% endif %}" aria-hidden="true"></i>
+                <span>{{ message }}</span>
+              </div>
+              {% endfor %}
+            </div>
+            {% endif %}
+            {% endwith %}
+
+            {% if form and form.errors %}
+            <div class="ls-alerts" role="alert">
+              <div class="ls-alert ls-alert--danger">
+                <i class="ph-bold ph-x-circle" aria-hidden="true"></i>
+                <div>
+                  <strong>Проверьте заполнение формы:</strong>
+                  <ul class="ls-alert-list">
+                    {% for field_name, error_list in form.errors.items() %}
+                      {% for error in error_list %}
+                      <li>{{ field_name }}: {{ error }}</li>
+                      {% endfor %}
+                    {% endfor %}
+                  </ul>
+                </div>
+              </div>
+            </div>
+            {% endif %}
+
+            {% if form %}
+            <form
+              id="lsLoginForm"
+              method="POST"
+              action="{{ url_for('auth.login', next=request.args.get('next')) if request.args.get('next') else url_for('auth.login') }}"
+              class="ls-form"
+            >
+              {{ form.hidden_tag() }}
+              <input type="hidden" name="remember_present" value="1">
+
+              <div class="ls-field">
+                <label for="username" class="ls-label">Логин</label>
+                <div class="ls-input-wrap">
+                  <i class="ph-bold ph-user ls-input-icon" aria-hidden="true"></i>
+                  {{ form.username(
+                    id='username',
+                    class='ls-input',
+                    placeholder='Введите ваш логин',
+                    autocomplete='username',
+                    spellcheck='false',
+                    autocorrect='off',
+                    autocapitalize='none',
+                    enterkeyhint='next',
+                    required=True
+                  ) }}
+                </div>
+                {% if form.username.errors %}
+                <span class="ls-field-err">{{ form.username.errors[0] }}</span>
+                {% endif %}
+              </div>
+
+              <div class="ls-field">
+                <label for="password" class="ls-label">Пароль</label>
+                <div class="ls-input-wrap">
+                  <i class="ph-bold ph-lock-key ls-input-icon" aria-hidden="true"></i>
+                  {{ form.password(
+                    id='password',
+                    class='ls-input ls-input--password',
+                    placeholder='Введите пароль',
+                    autocomplete='current-password',
+                    enterkeyhint='done',
+                    required=True
+                  ) }}
+                  <button
+                    type="button"
+                    id="lsPasswordToggle"
+                    class="ls-pw-toggle"
+                    aria-label="Показать пароль"
+                    aria-pressed="false"
+                  >
+                    <i id="lsPasswordToggleIcon" class="ph-bold ph-eye" aria-hidden="true"></i>
+                  </button>
+                </div>
+                {% if form.password.errors %}
+                <span class="ls-field-err">{{ form.password.errors[0] }}</span>
+                {% endif %}
+              </div>
+
+              <div class="ls-options-row">
+                <label class="ls-check" for="remember">
+                  <input
+                    type="checkbox"
+                    id="remember"
+                    name="remember"
+                    value="1"
+                    class="ls-check-input"
+                    checked
+                  >
+                  <span class="ls-check-box" aria-hidden="true">
+                    <i class="ph-bold ph-check"></i>
+                  </span>
+                  <span>Запомнить меня</span>
+                </label>
+
+                <a href="{{ url_for('auth.forgot_password') }}" class="ls-link">Забыли пароль?</a>
+              </div>
+
+              <button type="submit" id="lsSubmitBtn" class="ls-submit-btn">
+                <span class="ls-spinner" aria-hidden="true"></span>
+                <i class="ph-bold ph-sign-in ls-btn-icon" aria-hidden="true"></i>
+                <span data-ls-submit-label>Войти в BooStudy</span>
+              </button>
+            </form>
+            {% else %}
+            <div class="ls-alert ls-alert--danger" role="alert">
+              <i class="ph-bold ph-warning-circle" aria-hidden="true"></i>
+              <span>Форма входа не загружена. Пожалуйста, обновите страницу.</span>
+            </div>
+            {% endif %}
+
+            <div class="ls-divider">или</div>
+
+            <a href="{{ url_for('auth.register') }}" class="ls-secondary-btn">
+              <i class="ph-bold ph-user-plus" aria-hidden="true"></i>
+              <span>Создать аккаунт</span>
+            </a>
+
+            <p class="ls-consent-note">
+              Входя в систему, вы принимаете
+              <a href="{{ url_for('main.legal_offer') }}">оферту</a>,
+              <a href="{{ url_for('main.legal_privacy') }}">политику конфиденциальности</a> и
+              <a href="{{ url_for('main.legal_consent') }}">согласие на обработку данных</a>.
+            </p>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- SECTION 2 (#roles): Full-Width Interactive 3-Role Showcase -->
+    <section id="roles" class="ls-band-white ls-anchor-section" aria-label="Три роли — единая система">
+      <div class="ls-container">
+        <div class="ls-section-head ls-section-head--center">
+          <span class="ls-section-eyebrow">Кабинеты платформы</span>
+          <h2 class="ls-section-title">Три роли — единая система</h2>
+          <p class="ls-section-lead">
+            У каждого участника учебного процесса свой спокойный интерфейс, но все данные синхронизируются автоматически.
           </p>
         </div>
 
-        <!-- Role Pill-Tabs -->
-        <div class="ls-tabs-wrap">
-          <div class="ls-role-tabs" role="tablist" aria-label="Сценарии BooStudy по ролям" data-ls-tablist>
+        <div class="ls-tabs-center">
+          <div class="ls-role-tabs" role="tablist" aria-label="Роли платформы BooStudy" data-ls-tablist>
             <button
               type="button"
               role="tab"
@@ -101,38 +319,63 @@
               <span>Преподавателю</span>
             </button>
           </div>
-          <span class="ls-role-hint">Переключите роль, чтобы посмотреть интерфейс</span>
         </div>
 
-        <!-- Bento Panels -->
-        <div class="ls-bento-stage">
+        <!-- PANEL 1: STUDENT -->
+        <div class="ls-role-panel" role="tabpanel" aria-labelledby="ls-tab-student" data-ls-panel="student">
+          <div class="ls-role-scene">
+            <div class="ls-role-info">
+              <div class="ls-role-info-top">
+                <span class="ls-badge ls-badge--indigo" style="align-self: flex-start;">Кабинет ученика</span>
+                <h3 class="ls-role-info-title">Понятный план к целевому баллу</h3>
+                <p class="ls-role-info-desc">
+                  Вместо разрозненных ссылок и файлов — единый рабочий стол с уроками, дедлайнами, тренажёром и видимым ростом по каждому номеру экзамена.
+                </p>
+                <ul class="ls-role-features">
+                  <li class="ls-role-feature">
+                    <span class="ls-role-feature-icon" aria-hidden="true"><i class="ph-bold ph-target"></i></span>
+                    <span>Личная траектория и прогресс по темам ОГЭ и ЕГЭ</span>
+                  </li>
+                  <li class="ls-role-feature">
+                    <span class="ls-role-feature-icon" aria-hidden="true"><i class="ph-bold ph-lightning"></i></span>
+                    <span>Интерактивный тренажёр с подсказками и автопроверкой</span>
+                  </li>
+                  <li class="ls-role-feature">
+                    <span class="ls-role-feature-icon" aria-hidden="true"><i class="ph-bold ph-video-camera"></i></span>
+                    <span>Вход на живой видеоурок и доску в один клик</span>
+                  </li>
+                  <li class="ls-role-feature">
+                    <span class="ls-role-feature-icon" aria-hidden="true"><i class="ph-bold ph-clock-countdown"></i></span>
+                    <span>Прозрачные дедлайны и напоминания в Telegram</span>
+                  </li>
+                </ul>
+              </div>
+              <button type="button" class="ls-role-cta-btn" data-ls-focus-login>
+                <span>Попробовать в личном кабинете</span>
+                <i class="ph-bold ph-arrow-right" aria-hidden="true"></i>
+              </button>
+            </div>
 
-          <!-- PANEL 1: STUDENT -->
-          <div class="ls-bento-panel" role="tabpanel" aria-labelledby="ls-tab-student" data-ls-panel="student">
-            <div class="ls-bento-grid">
-
-              <!-- Card 1: Trajectory Ring + Topic Bars -->
+            <div class="ls-bento-stage">
               <article class="ls-bento-card">
                 <div class="ls-bento-head">
                   <span class="ls-bento-label">
                     <span class="ls-bento-icon" aria-hidden="true"><i class="ph-bold ph-target"></i></span>
-                    Траектория подготовки
+                    Траектория
                   </span>
-                  <span class="ls-badge ls-badge--success ls-tabular">+12 баллов</span>
+                  <span class="ls-badge ls-badge--success ls-tabular">Пример интерфейса</span>
                 </div>
-
                 <div class="ls-traj-body">
-                  <div class="ls-ring-wrap" aria-label="Прогноз балла 84 из 100">
-                    <svg class="ls-ring-svg" viewBox="0 0 80 80" aria-hidden="true">
-                      <circle class="ls-ring-track" cx="40" cy="40" r="34"></circle>
-                      <circle class="ls-ring-fill" cx="40" cy="40" r="34"></circle>
+                  <div class="ls-ring-wrap" aria-label="Пример целевого балла 84 из 100">
+                    <svg class="ls-ring-svg" viewBox="0 0 100 100" aria-hidden="true">
+                      <circle class="ls-ring-track" cx="50" cy="50" r="42"></circle>
+                      <circle class="ls-ring-fill" cx="50" cy="50" r="42"></circle>
                     </svg>
                     <div class="ls-ring-center">
                       <span class="ls-ring-num ls-tabular">84</span>
                       <span class="ls-ring-cap">цель</span>
                     </div>
                   </div>
-
                   <div class="ls-bars">
                     <div class="ls-bar-row">
                       <div class="ls-bar-meta">
@@ -159,20 +402,17 @@
                 </div>
               </article>
 
-              <!-- Card 2: Interactive Mini-Trainer -->
               <article class="ls-bento-card" data-ls-trainer data-correct="3">
                 <div class="ls-bento-head">
                   <span class="ls-bento-label">
                     <span class="ls-bento-icon ls-bento-icon--sky" aria-hidden="true"><i class="ph-bold ph-lightning"></i></span>
-                    Живой мини-тренажёр
+                    Мини-тренажёр
                   </span>
-                  <span class="ls-badge ls-badge--indigo">Попробуйте</span>
+                  <span class="ls-badge ls-badge--indigo">Интерактив</span>
                 </div>
-
                 <p class="ls-trainer-prompt">
                   Сколько единиц в двоичной записи <span style="white-space: nowrap;">числа <span class="ls-trainer-code ls-tabular">19</span>?</span>
                 </p>
-
                 <div class="ls-trainer-options" role="group" aria-label="Варианты ответа">
                   <button type="button" class="ls-opt-chip ls-tabular" data-ls-answer="2" aria-pressed="false">2</button>
                   <button type="button" class="ls-opt-chip ls-tabular" data-ls-answer="3" aria-pressed="false">3</button>
@@ -183,13 +423,11 @@
                     <span>Подсказка</span>
                   </button>
                 </div>
-
                 <div class="ls-trainer-feedback" data-ls-feedback aria-live="polite">
-                  Выберите вариант — ответ проверится мгновенно.
+                  Выберите вариант ответа — проверка сработает мгновенно.
                 </div>
               </article>
 
-              <!-- Card 3: Upcoming Lesson -->
               <article class="ls-bento-card ls-bento-span2">
                 <div class="ls-lesson-row">
                   <div class="ls-lesson-info">
@@ -197,40 +435,64 @@
                       <i class="ph-bold ph-video-camera"></i>
                     </div>
                     <div>
-                      <div class="ls-lesson-title">Ближайший урок · Задание №15</div>
-                      <div class="ls-lesson-meta ls-tabular">Сегодня, 18:00 · Побитовая конъюнкция</div>
+                      <div class="ls-lesson-title">Ближайший урок · Разбор задания №15</div>
+                      <div class="ls-lesson-meta ls-tabular">Сегодня, 18:00 · Побитовая конъюнкция и практика на доске</div>
                     </div>
                   </div>
                   <div class="ls-lesson-badges">
-                    <span class="ls-badge ls-badge--indigo">
-                      <i class="ph-bold ph-scribble-loop" aria-hidden="true"></i>
-                      Интерактивная доска
-                    </span>
-                    <span class="ls-badge ls-badge--success">
-                      <i class="ph-bold ph-broadcast" aria-hidden="true"></i>
-                      Видеокомната
-                    </span>
+                    <span class="ls-badge ls-badge--indigo"><i class="ph-bold ph-scribble-loop" aria-hidden="true"></i> Интерактивная доска</span>
+                    <span class="ls-badge ls-badge--success"><i class="ph-bold ph-broadcast" aria-hidden="true"></i> Видеокомната</span>
                   </div>
                 </div>
               </article>
-
             </div>
           </div>
+        </div>
 
-          <!-- PANEL 2: PARENT -->
-          <div class="ls-bento-panel" role="tabpanel" aria-labelledby="ls-tab-parent" data-ls-panel="parent" hidden>
-            <div class="ls-bento-grid">
+        <!-- PANEL 2: PARENT -->
+        <div class="ls-role-panel" role="tabpanel" aria-labelledby="ls-tab-parent" data-ls-panel="parent" hidden>
+          <div class="ls-role-scene">
+            <div class="ls-role-info">
+              <div class="ls-role-info-top">
+                <span class="ls-badge ls-badge--success" style="align-self: flex-start;">Кабинет родителя</span>
+                <h3 class="ls-role-info-title">Полная ясность без лишних звонков</h3>
+                <p class="ls-role-info-desc">
+                  Вы видите, как регулярно проходят уроки, сдаётся ли домашняя работа в срок и какой комментарий оставил преподаватель после каждого занятия.
+                </p>
+                <ul class="ls-role-features">
+                  <li class="ls-role-feature">
+                    <span class="ls-role-feature-icon" aria-hidden="true"><i class="ph-bold ph-check-circle"></i></span>
+                    <span>Посещаемость, сданные ДЗ и остаток занятий на одном экране</span>
+                  </li>
+                  <li class="ls-role-feature">
+                    <span class="ls-role-feature-icon" aria-hidden="true"><i class="ph-bold ph-trend-up"></i></span>
+                    <span>Наглядная динамика баллов по пробным вариантам</span>
+                  </li>
+                  <li class="ls-role-feature">
+                    <span class="ls-role-feature-icon" aria-hidden="true"><i class="ph-bold ph-chat-circle-text"></i></span>
+                    <span>Публичная обратная связь преподавателя после урока</span>
+                  </li>
+                  <li class="ls-role-feature">
+                    <span class="ls-role-feature-icon" aria-hidden="true"><i class="ph-bold ph-paper-plane-tilt"></i></span>
+                    <span>Деликатные уведомления в Telegram и запросы на перенос</span>
+                  </li>
+                </ul>
+              </div>
+              <button type="button" class="ls-role-cta-btn" data-ls-focus-login>
+                <span>Попробовать в личном кабинете</span>
+                <i class="ph-bold ph-arrow-right" aria-hidden="true"></i>
+              </button>
+            </div>
 
-              <!-- Card 1: Peace of Mind KPI Strip -->
+            <div class="ls-bento-stage">
               <article class="ls-bento-card ls-bento-span2">
                 <div class="ls-bento-head">
                   <span class="ls-bento-label">
                     <span class="ls-bento-icon ls-bento-icon--success" aria-hidden="true"><i class="ph-bold ph-shield-check"></i></span>
                     Центр спокойствия родителя
                   </span>
-                  <span class="ls-badge ls-badge--success">Всё под контролем</span>
+                  <span class="ls-badge ls-badge--success">Пример отчёта</span>
                 </div>
-
                 <div class="ls-kpi-strip">
                   <div class="ls-kpi-box">
                     <span class="ls-kpi-label">Посещаемость</span>
@@ -238,9 +500,9 @@
                     <span class="ls-badge ls-badge--success" style="align-self: flex-start;">Без пропусков</span>
                   </div>
                   <div class="ls-kpi-box">
-                    <span class="ls-kpi-label">Домашние работы</span>
+                    <span class="ls-kpi-label">Сдача ДЗ в срок</span>
                     <span class="ls-kpi-val ls-tabular">14 / 15</span>
-                    <span class="ls-badge ls-badge--indigo" style="align-self: flex-start;">Сдано вовремя</span>
+                    <span class="ls-badge ls-badge--indigo" style="align-self: flex-start;">По графику</span>
                   </div>
                   <div class="ls-kpi-box">
                     <span class="ls-kpi-label">Остаток занятий</span>
@@ -250,7 +512,6 @@
                 </div>
               </article>
 
-              <!-- Card 2: Score Dynamics SVG Chart -->
               <article class="ls-bento-card">
                 <div class="ls-bento-head">
                   <span class="ls-bento-label">
@@ -259,23 +520,22 @@
                   </span>
                   <span class="ls-badge ls-badge--indigo ls-tabular">62 → 81</span>
                 </div>
-
                 <div class="ls-chart-wrap">
-                  <svg class="ls-chart-svg" viewBox="0 0 260 92" preserveAspectRatio="none" aria-label="График роста баллов с 62 до 81">
+                  <svg class="ls-chart-svg" viewBox="0 0 360 130" preserveAspectRatio="none" aria-label="Пример графика роста баллов по пробникам">
                     <defs>
-                      <linearGradient id="lsScoreArea" x1="0" y1="0" x2="0" y2="1">
+                      <linearGradient id="lsParentChartFill" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="0%" stop-color="#4F46E5" stop-opacity="0.22"></stop>
                         <stop offset="100%" stop-color="#4F46E5" stop-opacity="0.01"></stop>
                       </linearGradient>
                     </defs>
-                    <line x1="0" y1="22" x2="260" y2="22" stroke="rgba(15,23,42,0.06)" stroke-dasharray="3 3"></line>
-                    <line x1="0" y1="54" x2="260" y2="54" stroke="rgba(15,23,42,0.06)" stroke-dasharray="3 3"></line>
-                    <path d="M 10 72 C 55 68, 70 54, 95 48 C 125 41, 150 36, 178 28 C 205 21, 228 16, 250 14 L 250 88 L 10 88 Z" fill="url(#lsScoreArea)"></path>
-                    <path d="M 10 72 C 55 68, 70 54, 95 48 C 125 41, 150 36, 178 28 C 205 21, 228 16, 250 14" fill="none" stroke="#4F46E5" stroke-width="2.5" stroke-linecap="round"></path>
-                    <circle cx="10" cy="72" r="3.5" fill="#FFFFFF" stroke="#4F46E5" stroke-width="2"></circle>
-                    <circle cx="95" cy="48" r="3.5" fill="#FFFFFF" stroke="#4F46E5" stroke-width="2"></circle>
-                    <circle cx="178" cy="28" r="3.5" fill="#FFFFFF" stroke="#4F46E5" stroke-width="2"></circle>
-                    <circle cx="250" cy="14" r="4.5" fill="#4F46E5" stroke="#FFFFFF" stroke-width="2"></circle>
+                    <line x1="0" y1="30" x2="360" y2="30" stroke="rgba(15,23,42,0.06)" stroke-dasharray="4 4"></line>
+                    <line x1="0" y1="74" x2="360" y2="74" stroke="rgba(15,23,42,0.06)" stroke-dasharray="4 4"></line>
+                    <path d="M 14 102 C 74 96, 98 76, 132 68 C 174 58, 212 49, 248 39 C 284 29, 316 22, 346 18 L 346 124 L 14 124 Z" fill="url(#lsParentChartFill)"></path>
+                    <path d="M 14 102 C 74 96, 98 76, 132 68 C 174 58, 212 49, 248 39 C 284 29, 316 22, 346 18" fill="none" stroke="#4F46E5" stroke-width="3" stroke-linecap="round"></path>
+                    <circle cx="14" cy="102" r="4.5" fill="#FFFFFF" stroke="#4F46E5" stroke-width="2.5"></circle>
+                    <circle cx="132" cy="68" r="4.5" fill="#FFFFFF" stroke="#4F46E5" stroke-width="2.5"></circle>
+                    <circle cx="248" cy="39" r="4.5" fill="#FFFFFF" stroke="#4F46E5" stroke-width="2.5"></circle>
+                    <circle cx="346" cy="18" r="5.5" fill="#4F46E5" stroke="#FFFFFF" stroke-width="2.5"></circle>
                   </svg>
                   <div class="ls-chart-axis ls-tabular">
                     <span>Окт</span>
@@ -286,37 +546,62 @@
                 </div>
               </article>
 
-              <!-- Card 3: Tutor Feedback + Telegram Badge -->
               <article class="ls-bento-card">
                 <div class="ls-bento-head">
                   <span class="ls-bento-label">
                     <span class="ls-bento-icon ls-bento-icon--sky" aria-hidden="true"><i class="ph-bold ph-chat-circle-text"></i></span>
-                    Обратная связь
+                    Итог урока
                   </span>
-                  <span class="ls-badge ls-badge--sky">
-                    <i class="ph-bold ph-paper-plane-tilt" aria-hidden="true"></i>
-                    Telegram-уведомления
-                  </span>
+                  <span class="ls-badge ls-badge--sky"><i class="ph-bold ph-paper-plane-tilt" aria-hidden="true"></i> Telegram</span>
                 </div>
-
                 <div class="ls-quote-box">
-                  «Уверенно разобрали рекурсию и кэширование. Ошибок в базовой части нет, к четвергу выдал 4 задачи на закрепление.»
+                  «Уверенно разобрали рекурсию и кэширование. Базовая часть без ошибок, к следующему уроку выдали 4 задачи на закрепление.»
                 </div>
-
                 <div class="ls-quote-footer">
-                  <span>Итог урока · Информатика ЕГЭ</span>
+                  <span>Информатика ЕГЭ</span>
                   <span class="ls-tabular">Отправлено в 19:05</span>
                 </div>
               </article>
-
             </div>
           </div>
+        </div>
 
-          <!-- PANEL 3: TUTOR -->
-          <div class="ls-bento-panel" role="tabpanel" aria-labelledby="ls-tab-tutor" data-ls-panel="tutor" hidden>
-            <div class="ls-bento-grid">
+        <!-- PANEL 3: TUTOR -->
+        <div class="ls-role-panel" role="tabpanel" aria-labelledby="ls-tab-tutor" data-ls-panel="tutor" hidden>
+          <div class="ls-role-scene">
+            <div class="ls-role-info">
+              <div class="ls-role-info-top">
+                <span class="ls-badge ls-badge--warn" style="align-self: flex-start;">Кабинет преподавателя</span>
+                <h3 class="ls-role-info-title">Уроки, проверка и семья в одном рабочем окне</h3>
+                <p class="ls-role-info-desc">
+                  TimeSpace держит расписание и переносы, сгруппированное ДЗ экономит часы на рутине, а единый инбокс хранит все обращения учеников и родителей.
+                </p>
+                <ul class="ls-role-features">
+                  <li class="ls-role-feature">
+                    <span class="ls-role-feature-icon" aria-hidden="true"><i class="ph-bold ph-calendar-blank"></i></span>
+                    <span>Умное расписание TimeSpace со слотами и автопереносами</span>
+                  </li>
+                  <li class="ls-role-feature">
+                    <span class="ls-role-feature-icon" aria-hidden="true"><i class="ph-bold ph-stack"></i></span>
+                    <span>Выдача сгруппированных ДЗ по номерам экзамена</span>
+                  </li>
+                  <li class="ls-role-feature">
+                    <span class="ls-role-feature-icon" aria-hidden="true"><i class="ph-bold ph-checks"></i></span>
+                    <span>Автопроверка базовых заданий и быстрый разбор решений</span>
+                  </li>
+                  <li class="ls-role-feature">
+                    <span class="ls-role-feature-icon" aria-hidden="true"><i class="ph-bold ph-tray"></i></span>
+                    <span>Единый центр обращений семьи со статусами заявок</span>
+                  </li>
+                </ul>
+              </div>
+              <button type="button" class="ls-role-cta-btn" data-ls-focus-login>
+                <span>Попробовать в личном кабинете</span>
+                <i class="ph-bold ph-arrow-right" aria-hidden="true"></i>
+              </button>
+            </div>
 
-              <!-- Card 1: TimeSpace Schedule -->
+            <div class="ls-bento-stage">
               <article class="ls-bento-card">
                 <div class="ls-bento-head">
                   <span class="ls-bento-label">
@@ -325,7 +610,6 @@
                   </span>
                   <span class="ls-badge ls-badge--indigo ls-tabular">3 урока</span>
                 </div>
-
                 <div class="ls-slot-list">
                   <div class="ls-slot-item">
                     <span class="ls-slot-stripe" aria-hidden="true"></span>
@@ -340,7 +624,7 @@
                     <span class="ls-slot-time ls-tabular">17:30</span>
                     <div class="ls-slot-info">
                       <div class="ls-slot-name">Артём М. · ОГЭ Практика</div>
-                      <div class="ls-slot-sub">Разбор ошибок ДЗ</div>
+                      <div class="ls-slot-sub">Разбор ошибок домашней работы</div>
                     </div>
                   </div>
                   <div class="ls-slot-item">
@@ -354,34 +638,25 @@
                 </div>
               </article>
 
-              <!-- Card 2: Smart Grouped Homework -->
               <article class="ls-bento-card">
                 <div class="ls-bento-head">
                   <span class="ls-bento-label">
                     <span class="ls-bento-icon ls-bento-icon--warn" aria-hidden="true"><i class="ph-bold ph-stack"></i></span>
-                    Умная выдача ДЗ
+                    Сгруппированное ДЗ
                   </span>
-                  <span class="ls-badge ls-badge--warn ls-tabular">Автопроверка</span>
+                  <span class="ls-badge ls-badge--warn">Автопроверка</span>
                 </div>
-
                 <div class="ls-hw-chips ls-tabular">
-                  <span class="ls-hw-chip">№7 — 5 шт.</span>
-                  <span class="ls-hw-chip">№11 — 6 шт.</span>
-                  <span class="ls-hw-chip">№15 — 3 шт.</span>
+                  <div class="ls-hw-row"><span>Задание №7</span><span>5 шт.</span></div>
+                  <div class="ls-hw-row"><span>Задание №11</span><span>6 шт.</span></div>
+                  <div class="ls-hw-row"><span>Задание №15</span><span>3 шт.</span></div>
                 </div>
-
-                <div class="ls-hw-summary">
-                  <span>Сданные работы на проверке</span>
-                  <span class="ls-hw-count ls-tabular">4 работы</span>
-                </div>
-
-                <div class="ls-quote-footer">
-                  <span>Дедлайн группы: Чт · 21:00</span>
-                  <span>Синхронизировано с тренажёром</span>
+                <div class="ls-hw-summary ls-tabular">
+                  <span>Ожидают проверки</span>
+                  <span>4 работы</span>
                 </div>
               </article>
 
-              <!-- Card 3: Family Inbox & Analytics -->
               <article class="ls-bento-card ls-bento-span2">
                 <div class="ls-lesson-row">
                   <div class="ls-lesson-info">
@@ -389,290 +664,280 @@
                       <i class="ph-bold ph-tray"></i>
                     </div>
                     <div>
-                      <div class="ls-lesson-title">Обращения семьи · Запрос переноса занятия на пятницу 17:00</div>
-                      <div class="ls-lesson-meta">Подтверждение в один клик с автоматическим обновлением календаря</div>
+                      <div class="ls-lesson-title">Обращение семьи · Перенос урока на пятницу, 17:00</div>
+                      <div class="ls-lesson-meta">Календарь и уведомления обновятся автоматически после ответа</div>
                     </div>
                   </div>
-                  <div class="ls-lesson-badges">
-                    <span class="ls-badge ls-badge--indigo">
-                      <i class="ph-bold ph-chart-line-up" aria-hidden="true"></i>
-                      Аналитика и переносы
-                    </span>
+                  <div class="ls-preview-actions" aria-hidden="true">
+                    <span class="ls-preview-chip-btn ls-preview-chip-btn--primary"><i class="ph-bold ph-check"></i> Подтвердить</span>
+                    <span class="ls-preview-chip-btn"><i class="ph-bold ph-clock"></i> Другое время</span>
                   </div>
                 </div>
               </article>
-
             </div>
           </div>
-
         </div>
 
-        <!-- Platform Real Modules Strip -->
-        <div class="ls-modules-strip" aria-label="Модули платформы">
-          <span class="ls-module-item"><i class="ph-bold ph-video-camera" aria-hidden="true"></i> Видеоуроки и доска</span>
-          <span class="ls-module-item"><i class="ph-bold ph-lightning" aria-hidden="true"></i> Адаптивный тренажёр</span>
-          <span class="ls-module-item"><i class="ph-bold ph-paper-plane-tilt" aria-hidden="true"></i> Telegram-бот и Mini App</span>
-          <span class="ls-module-item"><i class="ph-bold ph-users-three" aria-hidden="true"></i> Кабинет родителя</span>
+      </div>
+    </section>
+
+    <!-- SECTION 3 (#workflow): 4-Step Preparation Story -->
+    <section id="workflow" class="ls-band-canvas ls-anchor-section" aria-label="Как проходит подготовка в BooStudy">
+      <div class="ls-container">
+        <div class="ls-section-head">
+          <span class="ls-section-eyebrow">Учебный процесс</span>
+          <h2 class="ls-section-title">Как проходит подготовка в BooStudy</h2>
+          <p class="ls-section-lead">
+            Понятный цикл из четырёх шагов — от стартовой диагностики до стабильного результата на экзамене.
+          </p>
         </div>
-      </section>
 
-      <!-- Right: Tactile Login Card with Interactive BooStudy SVG Mascot -->
-      <section class="ls-auth-col" aria-label="Форма входа в BooStudy">
-        <div class="ls-auth-card">
+        <div class="ls-workflow-grid">
+          <article class="ls-step-card">
+            <div class="ls-step-top">
+              <span class="ls-step-num ls-tabular">01</span>
+              <span class="ls-step-icon" aria-hidden="true"><i class="ph-bold ph-compass"></i></span>
+            </div>
+            <h3 class="ls-step-title">Диагностика и цель</h3>
+            <p class="ls-step-desc">
+              Определяем стартовый уровень и строим личный учебный план по темам и номерам экзамена.
+            </p>
+            <span class="ls-step-tag">Индивидуальная траектория</span>
+          </article>
 
-          <div class="ls-auth-head">
-            <!-- Minimalist Interactive SVG Ghost Mascot -->
-            <div class="ls-mascot-wrap" aria-hidden="true">
-              <svg
-                id="lsMascotSvg"
-                class="ls-mascot-svg"
-                data-state="idle"
-                viewBox="0 0 120 108"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-              >
-                <!-- Soft pastel halo -->
-                <circle cx="60" cy="54" r="44" fill="#EEF2FF"></circle>
-                <ellipse cx="60" cy="98" rx="26" ry="4.5" fill="rgba(79, 70, 229, 0.12)"></ellipse>
+          <article class="ls-step-card">
+            <div class="ls-step-top">
+              <span class="ls-step-num ls-step-num--sky ls-tabular">02</span>
+              <span class="ls-step-icon" aria-hidden="true"><i class="ph-bold ph-video-camera"></i></span>
+            </div>
+            <h3 class="ls-step-title">Живой урок и доска</h3>
+            <p class="ls-step-desc">
+              Видеосвязь, совместная интерактивная доска и конспект работают прямо внутри платформы в браузере.
+            </p>
+            <span class="ls-step-tag">Без лишних программ</span>
+          </article>
 
-                <!-- Ghost Body Group -->
-                <g class="ls-mascot-body">
-                  <!-- Main ghost silhouette -->
-                  <path
-                    d="M32 52C32 34.3269 44.536 20 60 20C75.464 20 88 34.3269 88 52V83.5C88 86.2 84.8 87.6 82.8 85.8L78.4 81.8C76.7 80.3 74.1 80.3 72.4 81.8L68.2 85.6C66.5 87.1 63.9 87.1 62.2 85.6L60 83.6L57.8 85.6C56.1 87.1 53.5 87.1 51.8 85.6L47.6 81.8C45.9 80.3 43.3 80.3 41.6 81.8L37.2 85.8C35.2 87.6 32 86.2 32 83.5V52Z"
-                    fill="#FFFFFF"
-                    stroke="#6366F1"
-                    stroke-width="2.2"
-                    stroke-linejoin="round"
-                  ></path>
+          <article class="ls-step-card">
+            <div class="ls-step-top">
+              <span class="ls-step-num ls-step-num--warn ls-tabular">03</span>
+              <span class="ls-step-icon" aria-hidden="true"><i class="ph-bold ph-lightning"></i></span>
+            </div>
+            <h3 class="ls-step-title">Практика и автопроверка</h3>
+            <p class="ls-step-desc">
+              Задания из актуального банка ОГЭ и ЕГЭ, удобные таймеры и мгновенный разбор допущенных ошибок.
+            </p>
+            <span class="ls-step-tag">Банк задач и тренажёр</span>
+          </article>
 
-                  <!-- Subtle inner top highlight -->
-                  <path
-                    d="M42 36C45.5 29.5 52 26 60 26"
-                    stroke="#E0E7FF"
-                    stroke-width="3"
-                    stroke-linecap="round"
-                  ></path>
+          <article class="ls-step-card">
+            <div class="ls-step-top">
+              <span class="ls-step-num ls-step-num--success ls-tabular">04</span>
+              <span class="ls-step-icon" aria-hidden="true"><i class="ph-bold ph-chart-line-up"></i></span>
+            </div>
+            <h3 class="ls-step-title">Прозрачный результат</h3>
+            <p class="ls-step-desc">
+              Журнал оценок, история уроков, баланс занятий и деликатные уведомления в Telegram для ученика и родителя.
+            </p>
+            <span class="ls-step-tag">Спокойный контроль</span>
+          </article>
+        </div>
+      </div>
+    </section>
 
-                  <!-- Soft cheeks -->
-                  <ellipse cx="43.5" cy="56.5" rx="4.2" ry="2.4" fill="#FBCFE8" opacity="0.7"></ellipse>
-                  <ellipse cx="76.5" cy="56.5" rx="4.2" ry="2.4" fill="#FBCFE8" opacity="0.7"></ellipse>
+    <!-- SECTION 4 (#ecosystem & #faq): Telegram + Live Status + FAQ -->
+    <section id="ecosystem" class="ls-band-white ls-anchor-section" aria-label="Экосистема Telegram, статус платформы и частые вопросы">
+      <div class="ls-container ls-eco-grid">
 
-                  <!-- Eyes & friendly smile -->
-                  <g class="ls-mascot-eyes">
-                    <circle cx="49" cy="49" r="4.2" fill="#1E1B4B"></circle>
-                    <circle cx="71" cy="49" r="4.2" fill="#1E1B4B"></circle>
-                    <circle cx="50.4" cy="47.5" r="1.4" fill="#FFFFFF"></circle>
-                    <circle cx="72.4" cy="47.5" r="1.4" fill="#FFFFFF"></circle>
-                  </g>
-
-                  <!-- Friendly smile -->
-                  <path
-                    d="M54.5 58.5C56.2 60.8 58 61.6 60 61.6C62 61.6 63.8 60.8 65.5 58.5"
-                    stroke="#4338CA"
-                    stroke-width="2.1"
-                    stroke-linecap="round"
-                  ></path>
-
-                  <!-- Left Paw -->
-                  <g class="ls-mascot-paw-left">
-                    <rect
-                      x="22"
-                      y="60"
-                      width="16"
-                      height="11.5"
-                      rx="5.75"
-                      fill="#FFFFFF"
-                      stroke="#6366F1"
-                      stroke-width="2.1"
-                    ></rect>
-                  </g>
-
-                  <!-- Right Paw -->
-                  <g class="ls-mascot-paw-right">
-                    <rect
-                      x="82"
-                      y="60"
-                      width="16"
-                      height="11.5"
-                      rx="5.75"
-                      fill="#FFFFFF"
-                      stroke="#6366F1"
-                      stroke-width="2.1"
-                    ></rect>
-                  </g>
-                </g>
-              </svg>
+        <!-- Left (5 cols): Telegram Card + Live Status Card -->
+        <div class="ls-eco-left">
+          <article class="ls-eco-card">
+            <div class="ls-bento-head">
+              <span class="ls-bento-label">
+                <span class="ls-bento-icon ls-bento-icon--sky" aria-hidden="true"><i class="ph-bold ph-paper-plane-tilt"></i></span>
+                Telegram-бот и Mini App
+              </span>
+              <span class="ls-badge ls-badge--sky">Уведомления</span>
             </div>
 
-            <h2 class="ls-auth-title">Вход в BooStudy</h2>
-            <p class="ls-auth-subtitle">Введите логин и пароль от личного кабинета</p>
+            <div class="ls-tg-bubble">
+              <div class="ls-tg-bubble-head">
+                <span>BooStudy Бот</span>
+                <span class="ls-tg-time ls-tabular">18:40</span>
+              </div>
+              <div class="ls-tg-text">
+                <strong>Новое домашнее задание</strong><br>
+                №7 — 5 шт. · №11 — 6 шт.<br>
+                Срок сдачи: четверг, 21:00
+              </div>
+              <span class="ls-tg-action">
+                <i class="ph-bold ph-arrow-square-out" aria-hidden="true"></i>
+                Открыть задание
+              </span>
+            </div>
+
+            <ul class="ls-tg-list">
+              <li><i class="ph-bold ph-bell-ringing" aria-hidden="true"></i> Напоминания об уроках</li>
+              <li><i class="ph-bold ph-check-circle" aria-hidden="true"></i> Проверки и комментарии</li>
+              <li><i class="ph-bold ph-tray" aria-hidden="true"></i> Обращения и переносы</li>
+              <li><i class="ph-bold ph-moon" aria-hidden="true"></i> Настройка тихих часов</li>
+            </ul>
+          </article>
+
+          <article class="ls-eco-card">
+            <div class="ls-bento-head">
+              <span class="ls-bento-label">
+                <span class="ls-bento-icon ls-bento-icon--success" aria-hidden="true"><i class="ph-bold ph-pulse"></i></span>
+                Состояние платформы
+              </span>
+              <span class="ls-badge ls-badge--success ls-tabular">v{{ app_version }}</span>
+            </div>
+
+            <div class="ls-status-list">
+              <div class="ls-status-row">
+                <span>Веб-платформа</span>
+                <span class="ls-status-row-ok"><span class="ls-dot-sm" aria-hidden="true"></span>Работает</span>
+              </div>
+              <div class="ls-status-row">
+                <span>Видеокомнаты и доска</span>
+                <span class="ls-status-row-ok"><span class="ls-dot-sm" aria-hidden="true"></span>Работает</span>
+              </div>
+              <div class="ls-status-row">
+                <span>Тренажёр и ДЗ</span>
+                <span class="ls-status-row-ok"><span class="ls-dot-sm" aria-hidden="true"></span>Работает</span>
+              </div>
+              <div class="ls-status-row">
+                <span>Telegram-интеграция</span>
+                <span class="ls-status-row-ok"><span class="ls-dot-sm" aria-hidden="true"></span>Работает</span>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <!-- Right (7 cols): FAQ Accordion -->
+        <div id="faq" class="ls-faq-col ls-anchor-section">
+          <div class="ls-section-head" style="margin-bottom: 12px;">
+            <span class="ls-section-eyebrow">Частые вопросы</span>
+            <h2 class="ls-section-title">Коротко о главном</h2>
           </div>
 
-          <!-- Flash & Form Errors -->
-          {% with messages = get_flashed_messages(with_categories=true) %}
-          {% if messages %}
-          <div class="ls-alerts" role="alert">
-            {% for category, message in messages %}
-            <div class="ls-alert {% if category in ['danger', 'error'] %}ls-alert--danger{% elif category == 'warning' %}ls-alert--warning{% elif category == 'success' %}ls-alert--success{% else %}ls-alert--info{% endif %}">
-              <i class="ph-bold {% if category in ['danger', 'error'] %}ph-warning-circle{% elif category == 'warning' %}ph-warning{% elif category == 'success' %}ph-check-circle{% else %}ph-info{% endif %}" aria-hidden="true"></i>
-              <span>{{ message }}</span>
-            </div>
-            {% endfor %}
+          <div class="ls-faq-list">
+            <details class="ls-faq-item" open>
+              <summary class="ls-faq-summary">
+                <span>Как начать заниматься на платформе?</span>
+                <span class="ls-faq-chevron" aria-hidden="true"><i class="ph-bold ph-caret-down"></i></span>
+              </summary>
+              <div class="ls-faq-answer">
+                Создайте аккаунт через форму регистрации или войдите по логину и паролю от вашего преподавателя. После входа откроется личный кабинет с расписанием, заданиями и тренажёром.
+              </div>
+            </details>
+
+            <details class="ls-faq-item">
+              <summary class="ls-faq-summary">
+                <span>Как родитель подключается к профилю ребёнка?</span>
+                <span class="ls-faq-chevron" aria-hidden="true"><i class="ph-bold ph-caret-down"></i></span>
+              </summary>
+              <div class="ls-faq-answer">
+                Подключение выполняется по безопасному 6-значному коду из профиля ученика. После подтверждения родителю становится доступен кабинет со статистикой посещаемости, ДЗ, балансом уроков и комментариями преподавателя.
+              </div>
+            </details>
+
+            <details class="ls-faq-item">
+              <summary class="ls-faq-summary">
+                <span>Какие предметы и экзамены поддерживаются?</span>
+                <span class="ls-faq-chevron" aria-hidden="true"><i class="ph-bold ph-caret-down"></i></span>
+              </summary>
+              <div class="ls-faq-answer">
+                BooStudy поддерживает подготовку к ОГЭ и ЕГЭ по информатике, математике и другим предметам — с отдельными траекториями, банками задач и расписанием для каждого направления.
+              </div>
+            </details>
+
+            <details class="ls-faq-item">
+              <summary class="ls-faq-summary">
+                <span>Можно ли заниматься и проверять расписание с телефона?</span>
+                <span class="ls-faq-chevron" aria-hidden="true"><i class="ph-bold ph-caret-down"></i></span>
+              </summary>
+              <div class="ls-faq-answer">
+                Да. Платформа адаптирована под мобильные экраны, а через Telegram-бот и Mini App удобно проверять расписание, получать уведомления о проверке ДЗ и отправлять запросы на перенос.
+              </div>
+            </details>
+
+            <details class="ls-faq-item">
+              <summary class="ls-faq-summary">
+                <span>Как подключиться преподавателю?</span>
+                <span class="ls-faq-chevron" aria-hidden="true"><i class="ph-bold ph-caret-down"></i></span>
+              </summary>
+              <div class="ls-faq-answer">
+                Преподаватели подключаются по персональному приглашению от команды BooStudy. После активации аккаунта сразу доступны TimeSpace, видеокомнаты, выдача сгруппированных ДЗ и кабинет управления учениками.
+              </div>
+            </details>
           </div>
-          {% endif %}
-          {% endwith %}
+        </div>
 
-          {% if form and form.errors %}
-          <div class="ls-alerts" role="alert">
-            <div class="ls-alert ls-alert--danger">
-              <i class="ph-bold ph-x-circle" aria-hidden="true"></i>
-              <div>
-                <strong>Проверьте заполнение формы:</strong>
-                <ul class="ls-alert-list">
-                  {% for field_name, error_list in form.errors.items() %}
-                    {% for error in error_list %}
-                    <li>{{ field_name }}: {{ error }}</li>
-                    {% endfor %}
-                  {% endfor %}
-                </ul>
-              </div>
-            </div>
+      </div>
+    </section>
+
+    <!-- SECTION 5: Final Soft CTA Banner -->
+    <section class="ls-cta-band" aria-label="Начать работу с BooStudy">
+      <div class="ls-container">
+        <div class="ls-cta-banner">
+          <div class="ls-cta-copy">
+            <h2 class="ls-cta-title">Готовы к спокойной и системной подготовке?</h2>
+            <p class="ls-cta-desc">
+              Войдите в свой кабинет или создайте новый аккаунт — все уроки, задания и прогресс собраны в одном месте.
+            </p>
           </div>
-          {% endif %}
-
-          {% if form %}
-          <form
-            id="lsLoginForm"
-            method="POST"
-            action="{{ url_for('auth.login', next=request.args.get('next')) if request.args.get('next') else url_for('auth.login') }}"
-            class="ls-form"
-          >
-            {{ form.hidden_tag() }}
-            <input type="hidden" name="remember_present" value="1">
-
-            <!-- Username -->
-            <div class="ls-field">
-              <div class="ls-label-row">
-                <label for="username" class="ls-label">Логин</label>
-              </div>
-              <div class="ls-input-wrap">
-                <i class="ph-bold ph-user ls-input-icon" aria-hidden="true"></i>
-                {{ form.username(
-                  id='username',
-                  class='ls-input',
-                  placeholder='Введите ваш логин',
-                  autocomplete='username',
-                  spellcheck='false',
-                  autocorrect='off',
-                  autocapitalize='none',
-                  enterkeyhint='next',
-                  required=True,
-                  autofocus=True
-                ) }}
-              </div>
-              {% if form.username.errors %}
-              <span class="ls-field-err">{{ form.username.errors[0] }}</span>
-              {% endif %}
-            </div>
-
-            <!-- Password -->
-            <div class="ls-field">
-              <div class="ls-label-row">
-                <label for="password" class="ls-label">Пароль</label>
-              </div>
-              <div class="ls-input-wrap">
-                <i class="ph-bold ph-lock-key ls-input-icon" aria-hidden="true"></i>
-                {{ form.password(
-                  id='password',
-                  class='ls-input ls-input--password',
-                  placeholder='Введите пароль',
-                  autocomplete='current-password',
-                  enterkeyhint='done',
-                  required=True
-                ) }}
-                <button
-                  type="button"
-                  id="lsPasswordToggle"
-                  class="ls-pw-toggle"
-                  aria-label="Показать пароль"
-                  aria-pressed="false"
-                >
-                  <i id="lsPasswordToggleIcon" class="ph-bold ph-eye" aria-hidden="true"></i>
-                </button>
-              </div>
-              {% if form.password.errors %}
-              <span class="ls-field-err">{{ form.password.errors[0] }}</span>
-              {% endif %}
-            </div>
-
-            <!-- Remember me + Forgot password -->
-            <div class="ls-options-row">
-              <label class="ls-check" for="remember">
-                <input
-                  type="checkbox"
-                  id="remember"
-                  name="remember"
-                  value="1"
-                  class="ls-check-input"
-                  checked
-                >
-                <span class="ls-check-box" aria-hidden="true">
-                  <i class="ph-bold ph-check"></i>
-                </span>
-                <span>Запомнить меня</span>
-              </label>
-
-              <a href="{{ url_for('auth.forgot_password') }}" class="ls-link">Забыли пароль?</a>
-            </div>
-
-            <!-- Submit Button -->
-            <button type="submit" id="lsSubmitBtn" class="ls-submit-btn">
-              <span class="ls-spinner" aria-hidden="true"></span>
-              <i class="ph-bold ph-sign-in ls-btn-icon" aria-hidden="true"></i>
-              <span data-ls-submit-label>Войти в BooStudy</span>
+          <div class="ls-cta-actions">
+            <button type="button" class="ls-cta-primary" data-ls-focus-login>
+              <i class="ph-bold ph-sign-in" aria-hidden="true"></i>
+              <span>Войти в кабинет</span>
             </button>
-          </form>
-          {% else %}
-          <div class="ls-alert ls-alert--danger" role="alert">
-            <i class="ph-bold ph-warning-circle" aria-hidden="true"></i>
-            <span>Форма входа не загружена. Пожалуйста, обновите страницу.</span>
+            <a href="{{ url_for('auth.register') }}" class="ls-cta-secondary">
+              <i class="ph-bold ph-user-plus" aria-hidden="true"></i>
+              <span>Создать аккаунт</span>
+            </a>
           </div>
-          {% endif %}
-
-          <div class="ls-divider">или</div>
-
-          <a href="{{ url_for('auth.register') }}" class="ls-secondary-btn">
-            <i class="ph-bold ph-user-plus" aria-hidden="true"></i>
-            <span>Создать аккаунт</span>
-          </a>
-
-          <!-- Legal Links (preserved /legal + Юридические документы contract) -->
-          <div class="ls-legal-row">
-            <a href="{{ url_for('main.legal_offer') }}" class="ls-legal-link">Оферта</a>
-            <span class="ls-legal-sep" aria-hidden="true">·</span>
-            <a href="{{ url_for('main.legal_privacy') }}" class="ls-legal-link">Конфиденциальность</a>
-            <span class="ls-legal-sep" aria-hidden="true">·</span>
-            <a href="{{ url_for('main.legal_consent') }}" class="ls-legal-link">Согласие</a>
-            <span class="ls-legal-sep" aria-hidden="true">·</span>
-            <a href="{{ url_for('main.legal_hub') }}" class="ls-legal-link">Юридические документы</a>
-          </div>
-
         </div>
-      </section>
+      </div>
+    </section>
 
-    </main>
+  </main>
 
-    <!-- Subtle Bottom Footer -->
-    <footer class="ls-footer">
-      <span>© 2026–2027 BooStudy · Образовательная платформа подготовки к ОГЭ и ЕГЭ</span>
-      <a href="{{ url_for('main.legal_hub') }}" class="ls-footer-link">
-        <i class="ph-bold ph-shield-check" aria-hidden="true"></i>
-        <span>Правовая информация</span>
-      </a>
-    </footer>
+  <!-- Calm Structured Footer -->
+  <footer class="ls-footer">
+    <div class="ls-container ls-footer-inner">
+      <div class="ls-footer-brand">
+        <a href="{{ url_for('auth.login') }}" class="ls-brand">
+          <span class="ls-brand-mark" aria-hidden="true">
+            <i class="ph-bold ph-graduation-cap"></i>
+          </span>
+          <span class="ls-brand-text">
+            <span class="ls-brand-name">BooStudy</span>
+            <span class="ls-brand-sub">Платформа подготовки к ОГЭ и ЕГЭ</span>
+          </span>
+        </a>
+        <p class="ls-footer-copy">© 2026–2027 BooStudy. Спокойное пространство для системного обучения.</p>
+      </div>
 
-  </div>
+      <div class="ls-footer-cols">
+        <div class="ls-footer-col">
+          <span class="ls-footer-col-title">Разделы</span>
+          <a href="#roles" class="ls-footer-link">Кабинеты</a>
+          <a href="#workflow" class="ls-footer-link">Как это работает</a>
+          <a href="#ecosystem" class="ls-footer-link">Экосистема</a>
+          <a href="#faq" class="ls-footer-link">Вопросы</a>
+        </div>
+
+        <div class="ls-footer-col">
+          <span class="ls-footer-col-title">Документы</span>
+          <a href="{{ url_for('main.legal_offer') }}" class="ls-footer-link">Публичная оферта</a>
+          <a href="{{ url_for('main.legal_privacy') }}" class="ls-footer-link">Политика конфиденциальности</a>
+          <a href="{{ url_for('main.legal_consent') }}" class="ls-footer-link">Согласие на обработку данных</a>
+          <a href="{{ url_for('main.legal_hub') }}" class="ls-footer-link">Юридические документы</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
 </div>
 {% endblock %}
 

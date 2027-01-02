@@ -1,8 +1,8 @@
 /* ==========================================================================
-   BooStudy Login Showcase Interactions (v3.48.0)
+   BooStudy Login Landing & Showcase Interactions (v3.48.1)
    - Role pill-tabs with keyboard navigation (ARIA tablist)
    - Interactive mini-trainer micro-widget (client-side only)
-   - SVG Ghost Mascot reactions (idle / look / cover / peek)
+   - Smooth scroll-to-login & focus helpers
    - Password visibility toggle & double-submit protection
    ========================================================================== */
 (function () {
@@ -86,7 +86,7 @@
         clearChipStates();
         var val = chip.getAttribute('data-ls-answer');
         chip.setAttribute('aria-pressed', 'true');
-        feedback.classList.remove('is-success', 'is-warn', 'is-hint');
+        feedback.classList.remove('is-success', 'is-wrong', 'is-hint');
 
         if (val === correctValue) {
           chip.classList.add('is-correct');
@@ -94,24 +94,46 @@
           feedback.textContent = 'Верно! 19 = 16 + 2 + 1 = 10011₂ — ровно 3 единицы.';
         } else {
           chip.classList.add('is-wrong');
-          feedback.classList.add('is-warn');
-          feedback.textContent = 'Почти! Разложи 19 на степени двойки: 16 + 2 + 1.';
+          feedback.classList.add('is-wrong');
+          feedback.textContent = 'Не совсем. Разложи 19 на степени двойки: 16 + 2 + 1.';
         }
       });
     });
 
     if (hintBtn) {
       hintBtn.addEventListener('click', function () {
-        feedback.classList.remove('is-success', 'is-warn');
+        feedback.classList.remove('is-success', 'is-wrong');
         feedback.classList.add('is-hint');
-        feedback.textContent = 'Подсказка: 19 = 2⁴ + 2¹ + 2⁰ → посчитай количество слагаемых.';
+        feedback.textContent = 'Подсказка: 19 = 2⁴ + 2¹ + 2⁰ — посчитай количество слагаемых.';
       });
     }
   }
 
-  function initMascotAndForm() {
-    var mascot = document.getElementById('lsMascotSvg');
+  function initFocusLoginButtons() {
+    var triggers = Array.prototype.slice.call(document.querySelectorAll('[data-ls-focus-login]'));
+    var loginCard = document.getElementById('login-card');
     var usernameInput = document.getElementById('username');
+    if (!triggers.length || !loginCard) return;
+
+    var prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    triggers.forEach(function (btn) {
+      btn.addEventListener('click', function (e) {
+        e.preventDefault();
+        loginCard.scrollIntoView({
+          behavior: prefersReduced ? 'auto' : 'smooth',
+          block: 'center'
+        });
+        if (usernameInput) {
+          window.setTimeout(function () {
+            usernameInput.focus({ preventScroll: true });
+          }, prefersReduced ? 0 : 280);
+        }
+      });
+    });
+  }
+
+  function initAuthForm() {
     var passwordInput = document.getElementById('password');
     var toggleBtn = document.getElementById('lsPasswordToggle');
     var toggleIcon = document.getElementById('lsPasswordToggleIcon');
@@ -119,57 +141,6 @@
     var submitBtn = document.getElementById('lsSubmitBtn');
 
     var passwordVisible = false;
-    var passwordFocused = false;
-    var usernameFocused = false;
-
-    function updateMascotState() {
-      if (!mascot) return;
-
-      if (passwordVisible && (passwordFocused || (passwordInput && passwordInput.value.length > 0))) {
-        mascot.setAttribute('data-state', 'peek');
-        return;
-      }
-      if (passwordFocused) {
-        mascot.setAttribute('data-state', 'cover');
-        return;
-      }
-      if (usernameFocused) {
-        var len = usernameInput ? usernameInput.value.length : 0;
-        var clamped = Math.max(-4, Math.min(4, (len - 8) * 0.45));
-        mascot.style.setProperty('--mascot-look-x', clamped.toFixed(1) + 'px');
-        mascot.setAttribute('data-state', 'look');
-        return;
-      }
-      mascot.style.setProperty('--mascot-look-x', '0px');
-      mascot.setAttribute('data-state', 'idle');
-    }
-
-    if (usernameInput) {
-      usernameInput.addEventListener('focus', function () {
-        usernameFocused = true;
-        passwordFocused = false;
-        updateMascotState();
-      });
-      usernameInput.addEventListener('input', function () {
-        if (usernameFocused) updateMascotState();
-      });
-      usernameInput.addEventListener('blur', function () {
-        usernameFocused = false;
-        updateMascotState();
-      });
-    }
-
-    if (passwordInput) {
-      passwordInput.addEventListener('focus', function () {
-        passwordFocused = true;
-        usernameFocused = false;
-        updateMascotState();
-      });
-      passwordInput.addEventListener('blur', function () {
-        passwordFocused = false;
-        updateMascotState();
-      });
-    }
 
     if (toggleBtn && passwordInput) {
       toggleBtn.addEventListener('click', function () {
@@ -184,8 +155,6 @@
           toggleIcon.className = passwordVisible ? 'ph-bold ph-eye-slash' : 'ph-bold ph-eye';
         }
         passwordInput.focus();
-        passwordFocused = true;
-        updateMascotState();
       });
     }
 
@@ -203,19 +172,18 @@
         }
       });
     }
+  }
 
-    updateMascotState();
+  function boot() {
+    initRoleTabs();
+    initMiniTrainer();
+    initFocusLoginButtons();
+    initAuthForm();
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () {
-      initRoleTabs();
-      initMiniTrainer();
-      initMascotAndForm();
-    });
+    document.addEventListener('DOMContentLoaded', boot);
   } else {
-    initRoleTabs();
-    initMiniTrainer();
-    initMascotAndForm();
+    boot();
   }
 })();

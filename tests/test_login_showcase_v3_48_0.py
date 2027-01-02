@@ -1,4 +1,4 @@
-"""Regression suite for v3.48.0: BooStudy Login Showcase (/login)."""
+"""Regression suite for v3.48.1: BooStudy Login Landing Overhaul (/login)."""
 from __future__ import annotations
 
 import json
@@ -94,14 +94,15 @@ def _create_user(db, User, UserRole, username: str, role: str):
     return u
 
 
-def test_login_showcase_markup_and_contracts(csrf_client_and_app):
+def test_login_landing_markup_contracts_and_no_ghost(csrf_client_and_app):
     client, _app = csrf_client_and_app
     resp = client.get('/login')
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
 
-    # Required form contracts
+    # Required auth form contracts
     assert 'method="POST"' in html
+    assert 'id="login-card"' in html
     assert 'name="username"' in html
     assert 'id="username"' in html
     assert 'name="password"' in html
@@ -111,7 +112,20 @@ def test_login_showcase_markup_and_contracts(csrf_client_and_app):
     assert 'autocomplete="username"' in html
     assert 'autocomplete="current-password"' in html
 
-    # Showcase 3 role tabs + panels
+    # Old animated ghost mascot MUST be completely removed
+    assert 'lsMascotSvg' not in html
+    assert 'ls-mascot-paw' not in html
+    assert 'data-state="cover"' not in html
+    assert 'data-state="peek"' not in html
+
+    # All 5 sections present
+    assert 'id="roles"' in html
+    assert 'id="workflow"' in html
+    assert 'id="ecosystem"' in html
+    assert 'id="faq"' in html
+    assert 'Готовы к спокойной и системной подготовке?' in html
+
+    # 3 role tabs + panels
     assert 'Ученику' in html
     assert 'Родителю' in html
     assert 'Преподавателю' in html
@@ -122,10 +136,10 @@ def test_login_showcase_markup_and_contracts(csrf_client_and_app):
     assert 'data-ls-panel="parent"' in html
     assert 'data-ls-panel="tutor"' in html
 
-    # SVG mascot + live status with version
-    assert 'id="lsMascotSvg"' in html
+    # Live status + version + v3.48.1 marker + assets
     assert 'data-platform-status="ok"' in html
     assert 'Все системы работают' in html
+    assert 'v3.48.1' in html
     assert 'login-showcase.css' in html
     assert 'login-showcase.js' in html
 
@@ -136,11 +150,23 @@ def test_login_showcase_markup_and_contracts(csrf_client_and_app):
     assert '/legal' in html
     assert 'Юридические документы' in html
 
-    # Light-theme only & zero raw emojis
+    # Light-theme only & zero raw emojis & no legacy fake counters
     assert 'color-scheme' in html
     assert 'data-theme="dark"' not in html
     assert 'bg-slate-900' not in html
+    assert '10 000 учеников' not in html
     assert _RAW_EMOJI_RE.search(html) is None
+
+
+def test_login_js_and_css_have_no_ghost_animations():
+    base = os.path.join(os.path.dirname(__file__), '..')
+    with open(os.path.join(base, 'static', 'js', 'login-showcase.js'), 'r', encoding='utf-8') as f:
+        js = f.read()
+    with open(os.path.join(base, 'static', 'css', 'login-showcase.css'), 'r', encoding='utf-8') as f:
+        css = f.read()
+    for token in ('lsMascotSvg', 'mascot-paw', 'cover', 'peek', 'updateMascotState'):
+        assert token not in js, f'Legacy ghost token found in JS: {token}'
+        assert token not in css, f'Legacy ghost token found in CSS: {token}'
 
 
 @pytest.mark.parametrize(
@@ -187,4 +213,4 @@ def test_login_invalid_password_shows_error_without_500(client_and_app):
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
     assert 'Неверный логин или пароль.' in html
-    assert 'id="lsMascotSvg"' in html
+    assert 'id="login-card"' in html
