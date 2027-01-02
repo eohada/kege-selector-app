@@ -2,7 +2,7 @@
 {% block title %}Аналитика 360° — BooStudy{% endblock %}
 
 {% block extra_head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/analytics-360.css') }}?v=3.50.2">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/analytics-360.css') }}?v=3.50.2b">
 {% endblock %}
 
 {% block sandbox_content %}
@@ -259,20 +259,20 @@
           <span class="a360-legend-item"><span class="a360-badge a360-badge-lesson">Разбор на уроке</span> с преподавателем</span>
         </div>
         <div class="a360-table-wrap">
-          <table class="a360-table">
+          <table class="a360-table a360-matrix-table">
             <thead>
               <tr>
-                <th>Номер</th>
+                <th>№</th>
                 <th>Предмет</th>
-                <th>Верно / Всего</th>
-                <th>Итого %</th>
+                <th>Верно</th>
+                <th>%</th>
                 <th>ДЗ</th>
                 <th>Контр.</th>
                 <th>Пробн.</th>
-                <th>На уроке (с препод.)</th>
+                <th>На уроке</th>
                 <th>В акт. ДЗ</th>
                 <th>Статус</th>
-                <th>Последнее решение</th>
+                <th>Посл.</th>
                 <th></th>
               </tr>
             </thead>
@@ -519,5 +519,5 @@
 
 {% block extra_scripts %}
 <script id="a360-initial-data" type="application/json">{{ initial_analytics | tojson }}</script>
-<script src="{{ url_for('static', filename='js/analytics-360.js') }}?v=3.50.2" defer></script>
+<script src="{{ url_for('static', filename='js/analytics-360.js') }}?v=3.50.2b" defer></script>
 {% endblock %}

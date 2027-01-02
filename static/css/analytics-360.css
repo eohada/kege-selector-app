@@ -1030,6 +1030,17 @@
 
 .a360-drawer-wide { width: min(650px, 100vw); }
 
+.a360-matrix-table th,
+.a360-matrix-table td {
+  padding: 9px 7px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.a360-matrix-table th:first-child,
+.a360-matrix-table td:first-child { padding-left: 10px; }
+.a360-matrix-table th:last-child,
+.a360-matrix-table td:last-child { padding-right: 10px; }
+
 .a360-md-summary {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

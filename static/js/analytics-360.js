@@ -545,8 +545,7 @@
         '<td><span class="a360-badge a360-badge-' + r.status + '">' + esc(r.status_label) + '</span></td>' +
         '<td style="white-space:nowrap;">' + esc(r.last_seen) + '</td>' +
         '<td style="text-align:right;white-space:nowrap;">' +
-        '<button type="button" class="a360-btn a360-btn-sm a360-btn-soft" data-open-matrix-row="' + r.task_number + '" data-course-key="' + esc(r.course_key) + '">Детали →</button> ' +
-        '<a class="a360-btn a360-btn-sm" href="/assignments/create?task_number=' + r.task_number + '" onclick="event.stopPropagation();"><i class="ph-bold ph-plus"></i><span>Практика</span></a></td></tr>'
+        '<button type="button" class="a360-btn a360-btn-sm a360-btn-soft" data-open-matrix-row="' + r.task_number + '" data-course-key="' + esc(r.course_key) + '">Детали →</button></td></tr>'
       );
     }).join('');
   }
