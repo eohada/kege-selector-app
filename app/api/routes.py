@@ -668,13 +668,20 @@ def api_student_delete(student_id):
 @api_bp.route('/api/search/universal', methods=['GET'])
 @login_required
 def api_search_universal():
-    """Единый RBAC-поиск по всей платформе (v3.51.0): палитра Ctrl+K и пикер BooLinks."""
+    """Единый RBAC-поиск по всей платформе (v3.51.2): палитра Ctrl+K и пикер BooLinks."""
     from app.search import universal_search
     query = (request.args.get('q') or '').strip()
     category = (request.args.get('category') or 'all').strip().lower()
     mode = (request.args.get('mode') or 'navigate').strip().lower()
     context_student_id = request.args.get('context_student_id', type=int)
     context_lesson_id = request.args.get('context_lesson_id', type=int)
+    lesson_status = (request.args.get('lesson_status') or 'recent').strip().lower()
+    assignment_status = (request.args.get('assignment_status') or 'all').strip().lower()
+    task_course_id = request.args.get('task_course_id', type=int)
+    raw_tn = request.args.get('task_number')
+    task_number = int(raw_tn) if (raw_tn is not None and raw_tn.strip() != '' and raw_tn.strip().isdigit()) else None
+    offset = request.args.get('offset', default=0, type=int)
+    limit = request.args.get('limit', default=20, type=int)
     drill_type = (request.args.get('drill_type') or '').strip().lower()
     drill_id = (request.args.get('drill_id') or '').strip()
     payload = universal_search(
@@ -684,8 +691,14 @@ def api_search_universal():
         mode=mode,
         context_student_id=context_student_id,
         context_lesson_id=context_lesson_id,
+        lesson_status=lesson_status,
+        assignment_status=assignment_status,
+        task_course_id=task_course_id,
+        task_number=task_number,
         drill_type=drill_type,
         drill_id=drill_id,
+        offset=offset,
+        limit=limit,
     )
     return jsonify(payload), (200 if payload.get('success') else 400)
 

@@ -583,3 +583,109 @@ def test_empty_query_category_browse_and_insert_link_context_v3_51_1(client_and_
     sched = [x for x in rp['items'] if x['type'] == 'page' and x['id'] == 'schedule']
     assert sched and sched[0].get('browse_category') == 'lessons'
 
+
+def test_v3_51_2_qa_filter_staff_exclusion_rich_metadata_and_pagination(client_and_app):
+    from datetime import timedelta
+    from app.models import Assignment, Lesson, Student, Tasks, db
+    from app.search.universal_search import _clean_math_snippet
+
+    client, _app = client_and_app
+    d = _seed_domain()
+
+    # Create a creator account that also has a Student profile + a QA/demo student
+    creator = _mk_user('site_creator', 'creator', full_name='Главный Создатель')
+    st_creator = Student(user_id=creator.id, mentor_id=d['tutor_a'].id, name='Создатель Профиль', is_active=True)
+    u_qa = _mk_user('qa_sokolov', 'student', full_name='Артём Соколов (QA)')
+    u_qa.is_qa_pool = True
+    st_qa = _mk_student(u_qa, d['tutor_a'], name='Артём Соколов (QA)')
+    db.session.add(st_creator)
+
+    # Create LaTeX task + distant future lesson + 25 past completed lessons for pagination
+    t_math = Tasks(
+        course_id=d['course'].id,
+        task_number=13,
+        content_html='<p>Решите уравнение $$\\cos 2x = \\frac{\\sqrt{2}}{2}$$ на отрезке.</p>',
+        answer='π/8',
+        bank_origin='scraped',
+        is_active=True,
+    )
+    db.session.add(t_math)
+
+    now = datetime.now(timezone.utc)
+    future_far = Lesson(
+        student_id=d['st_vika'].student_id,
+        teacher_id=d['tutor_a'].id,
+        topic='Урок 99 весенний далёкий',
+        lesson_date=now + timedelta(days=90),
+        duration=60,
+        status='planned',
+    )
+    db.session.add(future_far)
+    for i in range(25):
+        db.session.add(Lesson(
+            student_id=d['st_vika'].student_id,
+            teacher_id=d['tutor_a'].id,
+            topic=f'Прошедший урок #{i + 1}',
+            lesson_date=now - timedelta(days=i + 1),
+            duration=90,
+            status='completed',
+        ))
+
+    # Create manual_review assignment to verify ZERO raw `manual_review` label
+    a_manual = Assignment(
+        title='Новейшая ручная работа',
+        assignment_type='manual_review',
+        created_by_id=d['tutor_a'].id,
+        created_at=now,
+    )
+    db.session.add(a_manual)
+    db.session.commit()
+
+    # 1. Clean LaTeX snippet helper
+    cleaned = _clean_math_snippet('<p>Решите $$\\cos 2x = \\frac{\\sqrt{2}}{2}$$</p>', 80)
+    assert '$$' not in cleaned and '\\frac' not in cleaned and '\\cos' not in cleaned
+    assert 'cos' in cleaned and '√(2)' in cleaned
+
+    # 2. Under real mode: creator excluded from students, QA student excluded completely!
+    _login(client, creator)
+    r_st = client.get('/api/search/universal?q=&category=students').get_json()
+    assert not any(x['title'] == 'Создатель Профиль' for x in r_st['items']), 'Creator must not appear as student!'
+    assert not any('Соколов (QA)' in x['title'] for x in r_st['items']), 'QA student leaked in real mode!'
+
+    # 3. Lesson smart sort (`recent`) puts completed recent lessons ABOVE distant future lesson + rich meta
+    _login(client, d['tutor_a'])
+    r_l = client.get('/api/search/universal?q=&category=lessons&offset=0&limit=20').get_json()
+    assert r_l['success'] is True
+    assert r_l['total'] > 20
+    assert r_l['has_more'] is True
+    assert r_l['next_offset'] == 20
+    assert len(r_l['items']) == 20
+    first_lesson = r_l['items'][0]
+    assert '90 мин' in first_lesson['subtitle']
+    assert 'Вика Кухальская' in first_lesson['subtitle']
+    assert first_lesson['badge'] == 'Проведён'
+    assert first_lesson['topic'] != 'Урок 99 весенний далёкий'
+
+    # 4. Page 2 (`offset=20`) returns distinct next batch with ZERO duplicates
+    r_l2 = client.get('/api/search/universal?q=&category=lessons&offset=20&limit=20').get_json()
+    ids_p1 = {x['id'] for x in r_l['items']}
+    ids_p2 = {x['id'] for x in r_l2['items']}
+    assert ids_p2 and ids_p1.isdisjoint(ids_p2)
+
+    # 5. Assignments: created_at DESC, human label (NO raw manual_review), Issued/Deadline
+    r_a = client.get('/api/search/universal?q=&category=assignments').get_json()
+    assert r_a['items'][0]['title'] == 'Новейшая ручная работа'
+    assert 'Выдано ' in r_a['items'][0]['subtitle']
+    assert 'Без дедлайна' in r_a['items'][0]['subtitle']
+    assert 'manual_review' not in (r_a['items'][0]['preview'] + r_a['items'][0]['badge'] + r_a['items'][0]['subtitle'])
+    assert 'ДЗ (ручн.)' in r_a['items'][0]['preview']
+
+    # 6. Bank tasks: course title + clean math snippet + course/number filters
+    r_t = client.get(f'/api/search/universal?q=&category=tasks&task_course_id={d["course"].id}&task_number=13').get_json()
+    assert r_t['items']
+    hit = next(x for x in r_t['items'] if x['id'] == str(t_math.task_id))
+    assert d['course'].title in hit['title']
+    assert '$$' not in hit['subtitle'] and '\\frac' not in hit['subtitle']
+    assert 'Ответ:' in hit['preview']
+
+
