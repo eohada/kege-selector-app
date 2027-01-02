@@ -21,6 +21,10 @@
 
     let timer = 0;
     const open = () => {
+      if (window.BooUniversalSearch) {
+        window.BooUniversalSearch.open({ mode: 'navigate' });
+        return;
+      }
       overlay.hidden = false;
       window.setTimeout(() => { try { input.focus(); } catch (_) {} }, 40);
     };

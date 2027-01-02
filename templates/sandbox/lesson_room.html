@@ -649,7 +649,7 @@
           <label for="os-outcome-completed">Освоено</label>
           <span class="rcm-vis rcm-vis-family"><i class="ph-bold ph-eye"></i>Видно ученику и родителю</span>
         </div>
-        <textarea id="os-outcome-completed" placeholder="По одному пункту с новой строки" {% if not is_studio_teacher %}readonly disabled{% endif %}></textarea>
+        <textarea id="os-outcome-completed" {% if is_studio_teacher %}data-boolinks="1"{% endif %} placeholder="По одному пункту с новой строки" {% if not is_studio_teacher %}readonly disabled{% endif %}></textarea>
       </div>
 
       <div class="rcm-field">
@@ -657,7 +657,7 @@
           <label for="os-outcome-repeat">Повторить / разобрать</label>
           <span class="rcm-vis rcm-vis-family"><i class="ph-bold ph-eye"></i>Видно ученику и родителю</span>
         </div>
-        <textarea id="os-outcome-repeat" placeholder="По одному пункту с новой строки" {% if not is_studio_teacher %}readonly disabled{% endif %}></textarea>
+        <textarea id="os-outcome-repeat" {% if is_studio_teacher %}data-boolinks="1"{% endif %} placeholder="По одному пункту с новой строки" {% if not is_studio_teacher %}readonly disabled{% endif %}></textarea>
       </div>
 
       <div class="rcm-field">
@@ -665,7 +665,7 @@
           <label for="os-outcome-homework">Домашнее задание</label>
           <span class="rcm-vis rcm-vis-family"><i class="ph-bold ph-eye"></i>Видно ученику и родителю</span>
         </div>
-        <textarea id="os-outcome-homework" placeholder="Что сделать до следующего занятия" {% if not is_studio_teacher %}readonly disabled{% endif %}></textarea>
+        <textarea id="os-outcome-homework" {% if is_studio_teacher %}data-boolinks="1"{% endif %} placeholder="Что сделать до следующего занятия" {% if not is_studio_teacher %}readonly disabled{% endif %}></textarea>
       </div>
 
       <div class="rcm-field">
@@ -710,7 +710,7 @@
           <label for="os-outcome-private-note">Личная заметка преподавателя</label>
           <span class="rcm-vis rcm-vis-private"><i class="ph-bold ph-lock-simple"></i>Только вы</span>
         </div>
-        <textarea id="os-outcome-private-note" placeholder="Рабочие наблюдения — не попадут ученику и родителю"></textarea>
+        <textarea id="os-outcome-private-note" data-boolinks="1" placeholder="Рабочие наблюдения — не попадут ученику и родителю"></textarea>
       </div>
       {% endif %}
     </div>

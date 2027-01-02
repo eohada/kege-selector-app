@@ -744,7 +744,11 @@
           )).join('') + '</div>')
         : '';
 
-      bodyEl.innerHTML = sumCards + indepHtml + activeHtml + lrHtml + evHtml;
+      bodyEl.innerHTML = sumCards + indepHtml + activeHtml + lrHtml + evHtml + '<div id="a360-md-backlinks"></div>';
+      if (window.BooLinks && state.studentIds && state.studentIds.length === 1) {
+        const blBox = document.getElementById('a360-md-backlinks');
+        window.BooLinks.loadBacklinks(blBox, 'analytics_matrix', state.studentIds[0] + ':' + (courseKey || 'all') + ':' + tnum);
+      }
     } catch (e) {
       bodyEl.innerHTML = '<div class="a360-empty"><i class="ph ph-wifi-slash"></i><span>Не удалось загрузить детали</span>' +
         '<button type="button" class="a360-btn a360-btn-sm a360-btn-soft" style="margin-top:8px;" data-open-matrix-row="' + tnum + '" data-course-key="' + esc(courseKey || 'all') + '">Повторить</button></div>';
@@ -875,7 +879,7 @@
 
     const currentRows = [];
     const oRow = (label, val, badge) =>
-      '<div class="a360-outcome-row"><div class="a360-outcome-field"><span class="a360-outcome-lbl">' + esc(label) + '</span><div class="a360-outcome-val">' + esc(val) + '</div></div>' + badge + '</div>';
+      '<div class="a360-outcome-row"><div class="a360-outcome-field"><span class="a360-outcome-lbl">' + esc(label) + '</span><div class="a360-outcome-val" data-boolinks-render data-boolinks-raw="' + esc(val) + '">' + (window.BooLinks ? window.BooLinks.renderHtml(val, state.boolinksMap) : esc(val)) + '</div></div>' + badge + '</div>';
 
     if (od.completed_text) currentRows.push(oRow('Освоено', od.completed_text, visFamily));
     if (od.repeat_text) currentRows.push(oRow('Повторить', od.repeat_text, visFamily));
@@ -917,11 +921,11 @@
       '<div class="a360-list-meta" style="margin-bottom:9px;">Синхронно с окном завершения урока в комнате — без дублирования.</div>' +
       '<div style="display:flex;flex-direction:column;gap:10px;">' +
       '<div class="a360-field"><label style="display:flex;justify-content:space-between;align-items:center;gap:6px;" for="drw-completed"><span>Освоено (через «;» или с новой строки)</span>' + visFamily + '</label>' +
-      '<textarea id="drw-completed" class="a360-textarea" style="min-height:56px;" placeholder="Правило произведения; задачи №8">' + esc(od.completed_text || '') + '</textarea></div>' +
+      '<textarea id="drw-completed" class="a360-textarea" data-boolinks="1" style="min-height:56px;" placeholder="Правило произведения; задачи №8">' + esc(od.completed_text || '') + '</textarea></div>' +
       '<div class="a360-field"><label style="display:flex;justify-content:space-between;align-items:center;gap:6px;" for="drw-repeat"><span>Повторить</span>' + visFamily + '</label>' +
-      '<textarea id="drw-repeat" class="a360-textarea" style="min-height:50px;" placeholder="Условия с ограничениями; перестановки">' + esc(od.repeat_text || '') + '</textarea></div>' +
+      '<textarea id="drw-repeat" class="a360-textarea" data-boolinks="1" style="min-height:50px;" placeholder="Условия с ограничениями; перестановки">' + esc(od.repeat_text || '') + '</textarea></div>' +
       '<div class="a360-field"><label style="display:flex;justify-content:space-between;align-items:center;gap:6px;" for="drw-homework"><span>Домашнее задание</span>' + visFamily + '</label>' +
-      '<textarea id="drw-homework" class="a360-textarea" style="min-height:50px;" placeholder="Решить вариант №5...">' + esc(od.homework || '') + '</textarea></div>' +
+      '<textarea id="drw-homework" class="a360-textarea" data-boolinks="1" style="min-height:50px;" placeholder="Решить вариант №5...">' + esc(od.homework || '') + '</textarea></div>' +
       '<div class="a360-field"><label style="display:flex;justify-content:space-between;align-items:center;gap:6px;" for="drw-next-action"><span>Следующий шаг / рекомендация</span>' + visFamily + '</label>' +
       '<input id="drw-next-action" class="a360-input" value="' + esc(od.next_action || '') + '" placeholder="Закрепить №8 в тренажёре и перейти к №11"></div>' +
       '<div class="a360-field"><label style="display:flex;justify-content:space-between;align-items:center;gap:6px;"><span>Степень усвоения</span>' + visFamily + '</label>' +
@@ -931,10 +935,15 @@
       '<input type="hidden" id="drw-score-val" value="' + esc(csCur) + '">' +
       '<div class="a360-chip-group">' + scoreChips + '</div></div>' +
       '<div class="a360-field"><label style="display:flex;justify-content:space-between;align-items:center;gap:6px;" for="drw-private-note"><span>Личная заметка преподавателя</span>' + visPrivate + '</label>' +
-      '<textarea id="drw-private-note" class="a360-textarea" style="min-height:56px;" placeholder="Рабочие наблюдения, которые видит только преподаватель...">' + esc(od.private_note || '') + '</textarea></div>' +
+      '<textarea id="drw-private-note" class="a360-textarea" data-boolinks="1" style="min-height:56px;" placeholder="Рабочие наблюдения, которые видит только преподаватель...">' + esc(od.private_note || '') + '</textarea></div>' +
       '</div></div>';
 
-    body.innerHTML = reschBlock + cwBlock + summaryBlock + editForm;
+    body.innerHTML = reschBlock + cwBlock + summaryBlock + editForm + '<div id="a360-lesson-backlinks"></div>';
+    if (window.BooLinks) {
+      window.BooLinks.attachAll(body);
+      window.BooLinks.hydrateContainers(body);
+      window.BooLinks.loadBacklinks(document.getElementById('a360-lesson-backlinks'), 'lesson', String(l.lesson_id));
+    }
   }
 
   async function saveLessonOutcome() {
@@ -986,12 +995,12 @@
           ) : '';
           const bodyHtml = isEditing
             ? ('<div class="a360-note-edit-box">' +
-              '<textarea class="a360-textarea" data-note-edit-input="' + esc(n.id) + '">' + esc(n.body) + '</textarea>' +
+              '<textarea class="a360-textarea" data-boolinks="1" data-note-edit-input="' + esc(n.id) + '">' + esc(n.body) + '</textarea>' +
               '<div style="display:flex;gap:6px;justify-content:flex-end;">' +
               '<button type="button" class="a360-btn a360-btn-sm" data-cancel-note-edit="1">Отмена</button>' +
               '<button type="button" class="a360-btn a360-btn-sm a360-btn-primary" data-save-note-edit="' + esc(n.id) + '">Сохранить</button>' +
               '</div></div>')
-            : ('<div style="white-space:pre-wrap;">' + esc(n.body) + '</div>');
+            : ('<div style="white-space:pre-wrap;" data-boolinks-render data-boolinks-raw="' + esc(n.body) + '">' + (window.BooLinks ? window.BooLinks.renderHtml(n.body, state.boolinksMap) : esc(n.body)) + '</div>');
           return (
             '<div class="a360-note-item" data-note-card="' + esc(n.id) + '">' +
             '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;" class="a360-list-meta">' +
@@ -1017,12 +1026,12 @@
           ) : '';
           const bodyHtml = isEditing
             ? ('<div class="a360-note-edit-box">' +
-              '<textarea class="a360-textarea" data-fam-edit-input="' + c.id + '">' + esc(c.body) + '</textarea>' +
+              '<textarea class="a360-textarea" data-boolinks="1" data-fam-edit-input="' + c.id + '">' + esc(c.body) + '</textarea>' +
               '<div style="display:flex;gap:6px;justify-content:flex-end;">' +
               '<button type="button" class="a360-btn a360-btn-sm" data-cancel-fam-edit="1">Отмена</button>' +
               '<button type="button" class="a360-btn a360-btn-sm a360-btn-primary" data-save-fam-edit="' + c.id + '">Сохранить</button>' +
               '</div></div>')
-            : ('<div style="white-space:pre-wrap;">' + esc(c.body) + '</div>');
+            : ('<div style="white-space:pre-wrap;" data-boolinks-render data-boolinks-raw="' + esc(c.body) + '">' + (window.BooLinks ? window.BooLinks.renderHtml(c.body, state.boolinksMap) : esc(c.body)) + '</div>');
           return (
             '<div class="a360-note-item" data-fam-card="' + c.id + '">' +
             '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;" class="a360-list-meta">' +
@@ -1056,6 +1065,22 @@
     const famBtn = document.getElementById('a360-save-family-note-btn');
     if (privBtn) privBtn.disabled = !canWriteNote;
     if (famBtn) famBtn.disabled = !canWriteNote;
+
+    if (window.BooLinks) {
+      const dossierPanel = document.querySelector('[data-tab-panel="dossier"]');
+      if (dossierPanel) {
+        window.BooLinks.attachAll(dossierPanel);
+        window.BooLinks.hydrateContainers(dossierPanel);
+      }
+      const dossierBl = document.getElementById('a360-dossier-backlinks');
+      if (dossierBl) {
+        if (state.studentIds.length === 1) {
+          window.BooLinks.loadBacklinks(dossierBl, 'student', String(state.studentIds[0]));
+        } else {
+          dossierBl.hidden = true;
+        }
+      }
+    }
 
     if (worksBody) {
       const wr = data.works_registry || [];
@@ -1558,5 +1583,10 @@
     const tn = Number(parts.pop());
     const ck = parts.join(':');
     if (!Number.isNaN(tn) && tn >= 0) openMatrixDrilldown(tn, ck || 'all');
+  }
+  const deepLesson = urlInit.get('open_lesson');
+  if (deepLesson && /^\d+$/.test(deepLesson)) {
+    renderLessonDrawerContent(Number(deepLesson));
+    openOverlay('a360-lesson-drawer');
   }
 })();

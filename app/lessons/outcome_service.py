@@ -334,5 +334,46 @@ def save_unified_lesson_outcome(
         }
 
     db.session.flush()
+    # Sync BooLinks from lesson outcome (public -> family_shared, private note -> private_teacher)
+    if actor_user_id:
+        try:
+            from app.models import User
+            from app.search.boolinks_service import sync_entity_links
+            actor = db.session.get(User, int(actor_user_id))
+            if actor:
+                d_str = lesson.lesson_date.strftime('%d.%m.%Y') if lesson.lesson_date else ''
+                lesson_title = f'Урок {d_str} · {lesson.topic or f"#{lesson.lesson_id}"}'.strip()
+                lesson_url = f'/lesson/{lesson.lesson_id}/room'
+                public_text = '\n'.join(
+                    [
+                        '\n'.join(st_outcome.get('completed') or []),
+                        '\n'.join(st_outcome.get('repeat') or []),
+                        str(st_outcome.get('homework') or ''),
+                        str(st_outcome.get('next_action') or ''),
+                    ]
+                )
+                sync_entity_links(
+                    source_type='lesson',
+                    source_id=str(lesson.lesson_id),
+                    source_title=lesson_title,
+                    source_url=lesson_url,
+                    text=public_text,
+                    actor_user=actor,
+                    visibility='family_shared',
+                    commit=False,
+                )
+                if private_note is not None:
+                    sync_entity_links(
+                        source_type='lesson_private',
+                        source_id=str(lesson.lesson_id),
+                        source_title=f'Личная заметка · {lesson_title}',
+                        source_url=f'/teacher/analytics?mode=custom&student_ids={lesson.student_id}&tab=lessons&open_lesson={lesson.lesson_id}' if lesson.student_id else lesson_url,
+                        text=private_note,
+                        actor_user=actor,
+                        visibility='private_teacher',
+                        commit=False,
+                    )
+        except Exception:
+            pass
     public_summary_text = format_public_outcome_summary(st_outcome) if has_public else ''
     return outcome_obj, st_outcome, public_summary_text

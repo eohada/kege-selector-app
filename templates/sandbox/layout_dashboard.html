@@ -4,6 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token() }}">
+  {% if current_user is defined and current_user and current_user.is_authenticated %}
+  <meta name="current-user-id" content="{{ current_user.id }}">
+  {% endif %}
   <meta name="user-timezone-effective" content="{{ user_timezone_effective or 'Europe/Moscow' }}">
   <meta name="user-timezone-mode" content="{{ user_timezone_mode or 'auto' }}">
   <script src="{{ url_for('static', filename='js/timezone-contract.js') }}?v=20261210-phase6-v3"></script>
@@ -24,6 +27,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/admin-ui.css') }}?v={{ asset_ver('css/admin-ui.css') }}">
   {% endif %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/boo-live.css') }}?v={{ asset_ver('css/boo-live.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/boolinks.css') }}?v={{ asset_ver('css/boolinks.css') }}">
   {% if current_user is defined and current_user and current_user.is_authenticated and current_user.is_parent() %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/parent-cabinet.css') }}?v={{ asset_ver('css/parent-cabinet.css') }}">
   {% endif %}
@@ -182,14 +186,11 @@
         <span class="pc-topbar-title-text">{{ mobile_page_title if mobile_page_title != 'BooStudy' else 'Обзор обучения' }}</span>
       </div>
       {% else %}
-      <div class="bs-dashboard-search" role="search" title="Глобальный поиск по доступным данным" data-search-shell>
-        <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
-        <input type="search" aria-label="Глобальный поиск по BooStudy" placeholder="{% if is_student_shell %}Поиск по заданиям, темам и материалам...{% else %}Поиск по BooStudy: ученики, уроки, задания...{% endif %}" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="dashboardSearchResults" data-ui-ready-search>
-        <div class="bs-dashboard-search-panel" id="dashboardSearchResults" role="listbox" hidden data-search-panel>
-          <p class="bs-dashboard-search-status" data-search-status>Введите запрос: поиск охватывает учеников, уроки, работы, теорию и материалы.</p>
-          <div class="bs-dashboard-search-results" data-search-results></div>
-        </div>
-      </div>
+      <button type="button" class="bus-topbar-trigger" data-universal-search-trigger aria-label="Открыть универсальный поиск (Ctrl+K)" title="Поиск по BooStudy (Ctrl+K)" data-ui-ready-search>
+        <i class="ph-bold ph-magnifying-glass" aria-hidden="true"></i>
+        <span class="bus-topbar-trigger-text">{% if is_student_shell %}Поиск заданий, тем, файлов…{% else %}Поиск по BooStudy: ученики, уроки, работы…{% endif %}</span>
+        <kbd class="bus-kbd" aria-hidden="true">Ctrl K</kbd>
+      </button>
       {% endif %}
       <div class="bs-dashboard-topbar-actions">
         {% if can_toggle_qa_visibility %}
@@ -419,7 +420,10 @@
   <script src="{{ url_for('static', filename='timezone-sync.js') }}?v=20260919-tz-v1"></script>
   {% if is_parent_shell %}{% include 'sandbox/components/_parent_modals.html' %}{% endif %}
   {% block shell_overlays %}{% endblock %}
+  <div id="boo-universal-search-overlay" class="bus-overlay" role="dialog" aria-modal="true" aria-label="Универсальный поиск по BooStudy" hidden></div>
   <script src="{{ url_for('static', filename='js/boo-select.js') }}?v={{ asset_ver('js/boo-select.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/universal-search.js') }}?v={{ asset_ver('js/universal-search.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/boolinks.js') }}?v={{ asset_ver('js/boolinks.js') }}"></script>
   <script src="{{ url_for('static', filename='js/mobile-app-shell.js') }}?v={{ asset_ver('js/mobile-app-shell.js') }}"></script>
   {% include 'sandbox/components/_qa_dock.html' ignore missing %}
   {% include 'sandbox/components/_feedback_system.html' %}
@@ -459,118 +463,14 @@
   {% endif %}
   <script>
     (function () {
-      const searchShell = document.querySelector('[data-search-shell]');
-      const searchInput = document.querySelector('[data-ui-ready-search]');
-      const searchPanel = document.querySelector('[data-search-panel]');
-      const searchStatus = document.querySelector('[data-search-status]');
-      const searchResults = document.querySelector('[data-search-results]');
-      const searchTrigger = document.querySelector('[data-search-trigger]');
       const profileWrap = document.querySelector('[data-profile-menu-wrap]');
       const profileTrigger = document.querySelector('[data-profile-menu-trigger]');
       const profileMenu = document.querySelector('[data-profile-menu]');
-      let searchTimer = 0;
-      let searchRequest = null;
 
-      const setSearchOpen = function (isOpen) {
-        if (!searchPanel || !searchInput) return;
-        searchPanel.hidden = !isOpen;
-        searchShell?.classList.toggle('is-open', isOpen);
-        searchInput.setAttribute('aria-expanded', String(isOpen));
-      };
-
-      const showSearchStatus = function (message) {
-        if (!searchStatus || !searchResults) return;
-        searchStatus.textContent = message;
-        searchStatus.hidden = false;
-        searchResults.replaceChildren();
-      };
-
-      const addSearchGroup = function (title, items, getTitle, getMeta, icon) {
-        if (!searchResults || !items.length) return 0;
-        const group = document.createElement('div');
-        group.className = 'bs-dashboard-search-group';
-        const heading = document.createElement('p');
-        heading.className = 'bs-dashboard-search-group-title';
-        heading.textContent = title;
-        group.appendChild(heading);
-        items.forEach(function (item) {
-          const link = document.createElement('a');
-          link.className = 'bs-dashboard-search-result';
-          link.href = item.url || '#';
-          link.setAttribute('role', 'option');
-          const resultIcon = document.createElement('i');
-          resultIcon.className = 'ph ' + icon;
-          const copy = document.createElement('span');
-          copy.className = 'bs-dashboard-search-result-copy';
-          const resultTitle = document.createElement('strong');
-          resultTitle.textContent = getTitle(item);
-          const resultMeta = document.createElement('small');
-          resultMeta.textContent = getMeta(item);
-          copy.append(resultTitle, resultMeta);
-          const arrow = document.createElement('i');
-          arrow.className = 'ph ph-arrow-up-right';
-          link.append(resultIcon, copy, arrow);
-          group.appendChild(link);
-        });
-        searchStatus.hidden = true;
-        searchResults.appendChild(group);
-        return items.length;
-      };
-
-      const runSearch = function (value) {
-        const query = value.trim();
-        if (searchRequest) searchRequest.abort();
-        if (query.length < 2) {
-          showSearchStatus(query ? 'Введите ещё хотя бы один символ.' : 'Введите запрос: поиск охватывает учеников, уроки, работы, теорию и материалы.');
-          return;
-        }
-        searchStatus.hidden = false;
-        searchStatus.textContent = 'Ищем…';
-        searchResults.replaceChildren();
-        searchRequest = new AbortController();
-        fetch('/api/global-search?q=' + encodeURIComponent(query), { headers: { Accept: 'application/json' }, signal: searchRequest.signal })
-          .then(function (response) { return response.json().then(function (data) { return { ok: response.ok, data: data }; }); })
-          .then(function (payload) {
-            if (!payload.ok || !payload.data.success) throw new Error(payload.data.error || 'Search failed');
-            const groups = payload.data.results || {};
-            const total = addSearchGroup('Ученики', groups.students || [], function (item) { return item.name; }, function (item) { return item.category || 'Профиль ученика'; }, 'ph-users-three');
-            const lessonTotal = addSearchGroup('Уроки', groups.lessons || [], function (item) { return item.topic || 'Урок'; }, function (item) { return [item.student_name, item.date].filter(Boolean).join(' · '); }, 'ph-calendar-check');
-            const assignmentTotal = addSearchGroup('Работы', groups.assignments || [], function (item) { return item.title || 'Работа'; }, function (item) { return [item.assignment_type, item.deadline].filter(Boolean).join(' · '); }, 'ph-clipboard-text');
-            const taskTotal = addSearchGroup('Банк задач', groups.tasks || [], function (item) { return item.task_number ? 'Задание №' + item.task_number : 'Задание'; }, function (item) { return String(item.content_preview || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90); }, 'ph-files');
-            const courseTotal = addSearchGroup('Программы', groups.courses || [], function (item) { return item.title || 'Программа'; }, function (item) { return item.slug || 'Учебная программа'; }, 'ph-grid-four');
-            const theoryTotal = addSearchGroup('Теория', groups.theory || [], function (item) { return item.title || 'Теоретический блок'; }, function (item) { return item.task_number ? 'Задание №' + item.task_number : 'Материал по теории'; }, 'ph-notebook');
-            const materialTotal = addSearchGroup('Материалы', groups.materials || [], function (item) { return item.title || item.filename || 'Материал'; }, function (item) { return item.category || item.filename || 'Библиотека'; }, 'ph-folder-open');
-            const fileTotal = addSearchGroup('Файлы', groups.files || [], function (item) { return item.title || 'Файл'; }, function (item) { return item.context_type || 'Рабочие файлы'; }, 'ph-file');
-            if (total + lessonTotal + assignmentTotal + taskTotal + courseTotal + theoryTotal + materialTotal + fileTotal === 0) showSearchStatus('Ничего не нашли. Попробуйте имя, тему, номер или название материала.');
-          })
-          .catch(function (error) { if (error.name !== 'AbortError') showSearchStatus('Поиск временно недоступен. Попробуйте ещё раз.'); });
-      };
-
-      if (searchInput) {
-        searchInput.addEventListener('focus', function () { setSearchOpen(true); });
-        searchInput.addEventListener('input', function () {
-          setSearchOpen(true);
-          window.clearTimeout(searchTimer);
-          searchTimer = window.setTimeout(function () { runSearch(searchInput.value); }, 220);
-        });
-        searchInput.addEventListener('keydown', function (event) {
-          if (event.key === 'Escape') { setSearchOpen(false); searchInput.blur(); }
-          if (event.key === 'Enter') {
-            const firstResult = searchResults?.querySelector('a');
-            if (firstResult && searchInput.value.trim().length >= 2) firstResult.click();
-          }
-        });
-      }
-      searchTrigger?.addEventListener('click', function () {
-        setSearchOpen(true);
-        searchInput?.focus();
-      });
       document.addEventListener('keydown', function (event) {
-        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); setSearchOpen(true); searchInput?.focus(); }
         if (event.key === 'Escape' && profileMenu && !profileMenu.hidden) profileTrigger?.click();
       });
       document.addEventListener('click', function (event) {
-        if (searchShell && !searchShell.contains(event.target)) setSearchOpen(false);
         if (profileWrap && !profileWrap.contains(event.target) && profileMenu && !profileMenu.hidden) profileTrigger?.click();
       });
 

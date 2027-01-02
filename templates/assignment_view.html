@@ -57,6 +57,9 @@
                             <span class="flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 shadow-sm"><i class="ph-bold ph-list-numbers text-boo-primary"></i> Задач: {{ assignment.tasks|length }}</span>
                             <span class="flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 shadow-sm"><i class="ph-fill ph-users text-boo-primary"></i> Учеников: {{ total_students }}</span>
                         </div>
+                        {% if assignment.description %}
+                        <div class="mt-3 text-sm text-slate-700 leading-relaxed" data-boolinks-render data-boolinks-raw="{{ assignment.description }}">{{ assignment.description }}</div>
+                        {% endif %}
                     </div>
 
                     <div class="flex flex-wrap items-center gap-3 shrink-0">
@@ -116,6 +119,16 @@
                     </div>
                 </div>
             </section>
+
+            <div id="assignment-backlinks" data-assignment-id="{{ assignment.assignment_id }}"></div>
+            <script>
+              document.addEventListener('DOMContentLoaded', function () {
+                var box = document.getElementById('assignment-backlinks');
+                if (box && window.BooLinks) {
+                  window.BooLinks.loadBacklinks(box, 'assignment', box.getAttribute('data-assignment-id'), { hideWhenEmpty: true });
+                }
+              });
+            </script>
 
             <div class="flex flex-col lg:flex-row gap-6 items-start">
                 <section class="w-full lg:w-3/5 bg-white rounded-2xl border border-slate-200 border-b-4 border-b-slate-300 shadow-tactile p-6 lg:p-6">

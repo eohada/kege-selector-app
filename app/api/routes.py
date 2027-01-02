@@ -665,260 +665,187 @@ def api_student_delete(student_id):
         logger.error(f'Ошибка при удалении студента через API: {e}')
         return jsonify({'success': False, 'error': 'Ошибка при удалении студента'}), 500
 
+@api_bp.route('/api/search/universal', methods=['GET'])
+@login_required
+def api_search_universal():
+    """Единый RBAC-поиск по всей платформе (v3.51.0): палитра Ctrl+K и пикер BooLinks."""
+    from app.search import universal_search
+    query = (request.args.get('q') or '').strip()
+    category = (request.args.get('category') or 'all').strip().lower()
+    drill_type = (request.args.get('drill_type') or '').strip().lower()
+    drill_id = (request.args.get('drill_id') or '').strip()
+    payload = universal_search(
+        current_user,
+        query,
+        category=category,
+        drill_type=drill_type,
+        drill_id=drill_id,
+    )
+    return jsonify(payload), (200 if payload.get('success') else 400)
+
+
+@api_bp.route('/api/links/preview', methods=['GET'])
+@login_required
+def api_links_preview():
+    """Безопасное превью цели BooLink для hover-карточки со строгим RBAC."""
+    from app.search import resolve_entity_preview
+    etype = (request.args.get('type') or '').strip().lower()
+    eid = (request.args.get('id') or '').strip()
+    if not etype or not eid:
+        return jsonify({'success': False, 'error': 'Не указаны type и id'}), 400
+    preview = resolve_entity_preview(current_user, etype, eid)
+    if not preview:
+        return jsonify({'success': False, 'error': 'Нет доступа или объект не найден'}), 403
+    return jsonify({'success': True, 'preview': preview}), 200
+
+
+@api_bp.route('/api/links/backlinks', methods=['GET'])
+@login_required
+def api_links_backlinks():
+    """Обратные ссылки («Упомянуто в…») с фильтрацией по RBAC и visibility."""
+    from app.search import get_backlinks
+    etype = (request.args.get('type') or '').strip().lower()
+    eid = (request.args.get('id') or '').strip()
+    if not etype or not eid:
+        return jsonify({'success': False, 'error': 'Не указаны type и id'}), 400
+    links = get_backlinks(etype, eid, current_user)
+    return jsonify({'success': True, 'type': etype, 'id': eid, 'backlinks': links, 'total': len(links)}), 200
+
+
+@api_bp.route('/api/links/resolve', methods=['POST'])
+@login_required
+def api_links_resolve():
+    """Batch-резолв BooLinks чипов для текста (или массива текстов) под RBAC зрителя."""
+    from app.search import resolve_links_for_viewer
+    data = request.get_json(silent=True) or {}
+    chunks: list[str] = []
+    if isinstance(data.get('texts'), list):
+        chunks.extend(str(x or '') for x in data['texts'][:80])
+    if data.get('text') is not None:
+        chunks.append(str(data.get('text') or ''))
+    combined = '\n'.join(chunks)[:200_000]
+    resolved = resolve_links_for_viewer(combined, current_user)
+    return jsonify({'success': True, 'links': resolved}), 200
+
+
 @api_bp.route('/api/global-search', methods=['GET'])
 @login_required
 def api_global_search():
-    """Глобальный поиск по доступным пользователю сущностям платформы."""
+    """Глобальный поиск (обратно совместимая обёртка над universal_search)."""
     query = request.args.get('q', '').strip()
     if not query or len(query) < 2:
         return jsonify({
             'success': False,
             'error': 'Минимум 2 символа для поиска'
         }), 400
-    
-    results = {
-        'students': [],
-        'lessons': [],
-        'assignments': [],
-        'tasks': [],
-        'courses': [],
-        'theory': [],
-        'materials': [],
-        'files': [],
-    }
-    
+
     try:
-        search_pattern = f'%{query}%'
-        scope = get_user_scope(current_user)
-        can_see_all = bool(scope.get('can_see_all'))
-        scoped_student_user_ids = [int(value) for value in (scope.get('student_user_ids') or scope.get('student_ids') or []) if str(value).isdigit()]
-        scoped_student_pk_ids = [int(value) for value in (scope.get('student_pk_ids') or []) if str(value).isdigit()]
-        scoped_student_ids = scoped_student_pk_ids
+        from app.search import universal_search
+        uni = universal_search(current_user, query, category='all')
+        items = uni.get('items') or []
+        results = {
+            'students': [],
+            'lessons': [],
+            'assignments': [],
+            'tasks': [],
+            'courses': [],
+            'theory': [],
+            'materials': [],
+            'files': [],
+            'pages': [],
+            'analytics': [],
+            'notes': [],
+            'requests': [],
+        }
+        for it in items:
+            t = it.get('type')
+            if t == 'student':
+                results['students'].append({
+                    'id': int(it['id']) if str(it['id']).isdigit() else it['id'],
+                    'name': it.get('name') or it.get('title'),
+                    'category': it.get('subtitle'),
+                    'platform_id': it.get('platform_id'),
+                    'is_active': it.get('is_active', True),
+                    'is_qa': it.get('is_qa', False),
+                    'url': it.get('url'),
+                })
+            elif t == 'lesson':
+                results['lessons'].append({
+                    'id': int(it['id']) if str(it['id']).isdigit() else it['id'],
+                    'student_name': it.get('student_name') or '',
+                    'student_id': it.get('student_id'),
+                    'topic': it.get('topic') or it.get('title'),
+                    'date': it.get('date'),
+                    'status': it.get('status'),
+                    'is_qa': it.get('is_qa', False),
+                    'url': it.get('url'),
+                })
+            elif t == 'assignment':
+                results['assignments'].append({
+                    'id': int(it['id']) if str(it['id']).isdigit() else it['id'],
+                    'title': it.get('title'),
+                    'description': it.get('description') or '',
+                    'assignment_type': it.get('assignment_type'),
+                    'deadline': it.get('deadline'),
+                    'url': it.get('url'),
+                })
+            elif t == 'task':
+                results['tasks'].append({
+                    'id': int(it['id']) if str(it['id']).isdigit() else it['id'],
+                    'site_task_id': it.get('site_task_id'),
+                    'task_number': it.get('task_number'),
+                    'content_preview': it.get('content_preview') or it.get('subtitle'),
+                    'url': it.get('url'),
+                })
+            elif t == 'course':
+                results['courses'].append({
+                    'id': int(it['id']) if str(it['id']).isdigit() else it['id'],
+                    'title': it.get('title'),
+                    'slug': it.get('slug') or it.get('subtitle'),
+                    'url': it.get('url'),
+                })
+            elif t == 'theory':
+                results['theory'].append({
+                    'id': int(it['id']) if str(it['id']).isdigit() else it['id'],
+                    'title': it.get('title'),
+                    'task_number': it.get('task_number'),
+                    'url': it.get('url'),
+                })
+            elif t in ('library_material', 'material_asset', 'template'):
+                results['materials'].append({
+                    'id': int(it['id']) if str(it['id']).isdigit() else it['id'],
+                    'title': it.get('title'),
+                    'filename': it.get('filename') or it.get('subtitle'),
+                    'category': it.get('badge'),
+                    'url': it.get('url'),
+                })
+            elif t == 'workspace_file':
+                results['files'].append({
+                    'id': int(it['id']) if str(it['id']).isdigit() else it['id'],
+                    'title': it.get('title'),
+                    'context_type': it.get('context_type') or it.get('subtitle'),
+                    'url': it.get('url'),
+                })
+            elif t == 'page':
+                results['pages'].append(it)
+            elif t in ('analytics_matrix', 'analytics_tab', 'checkpoint'):
+                results['analytics'].append(it)
+            elif t in ('note_item', 'family_comment'):
+                results['notes'].append(it)
+            elif t == 'call_request':
+                results['requests'].append(it)
 
-        def apply_student_scope(query_obj):
-            if can_see_all:
-                return query_obj
-            scope_filters = [Student.mentor_id == current_user.id]
-            if scoped_student_pk_ids:
-                scope_filters.append(Student.student_id.in_(scoped_student_pk_ids))
-            if scoped_student_user_ids:
-                scope_filters.append(Student.user_id.in_(scoped_student_user_ids))
-            return query_obj.filter(or_(*scope_filters))
-
-        def apply_lesson_scope(query_obj):
-            if can_see_all:
-                return query_obj
-            if current_user.is_tutor():
-                return query_obj.filter(Lesson.teacher_id == current_user.id)
-            if scoped_student_pk_ids:
-                return query_obj.filter(Lesson.student_id.in_(scoped_student_pk_ids))
-            return query_obj.filter(False)
-        filters = [
-            Student.name.ilike(search_pattern),
-            Student.category.ilike(search_pattern)
-        ]
-        
-        if query.startswith('#'):
-            platform_id_query = query[1:].strip()
-            if platform_id_query:
-                filters.append(Student.platform_id.ilike(f'%{platform_id_query}%'))
-        else:
-            filters.append(Student.platform_id.ilike(search_pattern))
-            try:
-                student_id_num = int(query)
-                if current_user.id != student_id_num:
-                    filters.append(Student.student_id == student_id_num)
-            except ValueError:
-                pass
-        
-        from app.utils.qa_visibility import (
-            apply_active_lesson_user_filter,
-            apply_active_student_user_filter,
-            apply_assignment_qa_filter,
-            apply_lesson_qa_filter,
-            apply_student_qa_filter,
-            is_lesson_qa,
-            is_student_qa,
-        )
-        students = apply_active_student_user_filter(
-            apply_student_qa_filter(
-                apply_student_scope(Student.query.filter(or_(*filters))),
-                actor=current_user,
-            )
-        ).limit(10).all()
-
-        for student in students:
-            results['students'].append({
-                'id': student.student_id,
-                'name': student.name,
-                'category': student.category,
-                'platform_id': student.platform_id,
-                'is_active': student.is_active,
-                'is_qa': is_student_qa(student),
-                'url': url_for('students.student_profile', student_id=student.student_id)
-            })
-
-        lesson_query = Lesson.query
-        try:
-            lesson_id = int(query)
-            lesson_query = lesson_query.filter(Lesson.lesson_id == lesson_id)
-        except ValueError:
-            lesson_query = lesson_query.filter(
-                or_(
-                    Lesson.topic.ilike(search_pattern),
-                    Lesson.notes.ilike(search_pattern),
-                    Lesson.homework.ilike(search_pattern)
-                )
-            )
-        lessons = apply_active_lesson_user_filter(
-            apply_lesson_qa_filter(
-                apply_lesson_scope(lesson_query),
-                actor=current_user,
-            )
-        ).limit(8).all()
-
-        for lesson in lessons:
-            results['lessons'].append({
-                'id': lesson.lesson_id,
-                'student_name': lesson.student.name if lesson.student else 'Неизвестно',
-                'student_id': lesson.student_id,
-                'topic': lesson.topic,
-                'date': lesson.lesson_date.strftime('%d.%m.%Y %H:%M') if lesson.lesson_date else None,
-                'status': lesson.status,
-                'is_qa': is_lesson_qa(lesson),
-                'url': url_for('lessons.lesson_edit', lesson_id=lesson.lesson_id)
-            })
-
-        assignment_query = apply_assignment_qa_filter(Assignment.query, actor=current_user)
-        try:
-            assignment_id = int(query)
-            assignment_query = assignment_query.filter(Assignment.assignment_id == assignment_id)
-        except ValueError:
-            assignment_query = assignment_query.filter(
-                or_(
-                    Assignment.title.ilike(search_pattern),
-                    Assignment.description.ilike(search_pattern),
-                    Assignment.assignment_type.ilike(search_pattern),
-                )
-            )
-        if not can_see_all:
-            assignment_scope = [Assignment.created_by_id == current_user.id]
-            if scoped_student_ids:
-                assignment_scope.append(Assignment.lesson.has(Lesson.student_id.in_(scoped_student_ids)))
-            assignment_query = assignment_query.filter(or_(*assignment_scope))
-        for assignment in assignment_query.order_by(Assignment.updated_at.desc()).limit(8).all():
-            results['assignments'].append({
-                'id': assignment.assignment_id,
-                'title': assignment.title,
-                'description': assignment.description or '',
-                'assignment_type': assignment.assignment_type,
-                'deadline': assignment.deadline.strftime('%d.%m.%Y') if assignment.deadline else None,
-                'url': url_for('assignments.assignment_view', assignment_id=assignment.assignment_id)
-            })
-        
-        try:
-            task_id = int(query)
-            task_query = Tasks.query.filter(
-                or_(
-                    Tasks.task_id == task_id,
-                    Tasks.site_task_id == task_id
-                )
-            )
-        except ValueError:
-            task_query = Tasks.query.filter(
-                Tasks.content_html.ilike(search_pattern)
-            )
-        tasks = task_query.limit(8).all()
-        
-        for task in tasks:
-            results['tasks'].append({
-                'id': task.task_id,
-                'site_task_id': task.site_task_id,
-                'task_number': task.task_number,
-                'content_preview': task.content_html[:200] + '...' if task.content_html and len(task.content_html) > 200 else (task.content_html or ''),
-                'url': url_for('task_generator.generate_results', task_id=task.task_id)
-            })
-
-        course_query = Course.query.filter(Course.is_active.is_(True))
-        try:
-            course_query = course_query.filter(Course.id == int(query))
-        except ValueError:
-            course_query = course_query.filter(or_(Course.title.ilike(search_pattern), Course.slug.ilike(search_pattern)))
-        for course in course_query.order_by(Course.title.asc()).limit(8).all():
-            results['courses'].append({
-                'id': course.id,
-                'title': course.title,
-                'slug': course.slug,
-                'url': '/courses'
-            })
-
-        theory_query = TheoryBlock.query.filter(
-            or_(
-                TheoryBlock.title.ilike(search_pattern),
-                TheoryBlock.description.ilike(search_pattern),
-                TheoryBlock.content.ilike(search_pattern),
-            )
-        )
-        try:
-            theory_query = TheoryBlock.query.filter(TheoryBlock.task_number == int(query))
-        except ValueError:
-            pass
-        for block in theory_query.order_by(TheoryBlock.position.asc()).limit(8).all():
-            results['theory'].append({
-                'id': block.id,
-                'title': block.title or f'Теория по заданию №{block.task_number}',
-                'task_number': block.task_number,
-                'url': url_for('theory.theory_view_block', block_id=block.id, course_id=block.course_id)
-            })
-
-        material_query = LibraryMaterial.query.filter(
-            or_(
-                LibraryMaterial.title.ilike(search_pattern),
-                LibraryMaterial.description.ilike(search_pattern),
-                LibraryMaterial.filename.ilike(search_pattern),
-                LibraryMaterial.tags.ilike(search_pattern),
-            )
-        )
-        if not can_see_all:
-            material_query = material_query.filter(LibraryMaterial.teacher_id == current_user.id)
-        for material in material_query.order_by(LibraryMaterial.created_at.desc()).limit(8).all():
-            results['materials'].append({
-                'id': material.id,
-                'title': material.title,
-                'filename': material.original_filename or material.filename,
-                'category': material.category,
-                'url': '/workspace/files'
-            })
-
-        file_query = StudentWorkspaceFile.query.filter(
-            or_(
-                StudentWorkspaceFile.original_filename.ilike(search_pattern),
-                StudentWorkspaceFile.current_filename.ilike(search_pattern),
-            )
-        )
-        if not can_see_all:
-            file_scope = [StudentWorkspaceFile.user_id == current_user.id]
-            if scoped_student_ids:
-                file_scope.append(StudentWorkspaceFile.user_id.in_(scoped_student_ids))
-            file_query = file_query.filter(or_(*file_scope))
-        for workspace_file in file_query.order_by(StudentWorkspaceFile.updated_at.desc()).limit(8).all():
-            results['files'].append({
-                'id': workspace_file.id,
-                'title': workspace_file.original_filename or workspace_file.current_filename,
-                'context_type': workspace_file.context_type,
-                'url': '/workspace/files'
-            })
-        
         return jsonify({
             'success': True,
             'results': results,
-            'total': sum(len(items) for items in results.values())
+            'items': items,
+            'total': len(items),
         })
     except Exception as e:
         logger.error(f"Ошибка при глобальном поиске: {e}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': str(e)
+            'error': 'Ошибка поиска'
         }), 500
 
 @api_bp.route('/api/telegram/generate_auth_code', methods=['POST'])

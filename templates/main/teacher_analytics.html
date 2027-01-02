@@ -338,7 +338,7 @@
             <span class="a360-badge a360-badge-working">Не видны родителям</span>
           </div>
           <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
-            <textarea id="a360-private-note-input" class="a360-textarea" placeholder="Рабочая заметка по ученику..."></textarea>
+            <textarea id="a360-private-note-input" class="a360-textarea" data-boolinks="1" placeholder="Рабочая заметка по ученику… (введите [[ для ссылки)"></textarea>
             <div style="display:flex;justify-content:flex-end;">
               <button type="button" id="a360-save-private-note-btn" class="a360-btn a360-btn-primary a360-btn-sm">
                 <i class="ph-bold ph-floppy-disk"></i><span>Сохранить заметку</span>
@@ -354,7 +354,7 @@
             <span class="a360-badge a360-badge-strong">Видны родителю</span>
           </div>
           <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
-            <textarea id="a360-family-note-input" class="a360-textarea" placeholder="Публичный комментарий о прогрессе..."></textarea>
+            <textarea id="a360-family-note-input" class="a360-textarea" data-boolinks="1" placeholder="Публичный комментарий о прогрессе… (введите [[ для ссылки)"></textarea>
             <div style="display:flex;justify-content:flex-end;">
               <button type="button" id="a360-save-family-note-btn" class="a360-btn a360-btn-primary a360-btn-sm">
                 <i class="ph-bold ph-paper-plane-right"></i><span>Отправить семье</span>
@@ -372,6 +372,8 @@
         </div>
         <div id="a360-lesson-notes-feed" class="a360-list"></div>
       </div>
+
+      <div id="a360-dossier-backlinks" hidden></div>
 
       <div class="a360-card">
         <div class="a360-card-head">
@@ -467,7 +469,7 @@
           </label>
         </div>
       </div>
-      <div class="a360-field"><label for="cp-comment">Комментарий</label><textarea id="cp-comment" class="a360-textarea" placeholder="Итоги среза, сильные стороны и план доработки..."></textarea></div>
+      <div class="a360-field"><label for="cp-comment">Комментарий</label><textarea id="cp-comment" class="a360-textarea" data-boolinks="1" placeholder="Итоги среза, сильные стороны и план доработки… (введите [[ для ссылки)"></textarea></div>
     </div>
     <div class="a360-modal-foot">
       <button type="button" class="a360-btn" data-close-overlay="a360-cp-modal">Отмена</button>

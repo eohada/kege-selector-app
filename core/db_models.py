@@ -4943,4 +4943,30 @@ class DiagnosticCheckpointLink(db.Model):
     gradebook_entry = db.relationship('GradebookEntry', foreign_keys=[gradebook_entry_id])
 
 
+class EntityLink(db.Model):
+    """Сквозная таблица гиперссылок и обратных ссылок (BooLinks v3.51.0)."""
+    __tablename__ = 'entity_links'
+
+    id = db.Column(db.Integer, primary_key=True)
+    source_type = db.Column(db.String(40), nullable=False)
+    source_id = db.Column(db.String(64), nullable=False)
+    source_title = db.Column(db.String(255), nullable=False, default='')
+    source_url = db.Column(db.String(500), nullable=False, default='')
+    target_type = db.Column(db.String(40), nullable=False)
+    target_id = db.Column(db.String(128), nullable=False)
+    target_label = db.Column(db.String(255), nullable=False, default='')
+    created_by_user_id = db.Column(db.Integer, db.ForeignKey('Users.id', ondelete='CASCADE'), nullable=False)
+    visibility = db.Column(db.String(24), nullable=False, default='private_teacher', server_default='private_teacher')
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+
+    created_by = db.relationship('User', foreign_keys=[created_by_user_id])
+
+    __table_args__ = (
+        db.Index('ix_entity_links_source', 'source_type', 'source_id'),
+        db.Index('ix_entity_links_target', 'target_type', 'target_id'),
+        db.Index('ix_entity_links_created_by', 'created_by_user_id'),
+    )
+
+
 

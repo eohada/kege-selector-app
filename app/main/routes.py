@@ -3683,6 +3683,18 @@ def api_teacher_analytics_checkpoint_create():
             gradebook_entry_id=gb_entry_id,
         ))
 
+    from app.search.boolinks_service import sync_entity_links
+    sync_entity_links(
+        source_type='checkpoint',
+        source_id=str(cp.checkpoint_id),
+        source_title=cp.title or f'Контрольная точка #{cp.checkpoint_id}',
+        source_url=f'/teacher/analytics?mode=custom&student_ids={cp.student_id}&tab=dossier',
+        text=cp.teacher_comment or cp.note or '',
+        actor_user=current_user,
+        visibility='family_shared',
+        commit=False,
+    )
+
     db.session.commit()
     return jsonify({
         'success': True,
@@ -3709,6 +3721,8 @@ def api_teacher_analytics_checkpoint_item(checkpoint_id: int):
             return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
 
     if request.method == 'DELETE':
+        from app.search.boolinks_service import delete_entity_links
+        delete_entity_links('checkpoint', str(cp.checkpoint_id), commit=False)
         GradebookEntry.query.filter_by(checkpoint_id=cp.checkpoint_id).delete(synchronize_session=False)
         db.session.delete(cp)
         db.session.commit()
@@ -3740,6 +3754,18 @@ def api_teacher_analytics_checkpoint_item(checkpoint_id: int):
         gb.score = int(round(cp.score_value)) if cp.score_value is not None else None
         gb.max_score = int(round(cp.max_score)) if cp.max_score is not None else None
 
+    from app.search.boolinks_service import sync_entity_links
+    sync_entity_links(
+        source_type='checkpoint',
+        source_id=str(cp.checkpoint_id),
+        source_title=cp.title or f'Контрольная точка #{cp.checkpoint_id}',
+        source_url=f'/teacher/analytics?mode=custom&student_ids={cp.student_id}&tab=dossier',
+        text=cp.teacher_comment or cp.note or '',
+        actor_user=current_user,
+        visibility='family_shared',
+        commit=False,
+    )
+
     db.session.commit()
     return jsonify({'success': True, 'checkpoint_id': cp.checkpoint_id}), 200
 
@@ -3767,6 +3793,20 @@ def api_teacher_analytics_private_note():
 
     row = TeacherStudentNoteItem(teacher_id=current_user.id, student_id=student_id, body=text)
     db.session.add(row)
+    db.session.flush()
+    from app.search.boolinks_service import sync_entity_links
+    st_obj = db.session.get(Student, student_id)
+    st_name = (st_obj.name if st_obj else '') or f'#{student_id}'
+    sync_entity_links(
+        source_type='note_item',
+        source_id=f'item-{row.id}',
+        source_title=f'Заметка · {st_name}',
+        source_url=f'/teacher/analytics?mode=custom&student_ids={student_id}&tab=dossier',
+        text=row.body,
+        actor_user=current_user,
+        visibility='private_teacher',
+        commit=False,
+    )
     db.session.commit()
     return jsonify({'success': True, 'id': f'item-{row.id}', 'raw_id': row.id, 'student_id': student_id, 'body': row.body}), 201
 
@@ -3791,6 +3831,8 @@ def api_teacher_analytics_private_note_item(note_key: str):
         if not admin and (row.teacher_id != current_user.id or not _analytics_can_access_student_pk(current_user, int(row.student_id))):
             return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
         if request.method == 'DELETE':
+            from app.search.boolinks_service import delete_entity_links
+            delete_entity_links('note_item', key, commit=False)
             row.notes = ''
             db.session.commit()
             return jsonify({'success': True, 'deleted': True, 'id': key}), 200
@@ -3798,6 +3840,18 @@ def api_teacher_analytics_private_note_item(note_key: str):
         if not text:
             return jsonify({'success': False, 'error': 'Введите текст заметки'}), 400
         row.notes = text
+        from app.search.boolinks_service import sync_entity_links
+        st_obj = db.session.get(Student, row.student_id)
+        sync_entity_links(
+            source_type='note_item',
+            source_id=key,
+            source_title=f'Заметка · {st_obj.name if st_obj else row.student_id}',
+            source_url=f'/teacher/analytics?mode=custom&student_ids={row.student_id}&tab=dossier',
+            text=row.notes,
+            actor_user=current_user,
+            visibility='private_teacher',
+            commit=False,
+        )
         db.session.commit()
         return jsonify({'success': True, 'id': key, 'body': row.notes}), 200
 
@@ -3828,6 +3882,8 @@ def api_teacher_analytics_private_note_item(note_key: str):
         return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
 
     if request.method == 'DELETE':
+        from app.search.boolinks_service import delete_entity_links
+        delete_entity_links('note_item', f'item-{item.id}', commit=False)
         item.deleted_at = utc_now()
         db.session.commit()
         return jsonify({'success': True, 'deleted': True, 'id': f'item-{item.id}'}), 200
@@ -3837,6 +3893,18 @@ def api_teacher_analytics_private_note_item(note_key: str):
         return jsonify({'success': False, 'error': 'Введите текст заметки'}), 400
     item.body = text
     item.updated_at = utc_now()
+    from app.search.boolinks_service import sync_entity_links
+    st_obj = db.session.get(Student, item.student_id)
+    sync_entity_links(
+        source_type='note_item',
+        source_id=f'item-{item.id}',
+        source_title=f'Заметка · {st_obj.name if st_obj else item.student_id}',
+        source_url=f'/teacher/analytics?mode=custom&student_ids={item.student_id}&tab=dossier',
+        text=item.body,
+        actor_user=current_user,
+        visibility='private_teacher',
+        commit=False,
+    )
     db.session.commit()
     return jsonify({'success': True, 'id': f'item-{item.id}', 'body': item.body}), 200
 
@@ -3861,6 +3929,8 @@ def api_teacher_analytics_family_note_item(comment_id: int):
             return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
 
     if request.method == 'DELETE':
+        from app.search.boolinks_service import delete_entity_links
+        delete_entity_links('family_comment', str(comment.id), commit=False)
         comment.revoked_at = utc_now()
         db.session.commit()
         return jsonify({'success': True, 'revoked': True, 'id': comment.id}), 200
@@ -3869,6 +3939,18 @@ def api_teacher_analytics_family_note_item(comment_id: int):
     if not text:
         return jsonify({'success': False, 'error': 'Введите текст комментария'}), 400
     comment.body = text
+    from app.search.boolinks_service import sync_entity_links
+    st_obj = db.session.get(Student, comment.student_id)
+    sync_entity_links(
+        source_type='family_comment',
+        source_id=str(comment.id),
+        source_title=f'Комментарий семье · {st_obj.name if st_obj else comment.student_id}',
+        source_url=f'/teacher/analytics?mode=custom&student_ids={comment.student_id}&tab=dossier',
+        text=comment.body,
+        actor_user=current_user,
+        visibility='family_shared',
+        commit=False,
+    )
     db.session.commit()
     return jsonify({'success': True, 'id': comment.id, 'body': comment.body}), 200
 
@@ -3903,6 +3985,19 @@ def api_teacher_analytics_family_comment():
         body=body,
     )
     db.session.add(comment)
+    db.session.flush()
+    from app.search.boolinks_service import sync_entity_links
+    st_obj = db.session.get(Student, student_id)
+    sync_entity_links(
+        source_type='family_comment',
+        source_id=str(comment.id),
+        source_title=f'Комментарий семье · {st_obj.name if st_obj else student_id}',
+        source_url=f'/teacher/analytics?mode=custom&student_ids={student_id}&tab=dossier',
+        text=comment.body,
+        actor_user=current_user,
+        visibility='family_shared',
+        commit=False,
+    )
     db.session.commit()
     return jsonify({'success': True, 'id': comment.id, 'student_id': student_id, 'body': comment.body}), 201
 

@@ -4166,6 +4166,20 @@ def assignment_update(assignment_id: int):
             assignment.title = title
         description = (data.get('description') or '').strip()
         assignment.description = description if description else None
+        try:
+            from app.search.boolinks_service import sync_entity_links
+            sync_entity_links(
+                source_type='assignment',
+                source_id=str(assignment.assignment_id),
+                source_title=assignment.title or f'Работа #{assignment.assignment_id}',
+                source_url=f'/assignments/{assignment.assignment_id}',
+                text=assignment.description or '',
+                actor_user=current_user,
+                visibility='family_shared',
+                commit=False,
+            )
+        except Exception:
+            pass
 
         raw_course_id = data.get('exam_course_id') or data.get('course_id')
         if raw_course_id:
