@@ -1299,29 +1299,42 @@ def register():
         password = request.form.get('password')
         password_confirm = request.form.get('password_confirm')
         role = request.form.get('role', 'tutor').strip()
+        requested_tz = (request.form.get('timezone') or 'Europe/Moscow').strip() or 'Europe/Moscow'
+        try:
+            from zoneinfo import ZoneInfo
+            ZoneInfo(requested_tz)
+        except Exception:
+            requested_tz = 'Europe/Moscow'
         agree_offer = bool(request.form.get('agree_offer'))
         agree_consent = bool(request.form.get('agree_consent'))
         agree_analytics = bool(request.form.get('agree_analytics'))
 
+        from app.auth.registration_approval import is_registration_approval_required
+        _require_approval_ctx = is_registration_approval_required()
+
         if not agree_offer:
             return render_template('auth/register.html', error='Для регистрации необходимо принять условия публичной оферты.',
                                    tutor=tutor, invite_student=invite_student, ref=ref_param,
-                                   username=username, email=email, full_name=full_name)
+                                   username=username, email=email, full_name=full_name, role=role,
+                                   timezone=requested_tz, require_approval=_require_approval_ctx)
 
         if not agree_consent:
             return render_template('auth/register.html', error='Для регистрации необходимо дать согласие на обработку персональных данных.',
                                    tutor=tutor, invite_student=invite_student, ref=ref_param,
-                                   username=username, email=email, full_name=full_name)
+                                   username=username, email=email, full_name=full_name, role=role,
+                                   timezone=requested_tz, require_approval=_require_approval_ctx)
 
         if not username or not password:
             return render_template('auth/register.html', error='Все обязательные поля должны быть заполнены.',
                                    tutor=tutor, invite_student=invite_student, ref=ref_param,
-                                   username=username, email=email, full_name=full_name)
+                                   username=username, email=email, full_name=full_name, role=role,
+                                   timezone=requested_tz, require_approval=_require_approval_ctx)
 
         if password_confirm and password != password_confirm:
             return render_template('auth/register.html', error='Пароли не совпадают.',
                                    tutor=tutor, invite_student=invite_student, ref=ref_param,
-                                   username=username, email=email, full_name=full_name)
+                                   username=username, email=email, full_name=full_name, role=role,
+                                   timezone=requested_tz, require_approval=_require_approval_ctx)
 
         if invite_student:
             role = 'parent'
@@ -1337,12 +1350,14 @@ def register():
         if User.query.filter_by(username=username).first():
             return render_template('auth/register.html', error='Пользователь с таким логином уже существует.',
                                    tutor=tutor, invite_student=invite_student, ref=ref_param,
-                                   username=username, email=email, full_name=full_name)
+                                   username=username, email=email, full_name=full_name, role=role,
+                                   timezone=requested_tz, require_approval=_require_approval_ctx)
 
         if email and User.query.filter_by(email=email).first():
             return render_template('auth/register.html', error='Пользователь с таким email уже существует.',
                                    tutor=tutor, invite_student=invite_student, ref=ref_param,
-                                   username=username, email=email, full_name=full_name)
+                                   username=username, email=email, full_name=full_name, role=role,
+                                   timezone=requested_tz, require_approval=_require_approval_ctx)
 
         try:
             from app.utils.referral_service import ReferralCodeError, get_active_referral_code
@@ -1350,7 +1365,8 @@ def register():
         except ReferralCodeError as error:
             return render_template('auth/register.html', error=str(error),
                                    tutor=tutor, invite_student=invite_student, ref=ref_param,
-                                   username=username, email=email, full_name=full_name)
+                                   username=username, email=email, full_name=full_name, role=role,
+                                   timezone=requested_tz, require_approval=_require_approval_ctx)
 
         try:
             from app.auth.registration_approval import (
@@ -1375,7 +1391,12 @@ def register():
             apply_referral_code(new_user, referral)
 
             db.session.add(UserRole(user_id=new_user.id, role=role))
-            profile = UserProfile(user_id=new_user.id, first_name=full_name or username, last_name='')
+            profile = UserProfile(
+                user_id=new_user.id,
+                first_name=full_name or username,
+                last_name='',
+                timezone=requested_tz,
+            )
             db.session.add(profile)
 
             if role == 'tutor':
@@ -1453,9 +1474,17 @@ def register():
             logger.error(f"Error during registration: {e}", exc_info=True)
             return render_template('auth/register.html', error=f'Ошибка при регистрации: {str(e)}',
                                    tutor=tutor, invite_student=invite_student, ref=ref_param,
-                                   username=username, email=email, full_name=full_name)
+                                   username=username, email=email, full_name=full_name, role=role,
+                                   timezone=requested_tz, require_approval=_require_approval_ctx)
 
-    return render_template('auth/register.html', tutor=tutor, invite_student=invite_student, ref=ref_param)
+    from app.auth.registration_approval import is_registration_approval_required
+    return render_template(
+        'auth/register.html',
+        tutor=tutor,
+        invite_student=invite_student,
+        ref=ref_param,
+        require_approval=is_registration_approval_required(),
+    )
 
 
 @auth_bp.route('/register/student/<token>', methods=['GET', 'POST'])

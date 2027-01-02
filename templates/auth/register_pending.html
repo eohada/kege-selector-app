@@ -1,24 +1,60 @@
-{% extends "auth/login.html" %}
+{% extends 'base_minimal.html' %}
+
 {% block title %}Заявка на регистрацию отправлена · BooStudy{% endblock %}
+
+{% block body_class %}ls-body{% endblock %}
+
+{% block head_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/login-showcase.css') }}?v={{ app_version }}">
+{% endblock %}
+
 {% block body %}
-<div class="min-h-screen w-full bg-[#F4F7FA] flex items-center justify-center p-4">
-  <div class="w-full max-w-md bg-white border border-slate-200 rounded-3xl shadow-sm p-8 text-center flex flex-col gap-5">
-    <div class="mx-auto w-14 h-14 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
-      <i class="ph-bold ph-hourglass-medium text-3xl" aria-hidden="true"></i>
+<div class="ls-page" data-register-pending="v3.49.0">
+  <header class="ls-header">
+    <div class="ls-container ls-header-inner">
+      <a href="{{ url_for('auth.login') }}" class="ls-brand">
+        <span class="ls-brand-mark" aria-hidden="true">
+          <i class="ph-bold ph-graduation-cap"></i>
+        </span>
+        <span class="ls-brand-text">
+          <span class="ls-brand-name">BooStudy</span>
+          <span class="ls-brand-sub">Подготовка к ОГЭ и ЕГЭ</span>
+        </span>
+      </a>
+      <div class="ls-header-right">
+        <div class="ls-status-pill" role="status" aria-live="polite">
+          <span class="ls-status-dot" aria-hidden="true"></span>
+          <span class="ls-status-text-full">Все системы работают · <span class="ls-status-ver ls-tabular">v{{ app_version }}</span></span>
+          <span class="ls-status-text-short">Онлайн · <span class="ls-status-ver ls-tabular">v{{ app_version }}</span></span>
+        </div>
+      </div>
     </div>
-    <div class="space-y-2">
-      <h1 class="text-xl font-black text-slate-900">Заявка на регистрацию отправлена</h1>
-      <p class="text-sm text-slate-600 leading-relaxed">
-        Как только администратор подтвердит аккаунт{% if pending_username %} <strong>@{{ pending_username }}</strong>{% endif %}, вы сможете войти на платформу под своим логином и паролем.
-      </p>
-    </div>
-    <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 text-xs text-slate-600 leading-relaxed">
-      Обычно проверка занимает немного времени. Если у вас есть ссылка-приглашение от преподавателя, попробуйте перейти по ней.
-    </div>
-    <a href="{{ url_for('auth.login') }}" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm py-3.5 px-5 rounded-2xl transition-colors no-underline inline-flex items-center justify-center gap-2">
-      <i class="ph-bold ph-sign-in" aria-hidden="true"></i>
-      <span>Вернуться ко входу</span>
-    </a>
-  </div>
+  </header>
+
+  <main>
+    <section class="ls-state-band">
+      <div class="ls-container">
+        <div class="ls-state-card">
+          <div class="ls-state-icon" aria-hidden="true">
+            <i class="ph-bold ph-hourglass-medium"></i>
+          </div>
+          <h1 class="ls-state-title">Заявка на регистрацию отправлена</h1>
+          <p class="ls-state-desc">
+            Как только администратор подтвердит аккаунт{% if pending_username %} <strong>@{{ pending_username }}</strong>{% endif %}, вы сможете войти на платформу под своим логином и паролем.
+          </p>
+          <div class="ls-context-banner ls-context-banner--sky" style="text-align: left; width: 100%;">
+            <i class="ph-bold ph-info" aria-hidden="true"></i>
+            <span>Если у вас есть персональная ссылка-приглашение от преподавателя, перейдите по ней для мгновенной активации.</span>
+          </div>
+          <div class="ls-state-actions">
+            <a href="{{ url_for('auth.login') }}" class="ls-cta-primary" style="text-decoration: none;">
+              <i class="ph-bold ph-sign-in" aria-hidden="true"></i>
+              <span>Вернуться ко входу</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
 </div>
 {% endblock %}

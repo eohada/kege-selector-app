@@ -105,23 +105,44 @@ def invites_create():
     return redirect(url_for('onboarding.invites_list'))
 
 
+def _build_invite_view_context(invite) -> dict:
+    ctx = {'inviter_name': None, 'student_name': None}
+    if not invite:
+        return ctx
+    try:
+        if getattr(invite, 'teacher_id', None):
+            teacher = db.session.get(User, invite.teacher_id)
+            if teacher:
+                ctx['inviter_name'] = getattr(teacher, 'full_name', None) or teacher.username
+    except Exception:
+        pass
+    try:
+        if getattr(invite, 'student_id', None):
+            st = db.session.get(Student, invite.student_id)
+            if st:
+                ctx['student_name'] = st.name or (st.user.username if getattr(st, 'user', None) else None)
+    except Exception:
+        pass
+    return ctx
+
+
 @onboarding_bp.route('/invite/<token>', methods=['GET', 'POST'])
 def invite_accept(token: str):
     invite = _find_invite_by_token(token)
     if not invite:
         flash('Ссылка приглашения недействительна.', 'danger')
-        return render_template('invite_accept.html', invite=None), 404
+        return render_template('invite_accept.html', invite=None, invalid_reason='not_found'), 404
 
     if getattr(invite, 'revoked_at', None):
         flash('Приглашение было отозвано администратором.', 'danger')
-        return render_template('invite_accept.html', invite=None), 410
+        return render_template('invite_accept.html', invite=None, invalid_reason='revoked'), 410
 
     try:
         if invite.expires_at:
             exp = invite.expires_at.replace(tzinfo=None) if invite.expires_at.tzinfo else invite.expires_at
             if moscow_now().replace(tzinfo=None) > exp:
                 flash('Срок действия приглашения истёк.', 'danger')
-                return render_template('invite_accept.html', invite=None), 410
+                return render_template('invite_accept.html', invite=None, invalid_reason='expired'), 410
     except Exception:
         pass
 
@@ -129,8 +150,10 @@ def invite_accept(token: str):
         flash('Приглашение уже использовано. Войдите в систему.', 'info')
         return redirect(url_for('auth.login'))
 
+    invite_ctx = _build_invite_view_context(invite)
+
     if request.method == 'GET':
-        return render_template('invite_accept.html', invite=invite, token=token)
+        return render_template('invite_accept.html', invite=invite, token=token, **invite_ctx)
 
     password = (request.form.get('password') or '')
     password2 = (request.form.get('password2') or '')
@@ -144,10 +167,10 @@ def invite_accept(token: str):
 
     if len(password) < 8:
         flash('Пароль должен быть не короче 8 символов.', 'danger')
-        return render_template('invite_accept.html', invite=invite, token=token), 400
+        return render_template('invite_accept.html', invite=invite, token=token, username=username, timezone=requested_tz, **invite_ctx), 400
     if password != password2:
         flash('Пароли не совпадают.', 'danger')
-        return render_template('invite_accept.html', invite=invite, token=token), 400
+        return render_template('invite_accept.html', invite=invite, token=token, username=username, timezone=requested_tz, **invite_ctx), 400
 
     if not username:
         username = (invite.email or '')[:80].strip()
@@ -157,7 +180,7 @@ def invite_accept(token: str):
 
     if User.query.filter_by(username=username).first():
         flash('Пользователь с таким логином уже существует. Выберите другой логин или войдите.', 'warning')
-        return render_template('invite_accept.html', invite=invite, token=token), 400
+        return render_template('invite_accept.html', invite=invite, token=token, username=username, timezone=requested_tz, **invite_ctx), 400
 
     normalized_role = (invite.role or 'student').strip().lower()
     if normalized_role == 'teacher':

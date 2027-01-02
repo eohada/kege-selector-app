@@ -9,7 +9,7 @@
 {% endblock %}
 
 {% block body %}
-<div class="ls-page" data-login-showcase="v3.48.1">
+<div class="ls-page" data-login-showcase="v3.49.0">
 
   <!-- Sticky Header -->
   <header class="ls-header">
@@ -25,6 +25,7 @@
       </a>
 
       <nav class="ls-nav" aria-label="Разделы страницы">
+        <a href="#programs" class="ls-nav-link">Направления</a>
         <a href="#roles" class="ls-nav-link">Кабинеты</a>
         <a href="#workflow" class="ls-nav-link">Как это работает</a>
         <a href="#ecosystem" class="ls-nav-link">Экосистема</a>
@@ -45,10 +46,10 @@
           <span class="ls-status-text-short">Онлайн · <span class="ls-status-ver ls-tabular">v{{ app_version }}</span></span>
         </div>
 
-        <button type="button" class="ls-header-login-btn" data-ls-focus-login>
-          <i class="ph-bold ph-sign-in" aria-hidden="true"></i>
-          <span>Войти</span>
-        </button>
+        <div class="ls-auth-switch" role="navigation" aria-label="Вход и регистрация">
+          <a href="{{ url_for('auth.login') }}" class="ls-auth-switch-link is-active" aria-current="page">Вход</a>
+          <a href="{{ url_for('auth.register') }}" class="ls-auth-switch-link">Регистрация</a>
+        </div>
       </div>
     </div>
   </header>
@@ -270,6 +271,85 @@
       </div>
     </section>
 
+    <!-- SECTION 1B (#programs): Exam Preparation Directions -->
+    <section id="programs" class="ls-band-canvas ls-anchor-section" aria-label="Направления подготовки">
+      <div class="ls-container">
+        <div class="ls-section-head">
+          <span class="ls-section-eyebrow">Направления подготовки</span>
+          <h2 class="ls-section-title">Системно готовим к экзаменам и практике</h2>
+          <p class="ls-section-lead">
+            Отдельные банки заданий, учебные траектории и понятный разбор каждого номера для уверенного результата.
+          </p>
+        </div>
+
+        <div class="ls-programs-grid">
+          <article class="ls-program-card">
+            <div class="ls-program-head">
+              <span class="ls-program-icon" aria-hidden="true"><i class="ph-bold ph-cpu"></i></span>
+              <span class="ls-badge ls-badge--indigo">ЕГЭ · 11 класс</span>
+            </div>
+            <h3 class="ls-program-title">ЕГЭ Информатика (КЕГЭ)</h3>
+            <p class="ls-program-desc">
+              Актуальные прототипы №1–27, Python с нуля, работа с таблицами и подробные разборы каждого задания.
+            </p>
+            <div class="ls-program-tags">
+              <span class="ls-mini-tag">№1–27</span>
+              <span class="ls-mini-tag">Python</span>
+              <span class="ls-mini-tag">Таблицы</span>
+            </div>
+          </article>
+
+          <article class="ls-program-card">
+            <div class="ls-program-head">
+              <span class="ls-program-icon ls-program-icon--sky" aria-hidden="true"><i class="ph-bold ph-function"></i></span>
+              <span class="ls-badge ls-badge--sky">Профиль и база</span>
+            </div>
+            <h3 class="ls-program-title">ЕГЭ Математика</h3>
+            <p class="ls-program-desc">
+              Профильный и базовый уровень, персональная траектория по номерам и последовательная отработка 2-й части.
+            </p>
+            <div class="ls-program-tags">
+              <span class="ls-mini-tag">Профиль</span>
+              <span class="ls-mini-tag">База</span>
+              <span class="ls-mini-tag">2-я часть</span>
+            </div>
+          </article>
+
+          <article class="ls-program-card">
+            <div class="ls-program-head">
+              <span class="ls-program-icon ls-program-icon--success" aria-hidden="true"><i class="ph-bold ph-notebook"></i></span>
+              <span class="ls-badge ls-badge--success">ОГЭ · 9 класс</span>
+            </div>
+            <h3 class="ls-program-title">ОГЭ 9 класс</h3>
+            <p class="ls-program-desc">
+              Информатика и математика с пошаговыми конспектами, регулярными тренировочными вариантами и разбором ошибок.
+            </p>
+            <div class="ls-program-tags">
+              <span class="ls-mini-tag">Конспекты</span>
+              <span class="ls-mini-tag">Пробники</span>
+              <span class="ls-mini-tag">Автопроверка</span>
+            </div>
+          </article>
+
+          <article class="ls-program-card">
+            <div class="ls-program-head">
+              <span class="ls-program-icon ls-program-icon--warn" aria-hidden="true"><i class="ph-bold ph-terminal-window"></i></span>
+              <span class="ls-badge ls-badge--warn">Практика</span>
+            </div>
+            <h3 class="ls-program-title">Python и база</h3>
+            <p class="ls-program-desc">
+              Практика кода и алгоритмов, встроенная теория, структурированные домашние задания и быстрая проверка.
+            </p>
+            <div class="ls-program-tags">
+              <span class="ls-mini-tag">Алгоритмы</span>
+              <span class="ls-mini-tag">Код</span>
+              <span class="ls-mini-tag">Теория</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
     <!-- SECTION 2 (#roles): Full-Width Interactive 3-Role Showcase -->
     <section id="roles" class="ls-band-white ls-anchor-section" aria-label="Три роли — единая система">
       <div class="ls-container">
@@ -430,19 +510,44 @@
               </article>
 
               <article class="ls-bento-card ls-bento-span2">
-                <div class="ls-lesson-row">
-                  <div class="ls-lesson-info">
-                    <div class="ls-lesson-avatar" aria-hidden="true">
-                      <i class="ph-bold ph-video-camera"></i>
-                    </div>
-                    <div>
-                      <div class="ls-lesson-title">Ближайший урок · Задание №15</div>
-                      <div class="ls-lesson-meta ls-tabular">Сегодня, 18:00 · Побитовая конъюнкция и практика на доске</div>
-                    </div>
-                  </div>
+                <div class="ls-bento-head">
+                  <span class="ls-bento-label">
+                    <span class="ls-bento-icon" aria-hidden="true"><i class="ph-bold ph-video-camera"></i></span>
+                    Ближайший урок · Задание №15
+                  </span>
                   <div class="ls-lesson-badges">
                     <span class="ls-badge ls-badge--indigo"><i class="ph-bold ph-scribble-loop" aria-hidden="true"></i> Интерактивная доска</span>
                     <span class="ls-badge ls-badge--success"><i class="ph-bold ph-broadcast" aria-hidden="true"></i> Видеокомната</span>
+                  </div>
+                </div>
+                <div class="ls-board-mock" aria-label="Превью комнаты урока и интерактивной доски">
+                  <div class="ls-board-canvas">
+                    <div class="ls-board-toolbar">
+                      <span class="ls-mini-tag" style="background:#FFFFFF;">Доска · Слайд 3</span>
+                      <span class="ls-board-tools" aria-hidden="true">
+                        <i class="ph-bold ph-cursor is-on"></i>
+                        <i class="ph-bold ph-pencil-simple"></i>
+                        <i class="ph-bold ph-text-t"></i>
+                        <i class="ph-bold ph-shapes"></i>
+                      </span>
+                    </div>
+                    <div class="ls-board-formula ls-tabular">
+                      ((x &amp; 29 ≠ 0) → ((x &amp; 17 = 0) → (x &amp; A ≠ 0)))<br>
+                      <span class="ls-board-formula-hl">Ответ: A<sub>min</sub> = 12</span> · шаг 2 из 3
+                    </div>
+                  </div>
+                  <div class="ls-board-side">
+                    <div class="ls-board-tiles">
+                      <div class="ls-video-tile">
+                        <span class="ls-video-avatar">ПР</span>
+                        <span>Преподаватель</span>
+                      </div>
+                      <div class="ls-video-tile">
+                        <span class="ls-video-avatar ls-video-avatar--emerald">УЧ</span>
+                        <span>Вы · В эфире</span>
+                      </div>
+                    </div>
+                    <div class="ls-lesson-meta ls-tabular">Сегодня, 18:00 · Конспект сохранится автоматически</div>
                   </div>
                 </div>
               </article>
@@ -682,6 +787,53 @@
       </div>
     </section>
 
+    <!-- SECTION 2B (#compare): 5 Separate Services -> 1 BooStudy Window -->
+    <section id="compare" class="ls-band-canvas ls-anchor-section" aria-label="Сравнение: вместо 5 сервисов — одно окно BooStudy">
+      <div class="ls-container">
+        <div class="ls-section-head ls-section-head--center">
+          <span class="ls-section-eyebrow">Почему это удобно</span>
+          <h2 class="ls-section-title">Вместо 5 разрозненных сервисов — одно окно</h2>
+          <p class="ls-section-lead">
+            Никаких потерянных ссылок на созвоны, фотографий тетрадей в мессенджерах и ручных таблиц успеваемости.
+          </p>
+        </div>
+
+        <div class="ls-compare-grid">
+          <article class="ls-compare-card ls-compare-card--old">
+            <div class="ls-compare-head">
+              <h3 class="ls-compare-title">Обычный хаос</h3>
+              <span class="ls-badge ls-badge--neutral">5+ вкладок</span>
+            </div>
+            <ul class="ls-compare-list">
+              <li class="ls-compare-item"><i class="ph-bold ph-link-break" aria-hidden="true"></i><span>Видеозвонки отдельно — каждый раз новая ссылка</span></li>
+              <li class="ls-compare-item"><i class="ph-bold ph-note-blank" aria-hidden="true"></i><span>Интерактивная доска на стороннем сайте</span></li>
+              <li class="ls-compare-item"><i class="ph-bold ph-file-pdf" aria-hidden="true"></i><span>Домашние задания в PDF и фото в чатах</span></li>
+              <li class="ls-compare-item"><i class="ph-bold ph-table" aria-hidden="true"></i><span>Оценки и баланс уроков в ручной таблице</span></li>
+              <li class="ls-compare-item"><i class="ph-bold ph-chats-circle" aria-hidden="true"></i><span>Важные просьбы о переносе теряются в переписке</span></li>
+            </ul>
+          </article>
+
+          <div class="ls-compare-arrow" aria-hidden="true">
+            <i class="ph-bold ph-arrow-right"></i>
+          </div>
+
+          <article class="ls-compare-card ls-compare-card--new">
+            <div class="ls-compare-head">
+              <h3 class="ls-compare-title">В BooStudy всё связано</h3>
+              <span class="ls-badge ls-badge--indigo">1 платформа</span>
+            </div>
+            <ul class="ls-compare-list">
+              <li class="ls-compare-item"><i class="ph-bold ph-video-camera" aria-hidden="true"></i><span>Видеоурок и доска открываются внутри кабинета</span></li>
+              <li class="ls-compare-item"><i class="ph-bold ph-lightning" aria-hidden="true"></i><span>Тренажёр и сгруппированные ДЗ по номерам экзамена</span></li>
+              <li class="ls-compare-item"><i class="ph-bold ph-chart-line-up" aria-hidden="true"></i><span>Автоматический журнал, траектория и остаток занятий</span></li>
+              <li class="ls-compare-item"><i class="ph-bold ph-shield-check" aria-hidden="true"></i><span>Прозрачный кабинет родителя без лишних звонков</span></li>
+              <li class="ls-compare-item"><i class="ph-bold ph-paper-plane-tilt" aria-hidden="true"></i><span>Telegram-бот напоминает, уведомляет и бережёт тихие часы</span></li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
     <!-- SECTION 3 (#workflow): 4-Step Preparation Story -->
     <section id="workflow" class="ls-band-canvas ls-anchor-section" aria-label="Как проходит подготовка в BooStudy">
       <div class="ls-container">
@@ -760,20 +912,41 @@
               <span class="ls-badge ls-badge--sky">Уведомления</span>
             </div>
 
-            <div class="ls-tg-bubble">
-              <div class="ls-tg-bubble-head">
-                <span>BooStudy Бот</span>
-                <span class="ls-tg-time ls-tabular">18:40</span>
+            <div class="ls-tg-chat" aria-label="Пример уведомлений Telegram-бота BooStudy">
+              <div class="ls-tg-bubble ls-tg-bubble--compact">
+                <div class="ls-tg-bubble-head">
+                  <span>BooStudy Бот · Новое ДЗ</span>
+                  <span class="ls-tg-time ls-tabular">18:40</span>
+                </div>
+                <div class="ls-tg-text">
+                  <strong>№7 — 5 шт. · №11 — 6 шт.</strong><br>
+                  Срок сдачи: четверг, 21:00
+                </div>
+                <span class="ls-tg-action">
+                  <i class="ph-bold ph-arrow-square-out" aria-hidden="true"></i>
+                  Открыть задание
+                </span>
               </div>
-              <div class="ls-tg-text">
-                <strong>Новое домашнее задание</strong><br>
-                №7 — 5 шт. · №11 — 6 шт.<br>
-                Срок сдачи: четверг, 21:00
+
+              <div class="ls-tg-bubble ls-tg-bubble--compact">
+                <div class="ls-tg-bubble-head">
+                  <span>Напоминание</span>
+                  <span class="ls-tg-time ls-tabular">17:30</span>
+                </div>
+                <div class="ls-tg-text">
+                  Урок через 30 минут · Информатика ЕГЭ. Комната и доска уже готовы.
+                </div>
               </div>
-              <span class="ls-tg-action">
-                <i class="ph-bold ph-arrow-square-out" aria-hidden="true"></i>
-                Открыть задание
-              </span>
+
+              <div class="ls-tg-bubble ls-tg-bubble--compact ls-tg-bubble--reply">
+                <div class="ls-tg-bubble-head">
+                  <span>Ответ преподавателя</span>
+                  <span class="ls-tg-time ls-tabular">19:12</span>
+                </div>
+                <div class="ls-tg-text">
+                  Перенос на пятницу, 17:00 подтверждён — расписание обновлено автоматически.
+                </div>
+              </div>
             </div>
 
             <ul class="ls-tg-list">
@@ -922,9 +1095,10 @@
       <div class="ls-footer-cols">
         <div class="ls-footer-col">
           <span class="ls-footer-col-title">Разделы</span>
+          <a href="#programs" class="ls-footer-link">Направления</a>
           <a href="#roles" class="ls-footer-link">Кабинеты</a>
+          <a href="#compare" class="ls-footer-link">Сравнение</a>
           <a href="#workflow" class="ls-footer-link">Как это работает</a>
-          <a href="#ecosystem" class="ls-footer-link">Экосистема</a>
           <a href="#faq" class="ls-footer-link">Вопросы</a>
         </div>
 

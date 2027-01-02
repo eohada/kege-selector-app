@@ -1,1 +1,352 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script src="https://cdn.tailwindcss.com"></script><title>Приглашение | BooStudy</title></head><body class="min-h-screen bg-[#F8FAFC] px-4 py-12 text-slate-900"><main class="mx-auto max-w-lg"><div class="rounded-[2rem] border-2 border-slate-200 bg-white p-7 shadow-[0_4px_0_#DAE1E9] sm:p-9"><div class="mb-7 flex items-center gap-3"><div class="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-600 text-2xl text-white">⌁</div><div><p class="text-xs font-black uppercase tracking-[.16em] text-indigo-500">BooStudy</p><h1 class="text-2xl font-black">Приглашение на платформу</h1></div></div>{% with messages = get_flashed_messages(with_categories=true) %}{% if messages %}<div class="mb-5 space-y-2">{% for category, message in messages %}<div class="rounded-2xl px-4 py-3 text-sm font-semibold {{ 'bg-rose-50 text-rose-700 border border-rose-200' if category in ['danger', 'error'] else ('bg-amber-50 text-amber-800 border border-amber-200' if category == 'warning' else 'bg-indigo-50 text-indigo-900 border border-indigo-200') }}">{{ message }}</div>{% endfor %}</div>{% endif %}{% endwith %}{% if invite %}<p class="mb-6 rounded-2xl bg-indigo-50 p-4 text-sm text-indigo-900">Для вас подготовлено приглашение с ролью <b>{{ invite.role }}</b>. Придумайте данные для входа.</p><form method="post" class="space-y-4"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label class="block text-sm font-bold">Логин<input required name="username" maxlength="80" value="{{ invite.email or '' }}" class="mt-2 w-full rounded-xl border-2 border-slate-200 px-4 py-3 outline-none focus:border-indigo-400"></label><label class="block text-sm font-bold">Часовой пояс<select name="timezone" class="mt-2 w-full rounded-xl border-2 border-slate-200 bg-white px-4 py-3 outline-none focus:border-indigo-400"><option value="Europe/Moscow">Москва (UTC+3)</option><option value="Europe/Kaliningrad">Калининград (UTC+2)</option><option value="Europe/Samara">Самара (UTC+4)</option><option value="Asia/Yekaterinburg">Екатеринбург (UTC+5)</option><option value="Asia/Omsk">Омск (UTC+6)</option><option value="Asia/Novosibirsk">Новосибирск (UTC+7)</option><option value="Asia/Tomsk">Томск (UTC+7)</option><option value="Asia/Krasnoyarsk">Красноярск (UTC+7)</option><option value="Asia/Irkutsk">Иркутск (UTC+8)</option><option value="Asia/Vladivostok">Владивосток (UTC+10)</option></select></label><label class="block text-sm font-bold">Пароль<input required type="password" name="password" minlength="8" class="mt-2 w-full rounded-xl border-2 border-slate-200 px-4 py-3 outline-none focus:border-indigo-400"></label><label class="block text-sm font-bold">Повторите пароль<input required type="password" name="password2" minlength="8" class="mt-2 w-full rounded-xl border-2 border-slate-200 px-4 py-3 outline-none focus:border-indigo-400"></label><button class="w-full rounded-xl border-b-4 border-indigo-800 bg-indigo-600 py-3 font-black text-white">Создать аккаунт</button></form>{% else %}<p class="rounded-2xl bg-rose-50 p-4 text-rose-700">Ссылка недействительна, отозвана или срок её действия истёк.</p><a class="mt-6 inline-flex rounded-xl border-b-4 border-slate-300 bg-slate-100 px-4 py-3 font-bold" href="{{ url_for('auth.login') }}">Ко входу</a>{% endif %}</div></main></body></html>
+{% extends 'base_minimal.html' %}
+
+{% block title %}Приглашение на платформу · BooStudy{% endblock %}
+
+{% block body_class %}ls-body{% endblock %}
+
+{% block head_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/login-showcase.css') }}?v={{ app_version }}">
+{% endblock %}
+
+{% block body %}
+<div class="ls-page" data-invite-page="v3.49.0">
+
+  <!-- Unified Sticky Header -->
+  <header class="ls-header">
+    <div class="ls-container ls-header-inner">
+      <a href="{{ url_for('auth.login') }}" class="ls-brand" aria-label="BooStudy — на страницу входа">
+        <span class="ls-brand-mark" aria-hidden="true">
+          <i class="ph-bold ph-graduation-cap"></i>
+        </span>
+        <span class="ls-brand-text">
+          <span class="ls-brand-name">BooStudy</span>
+          <span class="ls-brand-sub">Подготовка к ОГЭ и ЕГЭ</span>
+        </span>
+      </a>
+
+      <div class="ls-header-right">
+        {% if is_sandbox_mode %}
+        <span class="ls-sandbox-pill" data-sandbox-badge="1">
+          <i class="ph-bold ph-flask" aria-hidden="true"></i>
+          <span>Песочница</span>
+        </span>
+        {% endif %}
+
+        <div class="ls-status-pill" role="status" aria-live="polite" data-platform-status="ok">
+          <span class="ls-status-dot" aria-hidden="true"></span>
+          <span class="ls-status-text-full">Все системы работают · <span class="ls-status-ver ls-tabular">v{{ app_version }}</span></span>
+          <span class="ls-status-text-short">Онлайн · <span class="ls-status-ver ls-tabular">v{{ app_version }}</span></span>
+        </div>
+
+        <div class="ls-auth-switch" role="navigation" aria-label="Вход и регистрация">
+          <a href="{{ url_for('auth.login') }}" class="ls-auth-switch-link">Вход</a>
+          <a href="{{ url_for('auth.register') }}" class="ls-auth-switch-link">Регистрация</a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    {% if invite %}
+      {% set raw_role = (invite.role or 'student')|lower %}
+      {% set role_key = 'tutor' if raw_role in ('tutor', 'teacher') else ('parent' if raw_role == 'parent' else 'student') %}
+      {% set role_label = 'Преподаватель' if role_key == 'tutor' else ('Родитель' if role_key == 'parent' else 'Ученик') %}
+      {% set active_tz = timezone or 'Europe/Moscow' %}
+
+      <section class="ls-reg-band" aria-label="Активация приглашения BooStudy">
+        <div class="ls-container ls-reg-grid">
+
+          <!-- Left (5 cols): Personalized Invitation Card -->
+          <aside class="ls-reg-preview-col" aria-label="Информация о приглашении">
+            <div class="ls-live-preview">
+              <div class="ls-preview-eyebrow">
+                <span>Персональное приглашение</span>
+                <span class="ls-preview-live-dot">
+                  <span class="ls-dot-sm" aria-hidden="true"></span>
+                  Активно
+                </span>
+              </div>
+
+              <div class="ls-preview-profile-row">
+                <div class="ls-preview-avatar" data-preview-avatar>BS</div>
+                <div class="ls-preview-identity">
+                  <div class="ls-preview-name" data-preview-name>{{ username or invite.email or 'Новый участник' }}</div>
+                  <div class="ls-preview-handle" data-preview-handle>{% if username %}@{{ username }}{% else %}Роль: {{ role_label }}{% endif %}</div>
+                </div>
+              </div>
+
+              <div class="ls-preview-meta-row">
+                <span class="ls-badge {% if role_key == 'tutor' %}ls-badge--warn{% elif role_key == 'parent' %}ls-badge--success{% else %}ls-badge--indigo{% endif %}" data-preview-role-badge>
+                  {{ role_label }}
+                </span>
+                {% if invite.subject %}
+                <span class="ls-badge ls-badge--sky">{{ invite.subject }}</span>
+                {% endif %}
+              </div>
+
+              {% if inviter_name %}
+              <div class="ls-context-banner ls-context-banner--sky">
+                <i class="ph-bold ph-chalkboard-teacher" aria-hidden="true"></i>
+                <span>Приглашение отправил(а): <strong>{{ inviter_name }}</strong></span>
+              </div>
+              {% endif %}
+
+              {% if student_name %}
+              <div class="ls-context-banner">
+                <i class="ph-bold ph-student" aria-hidden="true"></i>
+                <span>Профиль будет связан с учеником: <strong>{{ student_name }}</strong></span>
+              </div>
+              {% endif %}
+
+              {% if invite.note %}
+              <div class="ls-quote-box">{{ invite.note }}</div>
+              {% endif %}
+
+              <div class="ls-preview-tz-box">
+                <span class="ls-preview-tz-left">
+                  <i class="ph-bold ph-globe-hemisphere-east" aria-hidden="true"></i>
+                  <span data-preview-tz>Москва (UTC+3)</span>
+                </span>
+                <span class="ls-preview-tz-time ls-tabular" data-preview-tz-time>Урок 18:00 МСК → 18:00</span>
+              </div>
+            </div>
+
+            <div class="ls-after-card">
+              <h2 class="ls-after-title">Три шага до старта</h2>
+              <ul class="ls-after-list">
+                <li><span class="ls-after-num ls-tabular">1</span><span>Задайте логин, часовой пояс и надёжный пароль в форме справа.</span></li>
+                <li><span class="ls-after-num ls-tabular">2</span><span>Нажмите «Создать аккаунт» — приглашение активируется мгновенно.</span></li>
+                <li><span class="ls-after-num ls-tabular">3</span><span>Войдите в свой кабинет: расписание и материалы уже готовы.</span></li>
+              </ul>
+            </div>
+          </aside>
+
+          <!-- Right (7 cols): Activation Form -->
+          <div class="ls-reg-form-col">
+            <div class="ls-auth-card">
+              <div class="ls-auth-head">
+                <div class="ls-auth-brand-row">
+                  <div class="ls-auth-emblem" aria-hidden="true">
+                    <i class="ph-bold ph-envelope-open"></i>
+                  </div>
+                  <div>
+                    <h1 class="ls-auth-title">Приглашение на платформу</h1>
+                    <p class="ls-auth-subtitle">Для вас подготовлена роль <strong>{{ role_label }}</strong> ({{ invite.role }})</p>
+                  </div>
+                </div>
+              </div>
+
+              {% with messages = get_flashed_messages(with_categories=true) %}
+              {% if messages %}
+              <div class="ls-alerts" role="alert">
+                {% for category, message in messages %}
+                <div class="ls-alert {% if category in ['danger', 'error'] %}ls-alert--danger{% elif category == 'warning' %}ls-alert--warning{% elif category == 'success' %}ls-alert--success{% else %}ls-alert--info{% endif %}">
+                  <i class="ph-bold {% if category in ['danger', 'error'] %}ph-warning-circle{% elif category == 'warning' %}ph-warning{% elif category == 'success' %}ph-check-circle{% else %}ph-info{% endif %}" aria-hidden="true"></i>
+                  <span>{{ message }}</span>
+                </div>
+                {% endfor %}
+              </div>
+              {% endif %}
+              {% endwith %}
+
+              <form method="POST" class="ls-form" data-auth-submit-form>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" id="role" value="{{ role_key }}">
+
+                <div class="ls-form-row2">
+                  <div class="ls-field">
+                    <label for="username" class="ls-label">Логин <span style="color: var(--ls-danger);">*</span></label>
+                    <div class="ls-input-wrap">
+                      <i class="ph-bold ph-at ls-input-icon" aria-hidden="true"></i>
+                      <input
+                        type="text"
+                        id="username"
+                        name="username"
+                        class="ls-input"
+                        maxlength="80"
+                        value="{{ username or invite.email or '' }}"
+                        placeholder="Придумайте логин"
+                        autocomplete="username"
+                        spellcheck="false"
+                        autocorrect="off"
+                        autocapitalize="none"
+                        required
+                      >
+                    </div>
+                  </div>
+
+                  <div class="ls-field">
+                    <label for="timezone" class="ls-label">Часовой пояс</label>
+                    <div class="ls-input-wrap">
+                      <i class="ph-bold ph-clock ls-input-icon" aria-hidden="true"></i>
+                      <select id="timezone" name="timezone" class="ls-select" {% if timezone %}data-tz-locked="1"{% endif %}>
+                        <option value="Europe/Moscow" {% if active_tz == 'Europe/Moscow' %}selected{% endif %}>Москва (UTC+3)</option>
+                        <option value="Europe/Kaliningrad" {% if active_tz == 'Europe/Kaliningrad' %}selected{% endif %}>Калининград (UTC+2)</option>
+                        <option value="Europe/Samara" {% if active_tz == 'Europe/Samara' %}selected{% endif %}>Самара (UTC+4)</option>
+                        <option value="Asia/Yekaterinburg" {% if active_tz == 'Asia/Yekaterinburg' %}selected{% endif %}>Екатеринбург (UTC+5)</option>
+                        <option value="Asia/Omsk" {% if active_tz == 'Asia/Omsk' %}selected{% endif %}>Омск (UTC+6)</option>
+                        <option value="Asia/Novosibirsk" {% if active_tz == 'Asia/Novosibirsk' %}selected{% endif %}>Новосибирск (UTC+7)</option>
+                        <option value="Asia/Tomsk" {% if active_tz == 'Asia/Tomsk' %}selected{% endif %}>Томск (UTC+7)</option>
+                        <option value="Asia/Krasnoyarsk" {% if active_tz == 'Asia/Krasnoyarsk' %}selected{% endif %}>Красноярск (UTC+7)</option>
+                        <option value="Asia/Irkutsk" {% if active_tz == 'Asia/Irkutsk' %}selected{% endif %}>Иркутск (UTC+8)</option>
+                        <option value="Asia/Vladivostok" {% if active_tz == 'Asia/Vladivostok' %}selected{% endif %}>Владивосток (UTC+10)</option>
+                      </select>
+                      <i class="ph-bold ph-caret-down ls-select-caret" aria-hidden="true"></i>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="ls-form-row2">
+                  <div class="ls-field">
+                    <label for="password" class="ls-label">Пароль <span style="color: var(--ls-danger);">*</span></label>
+                    <div class="ls-input-wrap">
+                      <i class="ph-bold ph-lock-key ls-input-icon" aria-hidden="true"></i>
+                      <input
+                        type="password"
+                        id="password"
+                        name="password"
+                        class="ls-input ls-input--password"
+                        placeholder="Минимум 8 символов"
+                        autocomplete="new-password"
+                        minlength="8"
+                        required
+                      >
+                      <button type="button" class="ls-pw-toggle" data-pw-toggle="password" aria-label="Показать пароль" aria-pressed="false">
+                        <i class="ph-bold ph-eye" aria-hidden="true"></i>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="ls-field">
+                    <label for="password2" class="ls-label">Повторите пароль <span style="color: var(--ls-danger);">*</span></label>
+                    <div class="ls-input-wrap">
+                      <i class="ph-bold ph-shield-check ls-input-icon" aria-hidden="true"></i>
+                      <input
+                        type="password"
+                        id="password2"
+                        name="password2"
+                        class="ls-input ls-input--password"
+                        placeholder="Повторите пароль"
+                        autocomplete="new-password"
+                        minlength="8"
+                        required
+                      >
+                      <button type="button" class="ls-pw-toggle" data-pw-toggle="password2" aria-label="Показать пароль" aria-pressed="false">
+                        <i class="ph-bold ph-eye" aria-hidden="true"></i>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Password Strength Meter -->
+                <div class="ls-pw-meter" data-pw-meter>
+                  <div class="ls-pw-bars" aria-hidden="true">
+                    <span class="ls-pw-seg" data-pw-seg></span>
+                    <span class="ls-pw-seg" data-pw-seg></span>
+                    <span class="ls-pw-seg" data-pw-seg></span>
+                    <span class="ls-pw-seg" data-pw-seg></span>
+                  </div>
+                  <div class="ls-pw-meta">
+                    <span data-pw-label>Минимум 8 символов</span>
+                    <span class="ls-pw-match" data-pw-match aria-live="polite"></span>
+                  </div>
+                </div>
+
+                <button type="submit" class="ls-submit-btn" data-auth-submit-btn>
+                  <span class="ls-spinner" aria-hidden="true"></span>
+                  <i class="ph-bold ph-check-circle ls-btn-icon" aria-hidden="true"></i>
+                  <span data-auth-submit-label>Создать аккаунт</span>
+                </button>
+              </form>
+
+              <p class="ls-consent-note">
+                Активируя приглашение, вы принимаете
+                <a href="{{ url_for('main.legal_offer') }}" target="_blank" rel="noopener">оферту</a>,
+                <a href="{{ url_for('main.legal_privacy') }}" target="_blank" rel="noopener">политику конфиденциальности</a> и
+                <a href="{{ url_for('main.legal_consent') }}" target="_blank" rel="noopener">согласие на обработку данных</a>.
+              </p>
+            </div>
+          </div>
+
+        </div>
+      </section>
+    {% else %}
+      <!-- Styled Invalid / Revoked / Expired Invite Card -->
+      <section class="ls-state-band" aria-label="Приглашение недоступно">
+        <div class="ls-container">
+          <div class="ls-state-card">
+            <div class="ls-state-icon ls-state-icon--danger" aria-hidden="true">
+              <i class="ph-bold ph-link-break"></i>
+            </div>
+
+            <h1 class="ls-state-title">
+              {% if invalid_reason == 'revoked' %}
+                Приглашение отозвано
+              {% elif invalid_reason == 'expired' %}
+                Срок приглашения истёк
+              {% else %}
+                Ссылка приглашения недействительна
+              {% endif %}
+            </h1>
+
+            <p class="ls-state-desc">
+              {% if invalid_reason == 'revoked' %}
+                Администратор или преподаватель отозвал эту ссылку. Запросите новое приглашение, чтобы подключиться к платформе.
+              {% elif invalid_reason == 'expired' %}
+                Срок действия этой ссылки закончился. Попросите преподавателя отправить свежую ссылку-приглашение.
+              {% else %}
+                Ссылка недействительна, отозвана или срок её действия истёк. Проверьте адрес или перейдите ко входу.
+              {% endif %}
+            </p>
+
+            {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+            <div class="ls-alerts" role="alert" style="width: 100%; text-align: left;">
+              {% for category, message in messages %}
+              <div class="ls-alert ls-alert--danger">
+                <i class="ph-bold ph-warning-circle" aria-hidden="true"></i>
+                <span>{{ message }}</span>
+              </div>
+              {% endfor %}
+            </div>
+            {% endif %}
+            {% endwith %}
+
+            <div class="ls-state-actions">
+              <a href="{{ url_for('auth.login') }}" class="ls-cta-primary" style="text-decoration: none;">
+                <i class="ph-bold ph-sign-in" aria-hidden="true"></i>
+                <span>Перейти ко входу</span>
+              </a>
+              <a href="{{ url_for('auth.register') }}" class="ls-cta-secondary">
+                <i class="ph-bold ph-user-plus" aria-hidden="true"></i>
+                <span>Создать обычный аккаунт</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+    {% endif %}
+  </main>
+
+  <footer class="ls-footer">
+    <div class="ls-container ls-footer-inner">
+      <div class="ls-footer-brand">
+        <p class="ls-footer-copy">© 2026–2027 BooStudy. Платформа подготовки к ОГЭ и ЕГЭ.</p>
+      </div>
+      <div class="ls-footer-cols">
+        <div class="ls-footer-col" style="flex-direction: row; flex-wrap: wrap; gap: 18px;">
+          <a href="{{ url_for('main.legal_offer') }}" class="ls-footer-link">Оферта</a>
+          <a href="{{ url_for('main.legal_privacy') }}" class="ls-footer-link">Конфиденциальность</a>
+          <a href="{{ url_for('main.legal_consent') }}" class="ls-footer-link">Согласие</a>
+          <a href="{{ url_for('main.legal_hub') }}" class="ls-footer-link">Юридические документы</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="{{ url_for('static', filename='js/auth-register.js') }}?v={{ app_version }}" defer></script>
+{% endblock %}

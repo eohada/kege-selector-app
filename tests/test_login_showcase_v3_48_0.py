@@ -118,12 +118,19 @@ def test_login_landing_markup_contracts_and_no_ghost(csrf_client_and_app):
     assert 'data-state="cover"' not in html
     assert 'data-state="peek"' not in html
 
-    # All 5 sections present
+    # All sections present (including v3.49.0 #programs and #compare)
+    assert 'id="programs"' in html
     assert 'id="roles"' in html
+    assert 'id="compare"' in html
     assert 'id="workflow"' in html
     assert 'id="ecosystem"' in html
     assert 'id="faq"' in html
     assert 'Готовы к спокойной и системной подготовке?' in html
+    assert 'Вместо 5 разрозненных сервисов — одно окно' in html
+    assert 'ЕГЭ Информатика (КЕГЭ)' in html
+    assert 'ls-auth-switch' in html
+    assert 'ls-board-mock' in html
+    assert 'ls-tg-chat' in html
 
     # 3 role tabs + panels
     assert 'Ученику' in html
@@ -136,10 +143,10 @@ def test_login_landing_markup_contracts_and_no_ghost(csrf_client_and_app):
     assert 'data-ls-panel="parent"' in html
     assert 'data-ls-panel="tutor"' in html
 
-    # Live status + version + v3.48.1 marker + assets
+    # Live status + version + v3.49.0 marker + assets
     assert 'data-platform-status="ok"' in html
     assert 'Все системы работают' in html
-    assert 'v3.48.1' in html
+    assert 'v3.49.0' in html
     assert 'login-showcase.css' in html
     assert 'login-showcase.js' in html
 
