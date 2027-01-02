@@ -1342,7 +1342,7 @@ def build_analytics_360(
             'classwork_items': cw_items,
             'has_outcome': has_outcome,
             'outcome_preview': outcome_preview,
-            'room_url': f'/lesson/{l.lesson_id}',
+            'room_url': f'/lesson/{l.lesson_id}/room',
             'outcome_detail': {
                 **uo,
                 'family_comments': lesson_fc,
@@ -1857,7 +1857,7 @@ def build_matrix_detail(
                     'task_id': t_obj.task_id if t_obj else None,
                     'teacher_comment': (lt.teacher_comment or '').strip(),
                     'status_label': 'Разобрано на уроке',
-                    'link_url': f'/lesson/{lt.lesson_id}',
+                    'link_url': f'/lesson/{lt.lesson_id}/room',
                 })
             else:
                 st = (lt.status or '').strip().lower()
@@ -1877,7 +1877,7 @@ def build_matrix_detail(
                         'max_score': 1,
                         'student_answer': (lt.student_answer or '').strip()[:120],
                         'correct_answer': (getattr(t_obj, 'answer', None) or '').strip()[:120],
-                        'link_url': f'/lesson/{lt.lesson_id}',
+                        'link_url': f'/lesson/{lt.lesson_id}/room',
                     })
 
     # Analytics events (e.g. trainer)

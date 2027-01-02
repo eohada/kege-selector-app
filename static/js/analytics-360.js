@@ -790,7 +790,7 @@
     const od = l.outcome_detail || {};
     const body = document.getElementById('a360-drawer-body');
     const roomLink = document.getElementById('a360-drawer-room-link');
-    if (roomLink) roomLink.href = l.room_url || ('/lesson/' + l.lesson_id);
+    if (roomLink) roomLink.href = l.room_url || ('/lesson/' + l.lesson_id + '/room');
     if (!body) return;
 
     const visFamily = '<span class="a360-vis-badge a360-vis-family"><i class="ph-bold ph-eye"></i>Видно ученику и родителю</span>';

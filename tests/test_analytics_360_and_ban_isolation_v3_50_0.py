@@ -553,7 +553,7 @@ def test_v3_50_2_subject_split_active_hw_drilldown_and_garbage_filter(client_and
     assert md['independent'][0]['link_url'] == f'/submissions/{sub_g.submission_id}/grade'
     assert md['independent'][0]['student_answer'] == '42'
     assert md['independent'][0]['correct_answer'] == '42'
-    assert md['lesson_reviews'][0]['link_url'] == f'/lesson/{lesson.lesson_id}'
+    assert md['lesson_reviews'][0]['link_url'] == f'/lesson/{lesson.lesson_id}/room'
 
     # 7. Zero native title="..." on '?' help elements in rendered HTML
     r_html = client.get('/teacher/analytics')
