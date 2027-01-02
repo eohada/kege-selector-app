@@ -146,7 +146,7 @@ def test_login_landing_markup_contracts_and_no_ghost(csrf_client_and_app):
     # Live status + version + v3.49.0 marker + assets
     assert 'data-platform-status="ok"' in html
     assert 'Все системы работают' in html
-    assert 'v3.49.0' in html
+    assert 'v3.49.1' in html
     assert 'login-showcase.css' in html
     assert 'login-showcase.js' in html
 

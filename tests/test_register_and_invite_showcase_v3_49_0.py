@@ -117,7 +117,7 @@ def test_register_page_markup_and_contracts(csrf_client_and_app):
     assert 'id="reg-faq"' in html
     assert 'auth-register.js' in html
     assert 'login-showcase.css' in html
-    assert 'v3.49.0' in html
+    assert 'v3.49.1' in html
     assert 'cdn.tailwindcss.com' not in html
     assert 'vendor/tailwind.min.js' not in html
     assert 'lsMascotSvg' not in html
@@ -215,6 +215,131 @@ def test_invite_valid_renders_personalized_card(client_and_app, role, expected_r
     assert 'data-pw-meter' in html
     assert 'cdn.tailwindcss.com' not in html
     assert _RAW_EMOJI_RE.search(html) is None
+
+
+def test_student_and_parent_invite_routes_v3_49_1(client_and_app):
+    client, _app = client_and_app
+    from app.models import Enrollment, FamilyTie, Student, TeacherStudent, User, UserProfile, UserRole, db
+    from core.db_models import InviteLink
+    from werkzeug.security import generate_password_hash
+
+    teacher = User(
+        username='inv_teacher_3491',
+        email='inv_teacher_3491@test.local',
+        password_hash=generate_password_hash('Pass1234!'),
+        role='tutor',
+        is_active=True,
+    )
+    db.session.add(teacher)
+    db.session.flush()
+    db.session.add(UserRole(user_id=teacher.id, role='tutor'))
+    db.session.add(UserProfile(user_id=teacher.id, first_name='Александр', last_name='Преподаватель'))
+
+    existing_student_user = User(
+        username='inv_child_3491',
+        email='inv_child_3491@test.local',
+        password_hash=generate_password_hash('Pass1234!'),
+        role='student',
+        is_active=True,
+    )
+    db.session.add(existing_student_user)
+    db.session.flush()
+    db.session.add(UserRole(user_id=existing_student_user.id, role='student'))
+    st = Student(name='Мария Ученица', user_id=existing_student_user.id, is_active=True)
+    db.session.add(st)
+    db.session.flush()
+
+    now = datetime.utcnow()
+    raw_st_tok = 'student-valid-tok-3491'
+    raw_pa_tok = 'parent-valid-tok-3491'
+    db.session.add(InviteLink(
+        token_hash=hashlib.sha256(raw_st_tok.encode('utf-8')).hexdigest(),
+        role='student',
+        subject='ЕГЭ Информатика',
+        teacher_id=teacher.id,
+        created_by_user_id=teacher.id,
+        expires_at=now + timedelta(days=7),
+    ))
+    db.session.add(InviteLink(
+        token_hash=hashlib.sha256(raw_pa_tok.encode('utf-8')).hexdigest(),
+        role='parent',
+        student_id=st.student_id,
+        teacher_id=teacher.id,
+        created_by_user_id=teacher.id,
+        expires_at=now + timedelta(days=7),
+    ))
+    db.session.commit()
+
+    # 1. GET /register/student/<valid_token> & alias /invite/student/<valid_token>
+    for path in (f'/register/student/{raw_st_tok}', f'/invite/student/{raw_st_tok}'):
+        r = client.get(path)
+        assert r.status_code == 200
+        html = r.get_data(as_text=True)
+        assert 'login-showcase.css' in html
+        assert 'auth-register.js' in html
+        assert 'vendor/tailwind.min.js' not in html
+        assert 'cdn.tailwindcss.com' not in html
+        assert 'data-ls-live-preview' in html
+        assert 'data-pw-meter' in html
+        assert 'Александр Преподаватель' in html
+        assert 'ЕГЭ Информатика' in html
+        assert 'name="timezone"' in html
+        assert 'v3.49.1' in html
+        assert _RAW_EMOJI_RE.search(html) is None
+
+    # 2. POST /register/student/<valid_token> registers student & links to teacher
+    r_post = client.post(
+        f'/register/student/{raw_st_tok}',
+        data={
+            'full_name': 'Иван Новый',
+            'username': 'ivan_new_3491',
+            'email': 'ivan_new_3491@test.local',
+            'timezone': 'Asia/Tomsk',
+            'password': 'StrongPassword123!',
+            'password_confirm': 'StrongPassword123!',
+            'agree_offer': '1',
+            'agree_consent': '1',
+        },
+        follow_redirects=False,
+    )
+    assert r_post.status_code in (302, 303)
+    new_st_user = User.query.filter_by(username='ivan_new_3491').first()
+    assert new_st_user is not None
+    assert UserProfile.query.filter_by(user_id=new_st_user.id).first().timezone == 'Asia/Tomsk'
+    assert TeacherStudent.query.filter_by(teacher_id=teacher.id, student_id=new_st_user.id).first() is not None
+    assert Enrollment.query.filter_by(tutor_id=teacher.id, student_id=new_st_user.id).first() is not None
+    client.get('/logout')
+
+    # 3. GET /register/student/<used_or_invalid_token> renders styled card (no legacy tailwind)
+    r_used = client.get(f'/register/student/{raw_st_tok}')
+    assert r_used.status_code == 400
+    used_html = r_used.get_data(as_text=True)
+    assert 'login-showcase.css' in used_html
+    assert 'vendor/tailwind.min.js' not in used_html
+    assert 'Приглашение уже использовано' in used_html
+
+    r_404 = client.get('/register/student/no-such-token-3491')
+    assert r_404.status_code == 404
+    html_404 = r_404.get_data(as_text=True)
+    assert 'login-showcase.css' in html_404
+    assert 'Ссылка приглашения недействительна' in html_404
+
+    # 4. GET /register/parent/<valid_token> & invalid
+    for path in (f'/register/parent/{raw_pa_tok}', f'/invite/parent/{raw_pa_tok}'):
+        rp = client.get(path)
+        assert rp.status_code == 200
+        phtml = rp.get_data(as_text=True)
+        assert 'Регистрация родителя' in phtml
+        assert 'Мария Ученица' in phtml
+        assert 'login-showcase.css' in phtml
+        assert 'auth-register.js' in phtml
+        assert 'vendor/tailwind.min.js' not in phtml
+        assert _RAW_EMOJI_RE.search(phtml) is None
+
+    rp_404 = client.get('/register/parent/no-such-token-3491')
+    assert rp_404.status_code == 404
+    assert 'login-showcase.css' in rp_404.get_data(as_text=True)
+    assert 'vendor/tailwind.min.js' not in rp_404.get_data(as_text=True)
 
 
 def test_invite_invalid_revoked_expired_render_styled_card_without_500(client_and_app):

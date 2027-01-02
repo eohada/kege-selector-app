@@ -1496,16 +1496,32 @@ def register_student_invite(token: str):
 
     invite = _find_invite_link_by_token(token)
     if not invite:
-        return render_template('auth/register_student_invite.html', error='Приглашение не найдено. Пожалуйста, попросите преподавателя отправить вам новую ссылку.', invite=None), 404
+        return render_template('auth/register_student_invite.html', error='Приглашение не найдено. Пожалуйста, попросите преподавателя отправить вам новую ссылку.', invite=None, invalid_reason='not_found'), 404
 
     if not invite.is_valid:
         if invite.used_at:
-            return render_template('auth/register_student_invite.html', error='Эта ссылка-приглашение уже была использована.', invite=None), 400
+            return render_template('auth/register_student_invite.html', error='Эта ссылка-приглашение уже была использована.', invite=None, invalid_reason='used'), 400
         if invite.revoked_at:
-            return render_template('auth/register_student_invite.html', error='Эта ссылка-приглашение была отозвана преподавателем.', invite=None), 400
-        return render_template('auth/register_student_invite.html', error='Срок действия ссылки-приглашения истёк. Запросите новую ссылку у преподавателя.', invite=None), 410
+            return render_template('auth/register_student_invite.html', error='Эта ссылка-приглашение была отозвана преподавателем.', invite=None, invalid_reason='revoked'), 400
+        return render_template('auth/register_student_invite.html', error='Срок действия ссылки-приглашения истёк. Запросите новую ссылку у преподавателя.', invite=None, invalid_reason='expired'), 410
 
     teacher = invite.teacher or invite.created_by
+    teacher_display_name = None
+    if teacher:
+        tp_prof = getattr(teacher, 'profile', None)
+        if tp_prof:
+            t_full = f"{(getattr(tp_prof, 'first_name', '') or '').strip()} {(getattr(tp_prof, 'last_name', '') or '').strip()}".strip()
+            teacher_display_name = t_full or None
+        if not teacher_display_name:
+            teacher_display_name = (getattr(teacher, 'full_name', None) or '').strip() or teacher.username
+
+    invite_subject = (getattr(invite, 'subject', None) or '').strip() or None
+    if not invite_subject and teacher:
+        tp = getattr(teacher, 'teacher_profile', None)
+        if tp and hasattr(tp, 'get_subjects_list') and tp.get_subjects_list():
+            invite_subject = tp.get_subjects_list()[0]
+        elif tp and getattr(tp, 'specialization', None):
+            invite_subject = str(tp.specialization).strip() or None
 
     if request.method == 'POST':
         # Silent anti-bot honeypot: real users leave this offscreen field blank.
@@ -1519,27 +1535,44 @@ def register_student_invite(token: str):
         email = (request.form.get('email') or '').strip()
         password = request.form.get('password')
         password_confirm = request.form.get('password_confirm')
+        requested_tz = (request.form.get('timezone') or 'Europe/Moscow').strip() or 'Europe/Moscow'
+        try:
+            from zoneinfo import ZoneInfo
+            ZoneInfo(requested_tz)
+        except Exception:
+            requested_tz = 'Europe/Moscow'
         agree_offer = bool(request.form.get('agree_offer'))
         agree_consent = bool(request.form.get('agree_consent'))
         agree_analytics = bool(request.form.get('agree_analytics'))
 
+        err_ctx = dict(
+            invite=invite,
+            teacher=teacher,
+            teacher_display_name=teacher_display_name,
+            invite_subject=invite_subject,
+            username=username,
+            email=email,
+            full_name=full_name,
+            timezone=requested_tz,
+        )
+
         if not agree_offer:
-            return render_template('auth/register_student_invite.html', error='Для регистрации необходимо принять условия публичной оферты.', invite=invite, teacher=teacher, username=username, email=email, full_name=full_name), 400
+            return render_template('auth/register_student_invite.html', error='Для регистрации необходимо принять условия публичной оферты.', **err_ctx), 400
 
         if not agree_consent:
-            return render_template('auth/register_student_invite.html', error='Для регистрации необходимо дать согласие на обработку персональных данных.', invite=invite, teacher=teacher, username=username, email=email, full_name=full_name), 400
+            return render_template('auth/register_student_invite.html', error='Для регистрации необходимо дать согласие на обработку персональных данных.', **err_ctx), 400
 
         if not username or not password:
-            return render_template('auth/register_student_invite.html', error='Все обязательные поля должны быть заполнены.', invite=invite, teacher=teacher, username=username, email=email, full_name=full_name), 400
+            return render_template('auth/register_student_invite.html', error='Все обязательные поля должны быть заполнены.', **err_ctx), 400
 
         if password_confirm and password != password_confirm:
-            return render_template('auth/register_student_invite.html', error='Пароли не совпадают.', invite=invite, teacher=teacher, username=username, email=email, full_name=full_name), 400
+            return render_template('auth/register_student_invite.html', error='Пароли не совпадают.', **err_ctx), 400
 
         if User.query.filter_by(username=username).first():
-            return render_template('auth/register_student_invite.html', error='Пользователь с таким логином уже существует.', invite=invite, teacher=teacher, username=username, email=email, full_name=full_name), 400
+            return render_template('auth/register_student_invite.html', error='Пользователь с таким логином уже существует.', **err_ctx), 400
 
         if email and User.query.filter_by(email=email).first():
-            return render_template('auth/register_student_invite.html', error='Пользователь с таким email уже существует.', invite=invite, teacher=teacher, username=username, email=email, full_name=full_name), 400
+            return render_template('auth/register_student_invite.html', error='Пользователь с таким email уже существует.', **err_ctx), 400
 
         try:
             new_user = User(
@@ -1553,18 +1586,11 @@ def register_student_invite(token: str):
             db.session.flush()
 
             db.session.add(UserRole(user_id=new_user.id, role='student'))
-            profile = UserProfile(user_id=new_user.id, first_name=full_name or username, last_name='')
+            profile = UserProfile(user_id=new_user.id, first_name=full_name or username, last_name='', timezone=requested_tz)
             db.session.add(profile)
 
             teacher_id = teacher.id if teacher else None
-            resolved_subject = (getattr(invite, 'subject', None) or '').strip()
-            if not resolved_subject and teacher:
-                tp = getattr(teacher, 'teacher_profile', None)
-                if tp and hasattr(tp, 'get_subjects_list') and tp.get_subjects_list():
-                    resolved_subject = tp.get_subjects_list()[0]
-                elif tp and getattr(tp, 'specialization', None):
-                    resolved_subject = str(tp.specialization).strip()
-            resolved_subject = (resolved_subject or 'Информатика')[:120]
+            resolved_subject = (invite_subject or 'Информатика')[:120]
 
             student_profile = Student(
                 name=full_name or username,
@@ -1598,9 +1624,15 @@ def register_student_invite(token: str):
         except Exception as e:
             db.session.rollback()
             logger.error(f"Error registering student via invite: {e}", exc_info=True)
-            return render_template('auth/register_student_invite.html', error=f'Ошибка при регистрации: {str(e)}', invite=invite, teacher=teacher, username=username, email=email, full_name=full_name), 500
+            return render_template('auth/register_student_invite.html', error=f'Ошибка при регистрации: {str(e)}', **err_ctx), 500
 
-    return render_template('auth/register_student_invite.html', invite=invite, teacher=teacher)
+    return render_template(
+        'auth/register_student_invite.html',
+        invite=invite,
+        teacher=teacher,
+        teacher_display_name=teacher_display_name,
+        invite_subject=invite_subject,
+    )
 
 
 @auth_bp.route('/register/parent/<token>', methods=['GET', 'POST'])
@@ -1612,14 +1644,14 @@ def register_parent_invite(token: str):
 
     invite = _find_invite_link_by_token(token)
     if not invite:
-        return render_template('auth/register_parent_invite.html', error='Приглашение не найдено. Пожалуйста, попросите преподавателя отправить вам новую ссылку.', invite=None), 404
+        return render_template('auth/register_parent_invite.html', error='Приглашение не найдено. Пожалуйста, попросите преподавателя отправить вам новую ссылку.', invite=None, invalid_reason='not_found'), 404
 
     if not invite.is_valid:
         if invite.used_at:
-            return render_template('auth/register_parent_invite.html', error='Эта ссылка-приглашение уже была использована.', invite=None), 400
+            return render_template('auth/register_parent_invite.html', error='Эта ссылка-приглашение уже была использована.', invite=None, invalid_reason='used'), 400
         if invite.revoked_at:
-            return render_template('auth/register_parent_invite.html', error='Эта ссылка-приглашение была отозвана.', invite=None), 400
-        return render_template('auth/register_parent_invite.html', error='Срок действия ссылки-приглашения истёк. Запросите новую ссылку.', invite=None), 410
+            return render_template('auth/register_parent_invite.html', error='Эта ссылка-приглашение была отозвана.', invite=None, invalid_reason='revoked'), 400
+        return render_template('auth/register_parent_invite.html', error='Срок действия ссылки-приглашения истёк. Запросите новую ссылку.', invite=None, invalid_reason='expired'), 410
 
     target_student = invite.student
     target_student_user = target_student.user if target_student else None
@@ -1636,27 +1668,43 @@ def register_parent_invite(token: str):
         email = (request.form.get('email') or '').strip()
         password = request.form.get('password')
         password_confirm = request.form.get('password_confirm')
+        requested_tz = (request.form.get('timezone') or 'Europe/Moscow').strip() or 'Europe/Moscow'
+        try:
+            from zoneinfo import ZoneInfo
+            ZoneInfo(requested_tz)
+        except Exception:
+            requested_tz = 'Europe/Moscow'
         agree_offer = bool(request.form.get('agree_offer'))
         agree_consent = bool(request.form.get('agree_consent'))
         agree_analytics = bool(request.form.get('agree_analytics'))
 
+        p_err_ctx = dict(
+            invite=invite,
+            student=target_student,
+            student_user=target_student_user,
+            username=username,
+            email=email,
+            full_name=full_name,
+            timezone=requested_tz,
+        )
+
         if not agree_offer:
-            return render_template('auth/register_parent_invite.html', error='Для регистрации необходимо принять условия публичной оферты.', invite=invite, student=target_student, student_user=target_student_user, username=username, email=email, full_name=full_name), 400
+            return render_template('auth/register_parent_invite.html', error='Для регистрации необходимо принять условия публичной оферты.', **p_err_ctx), 400
 
         if not agree_consent:
-            return render_template('auth/register_parent_invite.html', error='Для регистрации необходимо дать согласие на обработку персональных данных.', invite=invite, student=target_student, student_user=target_student_user, username=username, email=email, full_name=full_name), 400
+            return render_template('auth/register_parent_invite.html', error='Для регистрации необходимо дать согласие на обработку персональных данных.', **p_err_ctx), 400
 
         if not username or not password:
-            return render_template('auth/register_parent_invite.html', error='Все обязательные поля должны быть заполнены.', invite=invite, student=target_student, student_user=target_student_user, username=username, email=email, full_name=full_name), 400
+            return render_template('auth/register_parent_invite.html', error='Все обязательные поля должны быть заполнены.', **p_err_ctx), 400
 
         if password_confirm and password != password_confirm:
-            return render_template('auth/register_parent_invite.html', error='Пароли не совпадают.', invite=invite, student=target_student, student_user=target_student_user, username=username, email=email, full_name=full_name), 400
+            return render_template('auth/register_parent_invite.html', error='Пароли не совпадают.', **p_err_ctx), 400
 
         if User.query.filter_by(username=username).first():
-            return render_template('auth/register_parent_invite.html', error='Пользователь с таким логином уже существует.', invite=invite, student=target_student, student_user=target_student_user, username=username, email=email, full_name=full_name), 400
+            return render_template('auth/register_parent_invite.html', error='Пользователь с таким логином уже существует.', **p_err_ctx), 400
 
         if email and User.query.filter_by(email=email).first():
-            return render_template('auth/register_parent_invite.html', error='Пользователь с таким email уже существует.', invite=invite, student=target_student, student_user=target_student_user, username=username, email=email, full_name=full_name), 400
+            return render_template('auth/register_parent_invite.html', error='Пользователь с таким email уже существует.', **p_err_ctx), 400
 
         try:
             new_user = User(
@@ -1670,7 +1718,7 @@ def register_parent_invite(token: str):
             db.session.flush()
 
             db.session.add(UserRole(user_id=new_user.id, role='parent'))
-            profile = UserProfile(user_id=new_user.id, first_name=full_name or username, last_name='')
+            profile = UserProfile(user_id=new_user.id, first_name=full_name or username, last_name='', timezone=requested_tz)
             db.session.add(profile)
 
             if target_student_user:
@@ -1697,7 +1745,7 @@ def register_parent_invite(token: str):
         except Exception as e:
             db.session.rollback()
             logger.error(f"Error registering parent via invite: {e}", exc_info=True)
-            return render_template('auth/register_parent_invite.html', error=f'Ошибка при регистрации: {str(e)}', invite=invite, student=target_student, student_user=target_student_user, username=username, email=email, full_name=full_name), 500
+            return render_template('auth/register_parent_invite.html', error=f'Ошибка при регистрации: {str(e)}', **p_err_ctx), 500
 
     return render_template('auth/register_parent_invite.html', invite=invite, student=target_student, student_user=target_student_user)
 

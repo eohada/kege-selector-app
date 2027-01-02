@@ -2,168 +2,430 @@
 
 {% block title %}Приглашение ученика · BooStudy{% endblock %}
 
-{% block head_extra %}
-<script src="{{ url_for('static', filename='vendor/tailwind.min.js') }}"></script>
-<script>
-  tailwind.config = {
-    darkMode: 'class',
-    theme: {
-      extend: {
-        colors: {
-          boo: {
-            primary: '#4f46e5',
-            accent: '#F97316',
-            bgCanvas: '#F8FAFC',
-          }
-        },
-        fontFamily: {
-          sans: ['Inter', 'system-ui', 'sans-serif'],
-          display: ['Golos Text', 'system-ui', 'sans-serif'], 
-        }
-      }
-    }
-  }
-</script>
-<script src="{{ url_for('static', filename='vendor/phosphor/index.js') }}?v=2.1.2" defer></script>
+{% block body_class %}ls-body{% endblock %}
+
+{% block head_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/login-showcase.css') }}?v={{ app_version }}">
 {% endblock %}
 
 {% block body %}
-<div class="min-h-screen w-full bg-[#F8FAFC] flex flex-col items-center justify-center p-4 sm:p-6 relative overflow-hidden my-6">
-    <!-- Background decor -->
-    <div class="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-indigo-500/5 rounded-full blur-3xl pointer-events-none"></div>
+{% set active_tz = timezone or 'Europe/Moscow' %}
+{% set teacher_label = teacher_display_name or (teacher.username if teacher else '') %}
+<div class="ls-page" data-student-invite-page="v3.49.1">
 
-    <div class="max-w-lg w-full flex flex-col gap-6 relative z-10">
-        
-        <!-- Logo Header -->
-        <div class="flex flex-col items-center text-center gap-3">
-            <div class="w-14 h-14 rounded-2xl bg-indigo-600 shadow-[0_6px_0_#3730A3,inset_0_2px_4px_rgba(255,255,255,0.4)] flex items-center justify-center text-white mb-1">
-                <i class="ph-bold ph-graduation-cap text-3xl"></i>
-            </div>
-            <div>
-                <h1 class="text-2xl sm:text-3xl font-black text-slate-900 font-display tracking-tight">Регистрация ученика</h1>
-                <p class="text-xs font-bold text-slate-400 mt-1 uppercase tracking-widest">Персональное приглашение на платформу</p>
-            </div>
+  <!-- Unified Sticky Header -->
+  <header class="ls-header">
+    <div class="ls-container ls-header-inner">
+      <a href="{{ url_for('auth.login') }}" class="ls-brand" aria-label="BooStudy — на страницу входа">
+        <span class="ls-brand-mark" aria-hidden="true">
+          <i class="ph-bold ph-graduation-cap"></i>
+        </span>
+        <span class="ls-brand-text">
+          <span class="ls-brand-name">BooStudy</span>
+          <span class="ls-brand-sub">Подготовка к ОГЭ и ЕГЭ</span>
+        </span>
+      </a>
+
+      <nav class="ls-nav" aria-label="Разделы страницы">
+        <a href="#first-steps" class="ls-nav-link">Первые 10 минут</a>
+        <a href="{{ url_for('auth.login') }}#programs" class="ls-nav-link">Направления</a>
+      </nav>
+
+      <div class="ls-header-right">
+        {% if is_sandbox_mode %}
+        <span class="ls-sandbox-pill" data-sandbox-badge="1">
+          <i class="ph-bold ph-flask" aria-hidden="true"></i>
+          <span>Песочница</span>
+        </span>
+        {% endif %}
+
+        <div class="ls-status-pill" role="status" aria-live="polite" data-platform-status="ok">
+          <span class="ls-status-dot" aria-hidden="true"></span>
+          <span class="ls-status-text-full">Все системы работают · <span class="ls-status-ver ls-tabular">v{{ app_version }}</span></span>
+          <span class="ls-status-text-short">Онлайн · <span class="ls-status-ver ls-tabular">v{{ app_version }}</span></span>
         </div>
 
-        <!-- Bento 3D Auth Card -->
-        <div class="bg-white rounded-[2.5rem] p-6 sm:p-8 border border-slate-200/80 shadow-[0_8px_0_#DAE1E9,0_15px_30px_rgba(15,23,42,0.06)] flex flex-col gap-6">
-            
-            {% if teacher %}
-            <div class="p-4 bg-indigo-50 border-2 border-indigo-200 rounded-2xl flex items-center gap-3.5 shadow-2xs">
-                <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex justify-center items-center font-black text-lg shrink-0 shadow-xs">
-                    <i class="ph-bold ph-user-check"></i>
+        <div class="ls-auth-switch" role="navigation" aria-label="Вход и регистрация">
+          <a href="{{ url_for('auth.login') }}" class="ls-auth-switch-link">Вход</a>
+          <a href="{{ url_for('auth.register') }}" class="ls-auth-switch-link">Регистрация</a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    {% if invite and invite.is_valid %}
+    <section class="ls-reg-band" aria-label="Регистрация ученика по приглашению">
+      <div class="ls-container ls-reg-grid">
+
+        <!-- Left (5 cols): Personalized Invite Card + Live Profile Preview -->
+        <aside class="ls-reg-preview-col" aria-label="Превью профиля ученика">
+          <div class="ls-live-preview" data-ls-live-preview>
+            <div class="ls-preview-eyebrow">
+              <span>Персональное приглашение</span>
+              <span class="ls-preview-live-dot">
+                <span class="ls-dot-sm" aria-hidden="true"></span>
+                Живое превью
+              </span>
+            </div>
+
+            {% if teacher_label %}
+            <div class="ls-context-banner ls-context-banner--sky">
+              <i class="ph-bold ph-user-check" aria-hidden="true"></i>
+              <span>Вас приглашает: <strong>{{ teacher_label }}</strong>. После регистрации вы автоматически будете привязаны к преподавателю.</span>
+            </div>
+            {% endif %}
+
+            <div class="ls-preview-profile-row">
+              <div class="ls-preview-avatar" data-preview-avatar>BS</div>
+              <div class="ls-preview-identity">
+                <div class="ls-preview-name" data-preview-name>{{ full_name or username or 'Имя ученика' }}</div>
+                <div class="ls-preview-handle" data-preview-handle>{% if username %}@{{ username }}{% else %}@ваш_логин{% endif %}</div>
+              </div>
+            </div>
+
+            <div class="ls-preview-meta-row">
+              <span class="ls-badge ls-badge--indigo" data-preview-role-badge>Кабинет ученика</span>
+              {% if invite_subject %}
+              <span class="ls-badge ls-badge--sky">{{ invite_subject }}</span>
+              {% endif %}
+            </div>
+
+            <div class="ls-preview-tz-box">
+              <span class="ls-preview-tz-left">
+                <i class="ph-bold ph-globe-hemisphere-east" aria-hidden="true"></i>
+                <span data-preview-tz>Москва (UTC+3)</span>
+              </span>
+              <span class="ls-preview-tz-time ls-tabular" data-preview-tz-time>Урок 18:00 МСК → 18:00</span>
+            </div>
+
+            <ul class="ls-preview-perks">
+              <li><i class="ph-bold ph-target" aria-hidden="true"></i><span>Личная траектория и прогресс по темам экзамена</span></li>
+              <li><i class="ph-bold ph-lightning" aria-hidden="true"></i><span>Домашние задания и тренажёр с автопроверкой</span></li>
+              <li><i class="ph-bold ph-video-camera" aria-hidden="true"></i><span>Живые видеоуроки и совместная доска в браузере</span></li>
+            </ul>
+          </div>
+
+          <div class="ls-after-card">
+            <h2 class="ls-after-title">Три шага до старта</h2>
+            <ul class="ls-after-list">
+              <li><span class="ls-after-num ls-tabular">1</span><span>Заполните имя, логин, часовой пояс и придумайте надёжный пароль.</span></li>
+              <li><span class="ls-after-num ls-tabular">2</span><span>Аккаунт активируется сразу и автоматически привяжется к преподавателю.</span></li>
+              <li><span class="ls-after-num ls-tabular">3</span><span>В кабинете вас ждут расписание, материалы и первые задания.</span></li>
+            </ul>
+          </div>
+        </aside>
+
+        <!-- Right (7 cols): Student Invite Form -->
+        <div class="ls-reg-form-col">
+          <div class="ls-auth-card" id="register-card">
+            <div class="ls-auth-head">
+              <div class="ls-auth-brand-row">
+                <div class="ls-auth-emblem" aria-hidden="true">
+                  <i class="ph-bold ph-graduation-cap"></i>
                 </div>
                 <div>
-                    <span class="text-[10px] font-black uppercase text-indigo-500 tracking-wider block">Вас приглашает:</span>
-                    <strong class="text-sm font-black text-indigo-950">{{ teacher.username }}</strong>
-                    <p class="text-[11px] font-medium text-indigo-700">После создания аккаунта вы автоматически появитесь в его группе.</p>
+                  <h1 class="ls-auth-title">Регистрация ученика</h1>
+                  <p class="ls-auth-subtitle">Персональное приглашение на платформу BooStudy</p>
                 </div>
+              </div>
             </div>
-            {% endif %}
 
-            <!-- Error Banner -->
             {% if error %}
-            <div class="p-4 bg-rose-50 border-2 border-rose-200 rounded-2xl text-xs font-bold text-rose-700 flex items-center gap-3 shadow-2xs">
-                <i class="ph-bold ph-warning-circle text-xl text-rose-500 shrink-0"></i>
+            <div class="ls-alerts" role="alert">
+              <div class="ls-alert ls-alert--danger">
+                <i class="ph-bold ph-warning-circle" aria-hidden="true"></i>
                 <span>{{ error }}</span>
+              </div>
             </div>
             {% endif %}
 
-            {% if invite and invite.is_valid %}
-            <form method="POST" class="flex flex-col gap-5">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token else '' }}">
+            <form method="POST" class="ls-form" data-auth-submit-form>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token else '' }}">
+              <input type="hidden" id="role" value="student">
 
-                <!-- Full Name -->
-                <div class="flex flex-col gap-1.5">
-                    <label class="text-xs font-black text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                        <i class="ph-bold ph-identification-card text-indigo-500"></i> Имя и Фамилия
-                    </label>
-                    <input type="text" name="full_name" required value="{{ full_name or '' }}" placeholder="Например: Иван Иванов" 
-                           class="w-full bg-slate-50 border-2 border-slate-200 rounded-2xl px-4 py-3 text-sm font-bold text-slate-800 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-[inset_0_2px_4px_rgba(0,0,0,0.02)]">
+              <!-- Hidden Anti-Bot Honeypot -->
+              <div style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden;" aria-hidden="true">
+                <label for="website">Website</label>
+                <input type="text" id="website" name="website" tabindex="-1" autocomplete="off" value="">
+              </div>
+
+              <div class="ls-form-row2">
+                <div class="ls-field">
+                  <label for="full_name" class="ls-label">Имя и фамилия <span style="color: var(--ls-danger);">*</span></label>
+                  <div class="ls-input-wrap">
+                    <i class="ph-bold ph-identification-card ls-input-icon" aria-hidden="true"></i>
+                    <input
+                      type="text"
+                      id="full_name"
+                      name="full_name"
+                      class="ls-input"
+                      placeholder="Например, Иван Иванов"
+                      autocomplete="name"
+                      required
+                      value="{{ full_name or '' }}"
+                    >
+                  </div>
                 </div>
 
-                <!-- Username -->
-                <div class="flex flex-col gap-1.5">
-                    <label class="text-xs font-black text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                        <i class="ph-bold ph-user text-indigo-500"></i> Логин для входа
-                    </label>
-                    <input type="text" name="username" required value="{{ username or '' }}" placeholder="ivan_ivanov" 
-                           class="w-full bg-slate-50 border-2 border-slate-200 rounded-2xl px-4 py-3 text-sm font-bold text-slate-800 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-[inset_0_2px_4px_rgba(0,0,0,0.02)]">
+                <div class="ls-field">
+                  <label for="username" class="ls-label">Логин для входа <span style="color: var(--ls-danger);">*</span></label>
+                  <div class="ls-input-wrap">
+                    <i class="ph-bold ph-at ls-input-icon" aria-hidden="true"></i>
+                    <input
+                      type="text"
+                      id="username"
+                      name="username"
+                      class="ls-input"
+                      placeholder="ivan_ivanov"
+                      autocomplete="username"
+                      spellcheck="false"
+                      autocorrect="off"
+                      autocapitalize="none"
+                      required
+                      value="{{ username or '' }}"
+                    >
+                  </div>
+                </div>
+              </div>
+
+              <div class="ls-form-row2">
+                <div class="ls-field">
+                  <label for="email" class="ls-label">Электронная почта <span style="font-weight: 400; color: var(--ls-text-subtle);">(необязательно)</span></label>
+                  <div class="ls-input-wrap">
+                    <i class="ph-bold ph-envelope-simple ls-input-icon" aria-hidden="true"></i>
+                    <input
+                      type="email"
+                      id="email"
+                      name="email"
+                      class="ls-input"
+                      placeholder="student@example.com"
+                      autocomplete="email"
+                      spellcheck="false"
+                      value="{{ email or '' }}"
+                    >
+                  </div>
                 </div>
 
-                <!-- Email -->
-                <div class="flex flex-col gap-1.5">
-                    <label class="text-xs font-black text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                        <i class="ph-bold ph-envelope-simple text-indigo-500"></i> E-mail (необязательно)
-                    </label>
-                    <input type="email" name="email" value="{{ email or '' }}" placeholder="student@example.com" 
-                           class="w-full bg-slate-50 border-2 border-slate-200 rounded-2xl px-4 py-3 text-sm font-bold text-slate-800 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-[inset_0_2px_4px_rgba(0,0,0,0.02)]">
+                <div class="ls-field">
+                  <label for="timezone" class="ls-label">Часовой пояс</label>
+                  <div class="ls-input-wrap">
+                    <i class="ph-bold ph-clock ls-input-icon" aria-hidden="true"></i>
+                    <select id="timezone" name="timezone" class="ls-select" {% if timezone %}data-tz-locked="1"{% endif %}>
+                      <option value="Europe/Kaliningrad" {% if active_tz == 'Europe/Kaliningrad' %}selected{% endif %}>Калининград (UTC+2)</option>
+                      <option value="Europe/Moscow" {% if active_tz == 'Europe/Moscow' %}selected{% endif %}>Москва (UTC+3)</option>
+                      <option value="Europe/Samara" {% if active_tz == 'Europe/Samara' %}selected{% endif %}>Самара (UTC+4)</option>
+                      <option value="Asia/Yekaterinburg" {% if active_tz == 'Asia/Yekaterinburg' %}selected{% endif %}>Екатеринбург (UTC+5)</option>
+                      <option value="Asia/Omsk" {% if active_tz == 'Asia/Omsk' %}selected{% endif %}>Омск (UTC+6)</option>
+                      <option value="Asia/Novosibirsk" {% if active_tz == 'Asia/Novosibirsk' %}selected{% endif %}>Новосибирск (UTC+7)</option>
+                      <option value="Asia/Tomsk" {% if active_tz == 'Asia/Tomsk' %}selected{% endif %}>Томск (UTC+7)</option>
+                      <option value="Asia/Krasnoyarsk" {% if active_tz == 'Asia/Krasnoyarsk' %}selected{% endif %}>Красноярск (UTC+7)</option>
+                      <option value="Asia/Irkutsk" {% if active_tz == 'Asia/Irkutsk' %}selected{% endif %}>Иркутск (UTC+8)</option>
+                      <option value="Asia/Vladivostok" {% if active_tz == 'Asia/Vladivostok' %}selected{% endif %}>Владивосток (UTC+10)</option>
+                    </select>
+                    <i class="ph-bold ph-caret-down ls-select-caret" aria-hidden="true"></i>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ls-form-row2">
+                <div class="ls-field">
+                  <label for="password" class="ls-label">Пароль <span style="color: var(--ls-danger);">*</span></label>
+                  <div class="ls-input-wrap">
+                    <i class="ph-bold ph-lock-key ls-input-icon" aria-hidden="true"></i>
+                    <input
+                      type="password"
+                      id="password"
+                      name="password"
+                      class="ls-input ls-input--password"
+                      placeholder="Минимум 8 символов"
+                      autocomplete="new-password"
+                      minlength="8"
+                      required
+                    >
+                    <button type="button" class="ls-pw-toggle" data-pw-toggle="password" aria-label="Показать пароль" aria-pressed="false">
+                      <i class="ph-bold ph-eye" aria-hidden="true"></i>
+                    </button>
+                  </div>
                 </div>
 
-                <!-- Password -->
-                <div class="flex flex-col gap-1.5">
-                    <label class="text-xs font-black text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                        <i class="ph-bold ph-lock-key text-indigo-500"></i> Пароль
-                    </label>
-                    <input type="password" name="password" required placeholder="••••••••" 
-                           class="w-full bg-slate-50 border-2 border-slate-200 rounded-2xl px-4 py-3 text-sm font-bold text-slate-800 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-[inset_0_2px_4px_rgba(0,0,0,0.02)]">
+                <div class="ls-field">
+                  <label for="password_confirm" class="ls-label">Повторите пароль <span style="color: var(--ls-danger);">*</span></label>
+                  <div class="ls-input-wrap">
+                    <i class="ph-bold ph-shield-check ls-input-icon" aria-hidden="true"></i>
+                    <input
+                      type="password"
+                      id="password_confirm"
+                      name="password_confirm"
+                      class="ls-input ls-input--password"
+                      placeholder="Повторите пароль"
+                      autocomplete="new-password"
+                      minlength="8"
+                      required
+                    >
+                    <button type="button" class="ls-pw-toggle" data-pw-toggle="password_confirm" aria-label="Показать пароль" aria-pressed="false">
+                      <i class="ph-bold ph-eye" aria-hidden="true"></i>
+                    </button>
+                  </div>
                 </div>
+              </div>
 
-                <!-- Password Confirm -->
-                <div class="flex flex-col gap-1.5">
-                    <label class="text-xs font-black text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                        <i class="ph-bold ph-lock-key-open text-indigo-500"></i> Повторите пароль
-                    </label>
-                    <input type="password" name="password_confirm" required placeholder="••••••••" 
-                           class="w-full bg-slate-50 border-2 border-slate-200 rounded-2xl px-4 py-3 text-sm font-bold text-slate-800 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-[inset_0_2px_4px_rgba(0,0,0,0.02)]">
+              <div class="ls-pw-meter" data-pw-meter>
+                <div class="ls-pw-bars" aria-hidden="true">
+                  <span class="ls-pw-seg" data-pw-seg></span>
+                  <span class="ls-pw-seg" data-pw-seg></span>
+                  <span class="ls-pw-seg" data-pw-seg></span>
+                  <span class="ls-pw-seg" data-pw-seg></span>
                 </div>
-
-                <!-- Legal Consents Block -->
-                <div class="flex flex-col gap-2.5 pt-2 border-t border-slate-100">
-                    <label class="flex items-start gap-2.5 cursor-pointer text-xs text-slate-600 select-none">
-                        <input type="checkbox" name="agree_offer" id="agree_offer" value="1" required class="mt-0.5 w-4 h-4 rounded text-indigo-600 border-slate-300 focus:ring-indigo-500 cursor-pointer">
-                        <span>
-                            Я принимаю условия <a href="{{ url_for('main.legal_offer') }}" target="_blank" class="text-indigo-600 hover:underline font-bold">публичной оферты</a> <span class="text-rose-500">*</span>
-                        </span>
-                    </label>
-
-                    <label class="flex items-start gap-2.5 cursor-pointer text-xs text-slate-600 select-none">
-                        <input type="checkbox" name="agree_consent" id="agree_consent" value="1" required class="mt-0.5 w-4 h-4 rounded text-indigo-600 border-slate-300 focus:ring-indigo-500 cursor-pointer">
-                        <span>
-                            Я даю <a href="{{ url_for('main.legal_consent') }}" target="_blank" class="text-indigo-600 hover:underline font-bold">согласие на обработку персональных данных</a> <span class="text-rose-500">*</span>
-                        </span>
-                    </label>
-
-                    <label class="flex items-start gap-2.5 cursor-pointer text-xs text-slate-500 select-none">
-                        <input type="checkbox" name="agree_analytics" id="agree_analytics" value="1" class="mt-0.5 w-4 h-4 rounded text-indigo-600 border-slate-300 focus:ring-indigo-500 cursor-pointer">
-                        <span>
-                            Я согласен(на) на сбор технической веб-аналитики для улучшения сервиса (необязательно)
-                        </span>
-                    </label>
-
-                    <p class="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
-                        Регистрируясь, вы подтверждаете ознакомление с <a href="{{ url_for('main.legal_privacy') }}" target="_blank" class="text-indigo-600 hover:underline font-bold">Политикой конфиденциальности</a>.
-                    </p>
+                <div class="ls-pw-meta">
+                  <span data-pw-label>Минимум 8 символов</span>
+                  <span class="ls-pw-match" data-pw-match aria-live="polite"></span>
                 </div>
+              </div>
 
-                <!-- Submit Button -->
-                <button type="submit" class="w-full mt-2 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-sm px-6 py-4 rounded-2xl border-b-[4px] border-indigo-800 shadow-[0_4px_12px_rgba(79,70,229,0.3)] active:border-b-0 active:translate-y-[4px] transition-all flex items-center justify-center gap-2 cursor-pointer border-x-0 border-t-0">
-                    <i class="ph-bold ph-rocket-launch text-lg"></i>
-                    <span>Зарегистрироваться как ученик</span>
-                </button>
+              <div class="ls-legal-box">
+                <label class="ls-legal-check" for="agree_offer">
+                  <input type="checkbox" name="agree_offer" id="agree_offer" value="1" required>
+                  <span>Я принимаю условия <a href="{{ url_for('main.legal_offer') }}" target="_blank" rel="noopener">публичной оферты</a> <span style="color: var(--ls-danger);">*</span></span>
+                </label>
+
+                <label class="ls-legal-check" for="agree_consent">
+                  <input type="checkbox" name="agree_consent" id="agree_consent" value="1" required>
+                  <span>Я даю <a href="{{ url_for('main.legal_consent') }}" target="_blank" rel="noopener">согласие на обработку персональных данных</a> <span style="color: var(--ls-danger);">*</span></span>
+                </label>
+
+                <label class="ls-legal-check ls-legal-check--optional" for="agree_analytics">
+                  <input type="checkbox" name="agree_analytics" id="agree_analytics" value="1">
+                  <span>Я согласен(на) на сбор технической веб-аналитики для улучшения сервиса (необязательно)</span>
+                </label>
+
+                <p class="ls-consent-note" style="border-top: 0; padding-top: 2px; text-align: left;">
+                  Регистрируясь, вы подтверждаете ознакомление с <a href="{{ url_for('main.legal_privacy') }}" target="_blank" rel="noopener">Политикой конфиденциальности</a>.
+                </p>
+              </div>
+
+              <button type="submit" class="ls-submit-btn" data-auth-submit-btn>
+                <span class="ls-spinner" aria-hidden="true"></span>
+                <i class="ph-bold ph-rocket-launch ls-btn-icon" aria-hidden="true"></i>
+                <span data-auth-submit-label>Зарегистрироваться как ученик</span>
+              </button>
             </form>
-            {% else %}
-            <div class="text-center py-6 space-y-4">
-                <a href="{{ url_for('auth.login') }}" class="inline-flex items-center gap-2 px-6 py-3 bg-indigo-600 text-white font-black text-xs rounded-xl shadow-md hover:bg-indigo-500 no-underline">
-                    Перейти к авторизации
-                </a>
-            </div>
-            {% endif %}
+
+            <div class="ls-divider">уже есть аккаунт?</div>
+
+            <a href="{{ url_for('auth.login') }}" class="ls-secondary-btn">
+              <i class="ph-bold ph-sign-in" aria-hidden="true"></i>
+              <span>Войти в личный кабинет</span>
+            </a>
+          </div>
         </div>
 
-        <p class="text-center text-xs font-bold text-slate-400">
-            Уже есть аккаунт? <a href="{{ url_for('auth.login') }}" class="text-indigo-600 hover:underline">Войти</a>
-        </p>
+      </div>
+    </section>
+
+    <!-- FIRST 10 MINUTES -->
+    <section id="first-steps" class="ls-band-white ls-anchor-section" aria-label="Первые 10 минут на платформе">
+      <div class="ls-container">
+        <div class="ls-section-head">
+          <span class="ls-section-eyebrow">Быстрый старт</span>
+          <h2 class="ls-section-title">Первые 10 минут на платформе</h2>
+          <p class="ls-section-lead">Всё готово к обучению сразу после создания аккаунта.</p>
+        </div>
+
+        <div class="ls-steps3-grid">
+          <article class="ls-step-card">
+            <div class="ls-step-top">
+              <span class="ls-step-num ls-tabular">01</span>
+              <span class="ls-step-icon" aria-hidden="true"><i class="ph-bold ph-calendar-check"></i></span>
+            </div>
+            <h3 class="ls-step-title">Проверьте расписание</h3>
+            <p class="ls-step-desc">Все ближайшие уроки с преподавателем отобразятся в вашем местном времени.</p>
+            <span class="ls-step-tag">TimeSpace синхронизация</span>
+          </article>
+
+          <article class="ls-step-card">
+            <div class="ls-step-top">
+              <span class="ls-step-num ls-step-num--sky ls-tabular">02</span>
+              <span class="ls-step-icon" aria-hidden="true"><i class="ph-bold ph-paper-plane-tilt"></i></span>
+            </div>
+            <h3 class="ls-step-title">Подключите Telegram</h3>
+            <p class="ls-step-desc">Получайте напоминания о занятиях, новые ДЗ и комментарии преподавателя прямо в бот.</p>
+            <span class="ls-step-tag">Удобные уведомления</span>
+          </article>
+
+          <article class="ls-step-card">
+            <div class="ls-step-top">
+              <span class="ls-step-num ls-step-num--success ls-tabular">03</span>
+              <span class="ls-step-icon" aria-hidden="true"><i class="ph-bold ph-lightning"></i></span>
+            </div>
+            <h3 class="ls-step-title">Начните практику</h3>
+            <p class="ls-step-desc">Открывайте тренажёр, конспекты и видеокомнату в одном светлом окне без лишних вкладок.</p>
+            <span class="ls-step-tag">Всё в браузере</span>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    {% else %}
+    <!-- Styled Invalid / Used / Revoked / Expired Invite Card -->
+    <section class="ls-state-band" aria-label="Приглашение недоступно">
+      <div class="ls-container">
+        <div class="ls-state-card">
+          <div class="ls-state-icon ls-state-icon--danger" aria-hidden="true">
+            <i class="ph-bold ph-link-break"></i>
+          </div>
+
+          <h1 class="ls-state-title">
+            {% if invalid_reason == 'used' %}
+              Приглашение уже использовано
+            {% elif invalid_reason == 'revoked' %}
+              Приглашение отозвано
+            {% elif invalid_reason == 'expired' %}
+              Срок приглашения истёк
+            {% else %}
+              Ссылка приглашения недействительна
+            {% endif %}
+          </h1>
+
+          <p class="ls-state-desc">
+            {{ error or 'Ссылка недействительна, отозвана или срок её действия истёк. Запросите новую ссылку у преподавателя.' }}
+          </p>
+
+          <div class="ls-state-actions">
+            <a href="{{ url_for('auth.login') }}" class="ls-cta-primary" style="text-decoration: none;">
+              <i class="ph-bold ph-sign-in" aria-hidden="true"></i>
+              <span>Перейти ко входу</span>
+            </a>
+            <a href="{{ url_for('auth.register') }}" class="ls-cta-secondary">
+              <i class="ph-bold ph-user-plus" aria-hidden="true"></i>
+              <span>Создать обычный аккаунт</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+    {% endif %}
+  </main>
+
+  <footer class="ls-footer">
+    <div class="ls-container ls-footer-inner">
+      <div class="ls-footer-brand">
+        <p class="ls-footer-copy">© 2026–2027 BooStudy. Уже есть аккаунт? <a href="{{ url_for('auth.login') }}" class="ls-link">Войти</a>.</p>
+      </div>
+      <div class="ls-footer-cols">
+        <div class="ls-footer-col" style="flex-direction: row; flex-wrap: wrap; gap: 18px;">
+          <a href="{{ url_for('main.legal_offer') }}" class="ls-footer-link">Оферта</a>
+          <a href="{{ url_for('main.legal_privacy') }}" class="ls-footer-link">Конфиденциальность</a>
+          <a href="{{ url_for('main.legal_consent') }}" class="ls-footer-link">Согласие</a>
+          <a href="{{ url_for('main.legal_hub') }}" class="ls-footer-link">Юридические документы</a>
+        </div>
+      </div>
     </div>
+  </footer>
+
 </div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="{{ url_for('static', filename='js/auth-register.js') }}?v={{ app_version }}" defer></script>
 {% endblock %}
