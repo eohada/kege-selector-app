@@ -371,6 +371,7 @@
 
 .a360-kpi-card {
   position: relative;
+  z-index: 1;
   background: var(--a360-surface);
   border: 1px solid var(--a360-border);
   border-radius: var(--a360-radius-lg);
@@ -381,6 +382,11 @@
   gap: 5px;
   min-width: 0;
   transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.a360-kpi-card:hover,
+.a360-kpi-card:focus-within {
+  z-index: 45;
 }
 
 .a360-kpi-card.is-clickable { cursor: pointer; }
@@ -570,17 +576,24 @@
 
 .a360-wt-tile {
   position: relative;
+  z-index: 1;
   background: var(--a360-surface-soft);
   border: 1px solid var(--a360-border);
   border-radius: 12px;
   padding: 11px 12px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  justify-content: space-between;
+  gap: 6px;
 }
 
-.a360-wt-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-.a360-wt-name { font-size: 11.5px; font-weight: 600; color: var(--a360-text-muted); }
+.a360-wt-tile:hover,
+.a360-wt-tile:focus-within {
+  z-index: 45;
+}
+
+.a360-wt-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 4px; min-height: 28px; }
+.a360-wt-name { font-size: 11.5px; font-weight: 600; color: var(--a360-text-muted); line-height: 1.25; }
 .a360-wt-val { font-size: 21px; font-weight: 700; color: var(--a360-text); line-height: 1.1; }
 .a360-wt-bar { height: 4px; border-radius: 99px; background: #E2E8F0; overflow: hidden; }
 .a360-wt-bar > span { display: block; height: 100%; border-radius: 99px; }

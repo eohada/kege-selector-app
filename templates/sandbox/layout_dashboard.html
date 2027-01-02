@@ -728,14 +728,24 @@
           saved = {
             htmlOverflow: html.style.overflow,
             htmlOverscroll: html.style.overscrollBehavior,
+            htmlScrollBehavior: html.style.scrollBehavior,
             bodyOverflow: body.style.overflow,
             bodyOverscroll: body.style.overscrollBehavior,
             bodyPaddingRight: body.style.paddingRight,
+            bodyPosition: body.style.position,
+            bodyTop: body.style.top,
+            bodyLeft: body.style.left,
+            bodyRight: body.style.right,
+            bodyWidth: body.style.width,
             mainOverflow: main ? main.style.overflow : '',
             mainOverscroll: main ? main.style.overscrollBehavior : '',
           };
-          html.style.overflow = 'hidden';
           html.style.overscrollBehavior = 'none';
+          body.style.position = 'fixed';
+          body.style.top = '-' + savedScrollY + 'px';
+          body.style.left = '0';
+          body.style.right = '0';
+          body.style.width = '100%';
           body.style.overflow = 'hidden';
           body.style.overscrollBehavior = 'none';
           if (sbw > 0) body.style.paddingRight = sbw + 'px';
@@ -762,9 +772,15 @@
           if (saved) {
             html.style.overflow = saved.htmlOverflow;
             html.style.overscrollBehavior = saved.htmlOverscroll;
+            html.style.scrollBehavior = 'auto';
             body.style.overflow = saved.bodyOverflow;
             body.style.overscrollBehavior = saved.bodyOverscroll;
             body.style.paddingRight = saved.bodyPaddingRight;
+            body.style.position = saved.bodyPosition;
+            body.style.top = saved.bodyTop;
+            body.style.left = saved.bodyLeft;
+            body.style.right = saved.bodyRight;
+            body.style.width = saved.bodyWidth;
             if (main) {
               main.style.overflow = saved.mainOverflow;
               main.style.overscrollBehavior = saved.mainOverscroll;
@@ -772,7 +788,12 @@
           }
           html.classList.remove('boo-modal-scroll-locked');
           body.classList.remove('boo-modal-scroll-locked');
-          window.scrollTo(0, savedScrollY);
+          try {
+            window.scrollTo({ top: savedScrollY, left: 0, behavior: 'instant' });
+          } catch (_) {
+            window.scrollTo(0, savedScrollY);
+          }
+          if (saved) html.style.scrollBehavior = saved.htmlScrollBehavior;
           saved = null;
         },
         isLocked: function () {
