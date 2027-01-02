@@ -3396,6 +3396,7 @@ def analytics_view():
             date_from=request.args.get('date_from'),
             date_to=request.args.get('date_to'),
             work_type_filter=request.args.get('work_type') or 'all',
+            course_key_filter=request.args.get('course_key') or 'all',
         )
     except PermissionError:
         abort(403)
@@ -3440,11 +3441,49 @@ def api_teacher_analytics_360():
             date_from=request.args.get('date_from'),
             date_to=request.args.get('date_to'),
             work_type_filter=request.args.get('work_type') or 'all',
+            course_key_filter=request.args.get('course_key') or 'all',
         )
     except PermissionError as exc:
         return jsonify({'success': False, 'error': str(exc)}), 403
 
     return jsonify({'success': True, 'data': payload}), 200
+
+
+@main_bp.route('/api/teacher/analytics/matrix-detail', methods=['GET'])
+@login_required
+def api_teacher_analytics_matrix_detail():
+    """Drill-Down API по конкретной строке матрицы (course_key, task_number) с жёстким RBAC."""
+    active_role = get_active_role()
+    if active_role in ('student', 'parent'):
+        return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+
+    raw_task_num = (request.args.get('task_number') or '').strip()
+    if not raw_task_num.isdigit():
+        return jsonify({'success': False, 'error': 'Некорректный номер задания'}), 400
+
+    from app.analytics.teacher_analytics_360 import build_matrix_detail
+    mode = (request.args.get('mode') or 'all').strip().lower()
+    raw_group = (request.args.get('group_id') or '').strip()
+    raw_students = _parse_analytics_student_ids(request.args.getlist('student_ids') or request.args.get('student_ids'))
+    group_id = int(raw_group) if raw_group.isdigit() else None
+
+    try:
+        detail = build_matrix_detail(
+            current_user,
+            mode=mode,
+            group_id=group_id,
+            student_ids_param=raw_students,
+            period=request.args.get('period') or '30d',
+            date_from=request.args.get('date_from'),
+            date_to=request.args.get('date_to'),
+            work_type_filter=request.args.get('work_type') or 'all',
+            course_key=request.args.get('course_key') or 'all',
+            task_number=int(raw_task_num),
+        )
+    except PermissionError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 403
+
+    return jsonify({'success': True, 'data': detail}), 200
 
 
 @main_bp.route('/api/teacher/analytics/parent-report', methods=['GET'])
@@ -3726,13 +3765,15 @@ def api_teacher_analytics_family_comment():
 @main_bp.route('/api/teacher/analytics/lessons/<int:lesson_id>/outcome', methods=['POST'])
 @login_required
 def api_teacher_analytics_lesson_outcome_save(lesson_id: int):
-    """Быстрое сохранение/обновление итога урока и заметок прямо из Drawer'а Аналитики 360°."""
+    """Единое сохранение итога урока из Drawer'а Аналитики 360° (синхронно с lesson_studio_finish)."""
     active_role = get_active_role()
     if active_role in ('student', 'parent'):
         return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
 
+    from sqlalchemy.orm.attributes import flag_modified
     from core.db_models import LessonOutcome
     from app.utils.relationship_scope import is_creator_or_admin
+    from app.analytics.teacher_analytics_360 import _strip_outcome_block_from_notes
 
     lesson = db.session.get(Lesson, int(lesson_id))
     if not lesson:
@@ -3744,44 +3785,68 @@ def api_teacher_analytics_lesson_outcome_save(lesson_id: int):
             return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
 
     data = request.get_json(silent=True) or {}
-    covered_raw = data.get('covered')
-    if isinstance(covered_raw, str):
-        covered_list = [x.strip() for x in covered_raw.replace('\n', ',').split(',') if x.strip()][:20]
-    elif isinstance(covered_raw, list):
-        covered_list = [str(x).strip() for x in covered_raw if str(x).strip()][:20]
+
+    def _to_list(val):
+        if val is None:
+            return None
+        if isinstance(val, list):
+            return [str(x).strip()[:500] for x in val if str(x).strip()][:30]
+        return [x.strip()[:500] for x in str(val).replace('\n', ';').replace(',', ';').split(';') if x.strip()][:30]
+
+    completed = _to_list(data['completed']) if 'completed' in data else (_to_list(data['covered']) if 'covered' in data else None)
+    repeat = _to_list(data['repeat']) if 'repeat' in data else None
+    homework = str(data.get('homework') or '').strip()[:10000] if 'homework' in data else None
+    private_note = (
+        str(data.get('private_note') or '').strip()[:10000]
+        if 'private_note' in data
+        else (str(data.get('teacher_note') or '').strip()[:10000] if 'teacher_note' in data else None)
+    )
+
+    summaries = dict(lesson.review_summaries) if isinstance(lesson.review_summaries, dict) else {}
+    studio = dict(summaries.get('_studio')) if isinstance(summaries.get('_studio'), dict) else {}
+    st_outcome = dict(studio.get('outcome')) if isinstance(studio.get('outcome'), dict) else {}
+
+    if completed is not None:
+        st_outcome['completed'] = completed
+    if repeat is not None:
+        st_outcome['repeat'] = repeat
+    if homework is not None:
+        st_outcome['homework'] = homework
+        lesson.homework = homework or lesson.homework
+    if completed is not None or repeat is not None or homework is not None:
+        st_outcome['published'] = bool(st_outcome.get('completed') or st_outcome.get('repeat') or st_outcome.get('homework'))
+    studio['outcome'] = st_outcome
+    if private_note is not None:
+        studio['teacher_private_note'] = private_note
+    summaries['_studio'] = studio
+    lesson.review_summaries = summaries
+    flag_modified(lesson, 'review_summaries')
+
+    base_notes = _strip_outcome_block_from_notes(str(data.get('lesson_notes')) if 'lesson_notes' in data else (lesson.notes or ''))
+    comp_now = st_outcome.get('completed') or []
+    rep_now = st_outcome.get('repeat') or []
+    hw_now = (st_outcome.get('homework') or '').strip()
+    if comp_now or rep_now or hw_now:
+        block = '\n'.join(part for part in (
+            'Итог индивидуального урока:',
+            ('Освоено: ' + '; '.join(comp_now)) if comp_now else '',
+            ('Повторить: ' + '; '.join(rep_now)) if rep_now else '',
+            ('Домашнее задание: ' + hw_now) if hw_now else '',
+        ) if part)
+        lesson.notes = (base_notes + '\n\n' + block).strip() if base_notes else block
     else:
-        covered_list = None
+        lesson.notes = base_notes or None
 
     outcome = LessonOutcome.query.filter_by(lesson_id=lesson.lesson_id).first()
     if not outcome:
         outcome = LessonOutcome(lesson_id=lesson.lesson_id, created_by_user_id=current_user.id)
         db.session.add(outcome)
-
-    if covered_list is not None:
-        outcome.covered = covered_list
-    if 'mastery' in data:
-        mval = str(data.get('mastery') or '').strip().lower()[:20]
-        outcome.mastery = mval or None
-    if 'next_action' in data:
-        outcome.next_action = str(data.get('next_action') or '').strip()[:30] or None
-    if 'teacher_note' in data:
-        outcome.teacher_note = str(data.get('teacher_note') or '').strip()[:4000] or None
-    if 'comprehension_score' in data:
-        raw_cs = data.get('comprehension_score')
-        if raw_cs in (None, ''):
-            outcome.comprehension_score = None
-        else:
-            try:
-                outcome.comprehension_score = max(1, min(5, int(raw_cs)))
-            except (TypeError, ValueError):
-                pass
-    if 'homework_assigned' in data:
-        outcome.homework_assigned = bool(data.get('homework_assigned'))
-
-    if 'lesson_notes' in data:
-        lesson.notes = str(data.get('lesson_notes') or '').strip()[:5000] or None
-    if 'homework_result_notes' in data:
-        lesson.homework_result_notes = str(data.get('homework_result_notes') or '').strip()[:3000] or None
+    if completed is not None:
+        outcome.covered = completed
+    if homework is not None:
+        outcome.homework_assigned = bool(homework)
+    if private_note is not None:
+        outcome.teacher_note = private_note or None
 
     db.session.commit()
     return jsonify({

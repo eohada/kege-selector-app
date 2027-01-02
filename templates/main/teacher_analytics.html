@@ -2,7 +2,7 @@
 {% block title %}Аналитика 360° — BooStudy{% endblock %}
 
 {% block extra_head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/analytics-360.css') }}?v=3.50.1b">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/analytics-360.css') }}?v=3.50.2">
 {% endblock %}
 
 {% block sandbox_content %}
@@ -107,7 +107,7 @@
 
     <!-- KPI Strip with Formula '?' Popovers -->
     <section class="a360-kpi-grid" aria-label="Ключевые показатели">
-      <div class="a360-kpi-card is-clickable" data-kpi-jump="lessons" title="Перейти к истории уроков">
+      <div class="a360-kpi-card is-clickable" data-kpi-jump="lessons" role="button" tabindex="0">
         <div class="a360-kpi-head">
           <span class="a360-kpi-label-wrap">
             <span class="a360-kpi-label">Посещаемость</span>
@@ -117,6 +117,7 @@
         </div>
         <div id="kpi-attendance" class="a360-kpi-value">{{ attendance_pct|default(0) }}%</div>
         <div id="kpi-lessons-meta" class="a360-kpi-meta">—</div>
+        <button type="button" id="kpi-cancelled-alltime-hint" class="a360-inline-hint-btn" style="display:none;"></button>
       </div>
 
       <div class="a360-kpi-card">
@@ -143,7 +144,7 @@
         <div id="kpi-debtors-meta" class="a360-kpi-meta">—</div>
       </div>
 
-      <div class="a360-kpi-card is-clickable" data-kpi-jump="matrix-problem" title="Открыть проблемные номера">
+      <div class="a360-kpi-card is-clickable" data-kpi-jump="matrix-problem" role="button" tabindex="0">
         <div class="a360-kpi-head">
           <span class="a360-kpi-label-wrap">
             <span class="a360-kpi-label">Проблемные номера</span>
@@ -172,7 +173,7 @@
           <div class="a360-card">
             <div class="a360-card-head">
               <h2 class="a360-card-title"><i class="ph-bold ph-stack" style="color:var(--a360-indigo);"></i><span>Результативность по 4 типам работ</span></h2>
-              <span class="a360-card-sub">Классные — из LessonTasks · остальные — единый расчёт</span>
+              <span class="a360-card-sub">Классные — совместный разбор · остальные — самостоятельные</span>
             </div>
             <div id="a360-worktypes-grid" class="a360-worktypes-grid"></div>
           </div>
@@ -213,7 +214,7 @@
           <div class="a360-card">
             <div class="a360-card-head">
               <h2 class="a360-card-title"><i class="ph-bold ph-warning-octagon" style="color:var(--a360-amber);"></i><span>Слабые номера экзамена</span></h2>
-              <span class="a360-card-sub">Успех &lt; 65%</span>
+              <span class="a360-card-sub">Успех &lt; 60%</span>
             </div>
             <div id="a360-problems-preview" class="a360-list"></div>
           </div>
@@ -233,17 +234,47 @@
     <section class="a360-panel" data-tab-panel="matrix">
       <div class="a360-card">
         <div class="a360-subbar">
-          <h2 class="a360-card-title"><i class="ph-bold ph-grid-four" style="color:var(--a360-indigo);"></i><span>Матрица по номерам экзамена</span></h2>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <h2 class="a360-card-title"><i class="ph-bold ph-grid-four" style="color:var(--a360-indigo);"></i><span>Матрица по номерам экзамена</span></h2>
+            <div id="a360-course-dd" class="a360-dd" style="display:none;">
+              <button type="button" class="a360-dd-trigger" data-dd-trigger="course" aria-haspopup="listbox" style="height:30px;min-width:150px;">
+                <span id="a360-course-label" class="a360-dd-label">Все предметы</span>
+                <i class="ph-bold ph-caret-down"></i>
+              </button>
+              <div id="a360-course-list" class="a360-dd-panel" role="listbox"></div>
+            </div>
+          </div>
           <div class="a360-pills">
             <button type="button" class="a360-pill is-active" data-matrix-filter="all">Все</button>
-            <button type="button" class="a360-pill" data-matrix-filter="problem">Только проблемные</button>
+            <button type="button" class="a360-pill" data-matrix-filter="problem">Пробелы</button>
+            <button type="button" class="a360-pill" data-matrix-filter="assigned">Выдано в ДЗ</button>
             <button type="button" class="a360-pill" data-matrix-filter="strong">Сильные</button>
           </div>
+        </div>
+        <div class="a360-matrix-legend" aria-label="Расшифровка статусов">
+          <span class="a360-legend-item"><span class="a360-badge a360-badge-strong">Сильно</span> ≥ 80% (от 2 проверок)</span>
+          <span class="a360-legend-item"><span class="a360-badge a360-badge-working">В работе</span> 60–79% или 1 попытка</span>
+          <span class="a360-legend-item"><span class="a360-badge a360-badge-gap">Пробел</span> &lt; 60%</span>
+          <span class="a360-legend-item"><span class="a360-badge a360-badge-assigned">Выдано в ДЗ</span> не проверено</span>
+          <span class="a360-legend-item"><span class="a360-badge a360-badge-lesson">Разбор на уроке</span> с преподавателем</span>
         </div>
         <div class="a360-table-wrap">
           <table class="a360-table">
             <thead>
-              <tr><th>Номер</th><th>Верно / Всего</th><th>Итого %</th><th>Классные</th><th>ДЗ</th><th>Контрольные</th><th>Пробники</th><th>Статус</th><th>Последнее решение</th><th></th></tr>
+              <tr>
+                <th>Номер</th>
+                <th>Предмет</th>
+                <th>Верно / Всего</th>
+                <th>Итого %</th>
+                <th>ДЗ</th>
+                <th>Контр.</th>
+                <th>Пробн.</th>
+                <th>На уроке (с препод.)</th>
+                <th>В акт. ДЗ</th>
+                <th>Статус</th>
+                <th>Последнее решение</th>
+                <th></th>
+              </tr>
             </thead>
             <tbody id="a360-matrix-tbody"></tbody>
           </table>
@@ -280,6 +311,7 @@
             <div class="a360-pills">
               <button type="button" class="a360-pill is-active" data-lessons-filter="all">Все</button>
               <button type="button" class="a360-pill" data-lessons-filter="completed">Проведённые</button>
+              <button type="button" class="a360-pill" data-lessons-filter="cancelled">Отменённые</button>
               <button type="button" class="a360-pill" data-lessons-filter="rescheduled">Перенесённые</button>
               <button type="button" class="a360-pill" data-lessons-filter="with_outcome">С итогами</button>
               <button type="button" class="a360-pill" data-lessons-filter="no_outcome">Без итогов</button>
@@ -373,9 +405,30 @@
       <button type="button" class="a360-btn a360-btn-icon" data-close-overlay="a360-lesson-drawer" aria-label="Закрыть"><i class="ph-bold ph-x"></i></button>
     </div>
     <div id="a360-drawer-body" class="a360-drawer-body" data-boo-scroll-area></div>
-    <div class="a360-modal-foot">
-      <button type="button" class="a360-btn" data-close-overlay="a360-lesson-drawer">Закрыть</button>
-      <button type="button" id="a360-drawer-save" class="a360-btn a360-btn-primary"><i class="ph-bold ph-floppy-disk"></i><span>Сохранить итог</span></button>
+    <div class="a360-modal-foot" style="justify-content:space-between;">
+      <a id="a360-drawer-room-link" class="a360-btn a360-btn-soft a360-btn-sm" href="#"><i class="ph-bold ph-arrow-square-out"></i><span>Открыть комнату урока</span></a>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="a360-btn" data-close-overlay="a360-lesson-drawer">Закрыть</button>
+        <button type="button" id="a360-drawer-save" class="a360-btn a360-btn-primary"><i class="ph-bold ph-floppy-disk"></i><span>Сохранить итог</span></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Slide-over Matrix Drill-Down Drawer -->
+<div id="a360-matrix-drawer" class="a360-drawer-backdrop" role="dialog" aria-modal="true" aria-labelledby="a360-md-title">
+  <div class="a360-drawer a360-drawer-wide">
+    <div class="a360-modal-head">
+      <div style="min-width:0;">
+        <h3 id="a360-md-title" class="a360-modal-title">Разбор номера</h3>
+        <div id="a360-md-sub" class="a360-list-meta"></div>
+      </div>
+      <button type="button" class="a360-btn a360-btn-icon" data-close-overlay="a360-matrix-drawer" aria-label="Закрыть"><i class="ph-bold ph-x"></i></button>
+    </div>
+    <div id="a360-md-body" class="a360-drawer-body" data-boo-scroll-area></div>
+    <div class="a360-modal-foot" style="justify-content:space-between;">
+      <button type="button" class="a360-btn" data-close-overlay="a360-matrix-drawer">Закрыть</button>
+      <a id="a360-md-practice-btn" class="a360-btn a360-btn-primary" href="/assignments/create"><i class="ph-bold ph-plus"></i><span>Выдать практику</span></a>
     </div>
   </div>
 </div>
@@ -466,5 +519,5 @@
 
 {% block extra_scripts %}
 <script id="a360-initial-data" type="application/json">{{ initial_analytics | tojson }}</script>
-<script src="{{ url_for('static', filename='js/analytics-360.js') }}?v=3.50.1" defer></script>
+<script src="{{ url_for('static', filename='js/analytics-360.js') }}?v=3.50.2" defer></script>
 {% endblock %}

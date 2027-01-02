@@ -376,13 +376,12 @@ def test_v3_50_1_classwork_outcomes_consistency_and_private_exclusion(client_and
     assert r.status_code == 200
     d = r.get_json()['data']
 
-    # Classwork NEVER says 0/0 (из 3)!
+    # Classwork = honest joint lesson review (NEVER '0/0', NEVER 'ждёт проверки')
     lh = d['lesson_history'][0]
     assert lh['classwork_total'] == 3
-    assert lh['classwork_done'] == 2
-    assert lh['classwork_checked'] == 1
-    assert lh['classwork_correct'] == 1
     assert '0/0' not in lh['classwork_label']
+    assert 'ждёт проверки' not in lh['classwork_label'].lower()
+    assert 'разобрано: 3' in lh['classwork_label'].lower()
     assert lh['has_outcome'] is True
     assert 'Правило произведения' in lh['outcome_preview']
 
@@ -400,21 +399,168 @@ def test_v3_50_1_classwork_outcomes_consistency_and_private_exclusion(client_and
     assert 'перенос' not in d['kpi_explanations']['problem_topics']['breakdown'].lower()
     assert 'до дедлайна' in d['kpi_explanations']['hw_on_time']['breakdown'].lower()
 
-    # Inline outcome save works
+    # Unified outcome save (matching lesson_studio_finish)
     r_upd = client.post(f'/api/teacher/analytics/lessons/{lesson.lesson_id}/outcome', json={
-        'covered': 'Графы, Дейкстра',
-        'mastery': 'high',
-        'comprehension_score': 5,
-        'teacher_note': 'Updated outcome note',
+        'completed': 'Графы; Дейкстра',
+        'repeat': 'DFS',
+        'homework': 'Вариант №7',
+        'private_note': 'Updated outcome note',
     })
     assert r_upd.status_code == 200
     r2 = client.get(f'/api/teacher/analytics/360?mode=custom&student_ids={st.student_id}&period=30d')
-    assert r2.get_json()['data']['lesson_history'][0]['outcome_detail']['comprehension_score'] == 5
-    assert 'Дейкстра' in r2.get_json()['data']['lesson_history'][0]['outcome_detail']['covered_text']
+    od2 = r2.get_json()['data']['lesson_history'][0]['outcome_detail']
+    assert 'Дейкстра' in od2['completed_text']
+    assert 'DFS' in od2['repeat_text']
+    assert od2['homework'] == 'Вариант №7'
+    assert od2['private_note'] == 'Updated outcome note'
+    assert od2['lesson_notes'].count('Итог индивидуального урока:') == 0
 
     # Parent report NEVER leaks any private note!
     r_rep = client.get(f'/api/teacher/analytics/parent-report?student_ids={st.student_id}&period=30d')
     assert r_rep.status_code == 200
     rep_str = json.dumps(r_rep.get_json(), ensure_ascii=False)
-    for secret in ('SECRET_STUDENT_CARD_NOTE', 'SECRET_LESSON_PRIVATE_NOTE', 'SECRET_OUTCOME_PRIVATE_NOTE'):
+    for secret in ('SECRET_STUDENT_CARD_NOTE', 'SECRET_LESSON_PRIVATE_NOTE', 'SECRET_OUTCOME_PRIVATE_NOTE', 'Updated outcome note'):
         assert secret not in rep_str, f'{secret} leaked into parent report!'
+
+
+def test_v3_50_2_subject_split_active_hw_drilldown_and_garbage_filter(client_and_app):
+    client, _app = client_and_app
+    from app.models import (
+        Answer, Assignment, AssignmentTask, Course, Lesson, LessonTask,
+        Submission, Tasks, db,
+    )
+
+    tutor = _mk_user('tut_502a', 'tutor', full_name='Tutor 502A')
+    other_tutor = _mk_user('tut_502b', 'tutor', full_name='Tutor 502B')
+    u_st = _mk_user('st_502', 'student', full_name='Ivan Petrov')
+    st = _mk_student(u_st, tutor, name='Ivan Petrov')
+
+    ec_inf = Course(title='ЕГЭ Информатика', slug='ege-inf-502', is_active=True)
+    ec_math = Course(title='ЕГЭ Математика — профиль', slug='ege-math-502', is_active=True)
+    db.session.add_all([ec_inf, ec_math])
+    db.session.flush()
+
+    now = datetime.now(timezone.utc)
+
+    # Same task_number=6 in TWO different courses + active unsubmitted №11
+    t6_inf = Tasks(task_number=6, course_id=ec_inf.id, content_html='<p>Inf 6</p>', answer='42', is_active=True)
+    t6_math = Tasks(task_number=6, course_id=ec_math.id, content_html='<p>Math 6</p>', answer='10', is_active=True)
+    t11_inf = Tasks(task_number=11, course_id=ec_inf.id, content_html='<p>Inf 11</p>', answer='99', is_active=True)
+    db.session.add_all([t6_inf, t6_math, t11_inf])
+    db.session.flush()
+
+    # Graded HW with Inf №6 (CORRECT) and Math №6 (WRONG)
+    asg_graded = Assignment(title='HW Graded 502', assignment_type='homework', created_by_id=tutor.id, is_active=True)
+    asg_open = Assignment(title='HW Open 502', assignment_type='homework', created_by_id=tutor.id, is_active=True, deadline=now + timedelta(days=3))
+    db.session.add_all([asg_graded, asg_open])
+    db.session.flush()
+
+    at_inf6 = AssignmentTask(assignment_id=asg_graded.assignment_id, task_id=t6_inf.task_id, order_index=1, max_score=1)
+    at_math6 = AssignmentTask(assignment_id=asg_graded.assignment_id, task_id=t6_math.task_id, order_index=2, max_score=1)
+    at_inf11 = AssignmentTask(assignment_id=asg_open.assignment_id, task_id=t11_inf.task_id, order_index=1, max_score=1)
+    db.session.add_all([at_inf6, at_math6, at_inf11])
+    db.session.flush()
+
+    sub_g = Submission(assignment_id=asg_graded.assignment_id, student_id=st.student_id, status='GRADED', percentage=50.0, total_score=1, max_score=2, graded_at=now)
+    sub_o = Submission(assignment_id=asg_open.assignment_id, student_id=st.student_id, status='ASSIGNED')
+    db.session.add_all([sub_g, sub_o])
+    db.session.flush()
+
+    db.session.add_all([
+        Answer(submission_id=sub_g.submission_id, assignment_task_id=at_inf6.assignment_task_id, value='42', is_correct=True, score=1, reviewed_at=now),
+        Answer(submission_id=sub_g.submission_id, assignment_task_id=at_math6.assignment_task_id, value='7', is_correct=False, score=0, reviewed_at=now),
+    ])
+
+    # Lesson with internal '_' garbage in review_summaries + duplicate outcome block + joint classwork №6 Inf
+    lesson = Lesson(
+        student_id=st.student_id,
+        teacher_id=tutor.id,
+        topic='Разбор черепахи',
+        status='completed',
+        lesson_date=(now - timedelta(days=2)).replace(tzinfo=None),
+        notes='Заметка до\n\nИтог индивидуального урока:\nОсвоено: №6\n\nИтог индивидуального урока:\nОсвоено: №6',
+        review_summaries={
+            '_studio': {'agenda': ['internal'], 'outcome': {'completed': ['№6 черепаха'], 'repeat': ['№11'], 'homework': 'HW 502', 'published': True}, 'teacher_private_note': 'PRIVATE_502'},
+            '_os_workspace': {'code': 'print(1)'},
+            '_os_page_workspaces': {'1': {'code': 'x=1'}},
+            'task_provenance': {'abc': 123},
+        },
+    )
+    cancelled_old = Lesson(
+        student_id=st.student_id,
+        teacher_id=tutor.id,
+        topic='Старый отменённый',
+        status='cancelled',
+        lesson_date=(now - timedelta(days=90)).replace(tzinfo=None),
+    )
+    db.session.add_all([lesson, cancelled_old])
+    db.session.flush()
+
+    t6_inf_cw = Tasks(task_number=6, course_id=ec_inf.id, content_html='<p>Inf 6 cw</p>', answer='55', is_active=True)
+    db.session.add(t6_inf_cw)
+    db.session.flush()
+    db.session.add(LessonTask(lesson_id=lesson.lesson_id, task_id=t6_inf_cw.task_id, assignment_type='classwork', status='pending', student_submission='55'))
+    db.session.commit()
+
+    # RBAC: foreign tutor blocked on matrix-detail
+    _login(client, other_tutor)
+    r_forb = client.get(f'/api/teacher/analytics/matrix-detail?mode=custom&student_ids={st.student_id}&task_number=6&course_key=ec:{ec_inf.id}')
+    assert r_forb.status_code == 403
+
+    # Owner tutor checks analytics payload
+    _login(client, tutor)
+    r = client.get(f'/api/teacher/analytics/360?mode=custom&student_ids={st.student_id}&period=30d')
+    assert r.status_code == 200
+    d = r.get_json()['data']
+
+    # 1. Garbage '_' keys & task_provenance COMPLETELY stripped from lesson preview & outcome detail
+    lh = d['lesson_history'][0]
+    for bad_key in ('_os_page_workspaces', '_os_workspace', '_studio', 'task_provenance'):
+        assert bad_key not in (lh['outcome_preview'] or '')
+        assert bad_key not in (lh['outcome_detail']['review_summary_text'] or '')
+    assert 'Итог индивидуального урока:' not in (lh['outcome_detail']['lesson_notes'] or '')
+    assert lh['outcome_detail']['completed_text'] == '№6 черепаха'
+    assert lh['outcome_detail']['repeat_text'] == '№11'
+
+    # 2. Honest cancellation hint (0 in 30d, 1 all-time)
+    assert d['kpi']['lessons_cancelled'] == 0
+    assert d['kpi']['all_time_cancelled_count'] == 1
+
+    # 3. Classwork coverage tile (does NOT affect %!)
+    cw_tile = next(x for x in d['work_types_summary'] if x['key'] == 'classwork')
+    assert cw_tile['metric_mode'] == 'coverage'
+    assert '1 задач' in cw_tile['display_value']
+
+    # 4. Subject split: Inf №6 (100%, 1/1 + 1 lesson review) != Math №6 (0%, 0/1)
+    mx = {(row['course_key'], row['task_number']): row for row in d['task_matrix']}
+    inf6 = mx[(f'ec:{ec_inf.id}', 6)]
+    math6 = mx[(f'ec:{ec_math.id}', 6)]
+    assert inf6['correct'] == 1 and inf6['total'] == 1 and inf6['pct'] == 100.0
+    assert inf6['lesson_review_count'] == 1  # joint review did NOT pollute independent %!
+    assert math6['correct'] == 0 and math6['total'] == 1 and math6['pct'] == 0.0 and math6['status'] == 'gap'
+
+    # 5. Active unsubmitted HW (№11) APPEARS in matrix as 'assigned'
+    inf11 = mx[(f'ec:{ec_inf.id}', 11)]
+    assert inf11['status'] == 'assigned'
+    assert inf11['active_hw_count'] == 1
+
+    # 6. Drill-Down endpoint returns exact independent, lesson_review, and links
+    r_md = client.get(f'/api/teacher/analytics/matrix-detail?mode=custom&student_ids={st.student_id}&period=30d&task_number=6&course_key=ec:{ec_inf.id}')
+    assert r_md.status_code == 200
+    md = r_md.get_json()['data']
+    assert md['summary']['indep_correct'] == 1 and md['summary']['indep_total'] == 1
+    assert md['summary']['lesson_reviews_count'] == 1
+    assert md['independent'][0]['link_url'] == f'/submissions/{sub_g.submission_id}/grade'
+    assert md['independent'][0]['student_answer'] == '42'
+    assert md['independent'][0]['correct_answer'] == '42'
+    assert md['lesson_reviews'][0]['link_url'] == f'/lesson/{lesson.lesson_id}'
+
+    # 7. Zero native title="..." on '?' help elements in rendered HTML
+    r_html = client.get('/teacher/analytics')
+    assert r_html.status_code == 200
+    html_txt = r_html.get_data(as_text=True)
+    import re
+    for m in re.finditer(r'<[^>]*a360-help-btn[^>]*>', html_txt):
+        assert 'title=' not in m.group(0), f'Native title found on help btn: {m.group(0)}'
+    assert 'title="Перейти к истории уроков"' not in html_txt
+    assert 'title="Открыть проблемные номера"' not in html_txt

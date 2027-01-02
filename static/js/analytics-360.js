@@ -1,4 +1,4 @@
-/* BooStudy Analytics Center 360° (v3.50.1) — async client, Lesson Drawer, interactive SVG tooltips & BooModalScrollLock */
+/* BooStudy Analytics Center 360° (v3.50.2) — subject-split matrix, drill-down drawer, honest classwork, unified outcomes */
 (function () {
   'use strict';
 
@@ -37,6 +37,7 @@
     dateFrom: data.date_from || '',
     dateTo: data.date_to || '',
     workType: data.work_type || 'all',
+    courseKey: data.course_key || 'all',
     activeTab: 'summary',
     matrixFilter: 'all',
     lessonsFilter: 'all',
@@ -118,6 +119,7 @@
       if (state.dateTo) p.set('date_to', state.dateTo);
     }
     p.set('work_type', state.workType);
+    if (state.courseKey && state.courseKey !== 'all') p.set('course_key', state.courseKey);
     return p;
   }
 
@@ -142,6 +144,7 @@
       state.dateFrom = data.date_from || '';
       state.dateTo = data.date_to || '';
       state.workType = data.work_type || 'all';
+      state.courseKey = data.course_key || 'all';
       renderAll();
       if (state.activeLessonId && state.openOverlays.has('a360-lesson-drawer')) {
         renderLessonDrawerContent(state.activeLessonId);
@@ -292,15 +295,27 @@
     const k = data.kpi || {};
     const exp = data.kpi_explanations || {};
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    const pShort = data.period_short || PERIOD_LABELS[state.period] || state.period;
     set('kpi-attendance', (k.attendance_pct ?? 0) + '%');
-    set('kpi-lessons-meta', 'Проведено: ' + (k.lessons_completed || 0) + ' из ' + (k.lessons_finished_total || 0) + ' · Перен.: ' + (k.lessons_rescheduled || 0) + ' · Отм.: ' + (k.lessons_cancelled || 0));
+    set('kpi-lessons-meta', 'За период (' + pShort + '): провед. ' + (k.lessons_completed || 0) + ' · отм. ' + ((k.lessons_cancelled || 0) + (k.lessons_missed || 0)) + ' · перен. ' + (k.lessons_rescheduled || 0));
+    const cancelHint = document.getElementById('kpi-cancelled-alltime-hint');
+    if (cancelHint) {
+      const inPeriodCancel = (k.lessons_cancelled || 0) + (k.lessons_missed || 0);
+      const allTimeCancel = (k.all_time_cancelled_count || 0) + (k.all_time_missed_count || 0);
+      if (state.period !== 'all' && inPeriodCancel === 0 && allTimeCancel > 0) {
+        cancelHint.textContent = 'За всё время отмен: ' + allTimeCancel + ' — показать';
+        cancelHint.style.display = 'inline-block';
+      } else {
+        cancelHint.style.display = 'none';
+      }
+    }
     set('kpi-avg-score', (k.avg_score ?? 0) + '%');
     set('kpi-students-meta', 'Проверено: ' + (k.graded_works_count || 0) + ' из ' + (k.total_works_count || 0) + ' работ');
     set('kpi-hw-ontime', (k.hw_on_time_pct ?? 0) + '%');
     set('kpi-debtors-meta', (k.hw_on_time_count || 0) + ' из ' + (k.hw_submitted_basis_count || 0) + ' до срока · опозд.: ' + (k.hw_late_count || 0) + ' · просрочено: ' + (k.current_overdue_total || 0));
     set('kpi-problems', String(k.problem_topics_count || 0));
     const lbls = (k.problem_labels || []);
-    set('kpi-problems-meta', lbls.length ? ('Номера (<65%): ' + lbls.join(', ')) : 'Нет слабых номеров');
+    set('kpi-problems-meta', lbls.length ? ('Номера (<60%): ' + lbls.join(', ')) : 'Нет пробелов (<60%)');
 
     ['attendance', 'avg_score', 'hw_on_time', 'problem_topics'].forEach((key) => {
       const el = document.getElementById('help-' + key);
@@ -316,7 +331,9 @@
     const colors = { classwork: '#0284C7', homework: '#4F46E5', test: '#7C3AED', exam: '#059669' };
     box.innerHTML = (data.work_types_summary || []).map((wt) => {
       const col = colors[wt.key] || '#4F46E5';
-      const pct = wt.has_data ? wt.avg_pct : 0;
+      const isCoverage = wt.metric_mode === 'coverage';
+      const displayVal = wt.display_value !== undefined ? wt.display_value : (wt.has_data ? (wt.avg_pct + '%') : '—');
+      const barPct = isCoverage ? (wt.has_data ? 100 : 0) : (wt.has_data ? (wt.avg_pct || 0) : 0);
       return (
         '<div class="a360-wt-tile">' +
         '<div class="a360-wt-head">' +
@@ -324,8 +341,8 @@
         '<span class="a360-help"><button type="button" class="a360-help-btn" aria-label="Как считается">?</button>' +
         '<span class="a360-help-pop">' + esc(wt.formula || '') + '</span></span>' +
         '</div>' +
-        '<div class="a360-wt-val">' + (wt.has_data ? (wt.avg_pct + '%') : '—') + '</div>' +
-        '<div class="a360-wt-bar"><span style="width:' + Math.max(0, Math.min(100, pct)) + '%;background:' + col + ';"></span></div>' +
+        '<div class="a360-wt-val">' + esc(displayVal) + '</div>' +
+        '<div class="a360-wt-bar"><span style="width:' + Math.max(0, Math.min(100, barPct)) + '%;background:' + col + ';' + (isCoverage ? 'opacity:0.45;' : '') + '"></span></div>' +
         '<div class="a360-wt-meta">' + esc(wt.subtext || '') + '</div>' +
         '</div>'
       );
@@ -409,7 +426,7 @@
       return;
     }
     tbody.innerHTML = rows.map((s) => (
-      '<tr class="is-clickable" data-focus-student="' + s.student_id + '" title="Открыть 360° досье">' +
+      '<tr class="is-clickable" data-focus-student="' + s.student_id + '">' +
       '<td><div class="a360-list-person">' + avatarHtml(s.avatar_url, s.initials, s.name) +
       '<div><div class="a360-list-name">' + esc(s.name) + '</div><div class="a360-list-meta">' + esc(s.group_name) + '</div></div></div></td>' +
       '<td><strong>' + (s.avg_score !== null ? (s.avg_score + '%') : '—') + '</strong></td>' +
@@ -443,10 +460,10 @@
       const rows = (data.problem_topics || []).slice(0, 6);
       pbox.innerHTML = rows.length
         ? rows.map((t) => (
-          '<div class="a360-list-item">' +
-          '<div><div class="a360-list-name">Задание ' + esc(t.label) + '</div>' +
+          '<div class="a360-list-item is-clickable" data-open-matrix-row="' + t.task_number + '" data-course-key="' + esc(t.course_key) + '">' +
+          '<div><div class="a360-list-name">Задание ' + esc(t.label) + ' <span class="a360-badge a360-badge-course" style="margin-left:4px;">' + esc(t.course_label) + '</span></div>' +
           '<div class="a360-list-meta">Верно: ' + t.correct + ' из ' + t.total + '</div></div>' +
-          '<span class="a360-badge ' + (t.pct < 50 ? 'a360-badge-gap' : 'a360-badge-working') + '">' + t.pct + '%</span></div>'
+          '<span class="a360-badge a360-badge-gap">' + t.pct + '%</span></div>'
         )).join('')
         : '<div class="a360-ok-strip"><i class="ph-bold ph-sparkle"></i><span>Критических пробелов не выявлено</span></div>';
     }
@@ -467,35 +484,171 @@
 
   function cellHtml(bt) {
     if (!bt || !bt.total) return '<span class="a360-cell-pct a360-cell-none">—</span>';
-    const cls = bt.pct >= 75 ? 'a360-cell-strong' : bt.pct >= 50 ? 'a360-cell-working' : 'a360-cell-gap';
-    return '<span class="a360-cell-pct ' + cls + '" title="' + bt.correct + '/' + bt.total + '">' + bt.pct + '%</span>';
+    const cls = bt.pct >= 80 ? 'a360-cell-strong' : bt.pct >= 60 ? 'a360-cell-working' : 'a360-cell-gap';
+    return '<span class="a360-cell-pct ' + cls + '">' + bt.pct + '%</span>';
+  }
+
+  function renderCourseDropdown() {
+    const dd = document.getElementById('a360-course-dd');
+    const lbl = document.getElementById('a360-course-label');
+    const list = document.getElementById('a360-course-list');
+    const courses = (data.catalog && data.catalog.exam_courses) || [];
+    if (!dd || !list) return;
+    if (courses.length <= 1) {
+      dd.style.display = 'none';
+      return;
+    }
+    dd.style.display = 'inline-block';
+    const active = courses.find((c) => c.key === state.courseKey);
+    if (lbl) lbl.textContent = active ? active.label : 'Все предметы';
+    list.innerHTML =
+      '<button type="button" class="a360-dd-option' + (state.courseKey === 'all' ? ' is-selected' : '') + '" data-course-opt="all">Все предметы</button>' +
+      courses.map((c) =>
+        '<button type="button" class="a360-dd-option' + (state.courseKey === c.key ? ' is-selected' : '') + '" data-course-opt="' + esc(c.key) + '">' + esc(c.label) + '</button>'
+      ).join('');
   }
 
   function renderMatrix() {
+    renderCourseDropdown();
     document.querySelectorAll('[data-matrix-filter]').forEach((b) => b.classList.toggle('is-active', b.dataset.matrixFilter === state.matrixFilter));
     const tbody = document.getElementById('a360-matrix-tbody');
     if (!tbody) return;
     let rows = data.task_matrix || [];
-    if (state.matrixFilter === 'problem') rows = rows.filter((r) => (r.total >= 2 && r.pct < 65) || (r.total === 1 && r.pct < 50));
+    if (state.matrixFilter === 'problem') rows = rows.filter((r) => r.status === 'gap');
+    else if (state.matrixFilter === 'assigned') rows = rows.filter((r) => r.active_hw_count > 0 || r.pending_review_count > 0);
     else if (state.matrixFilter === 'strong') rows = rows.filter((r) => r.status === 'strong');
 
     if (!rows.length) {
-      tbody.innerHTML = '<tr><td colspan="10"><div class="a360-empty"><i class="ph ph-grid-four"></i><span>Нет номеров под выбранный фильтр</span></div></td></tr>';
+      tbody.innerHTML = '<tr><td colspan="12"><div class="a360-empty"><i class="ph ph-grid-four"></i><span>Нет номеров под выбранный фильтр</span></div></td></tr>';
       return;
     }
-    tbody.innerHTML = rows.map((r) => (
-      '<tr>' +
-      '<td><strong>' + esc(r.label) + '</strong></td>' +
-      '<td>' + r.correct + ' / ' + r.total + '</td>' +
-      '<td>' + cellHtml({ total: r.total, correct: r.correct, pct: Math.round(r.pct) }) + '</td>' +
-      '<td>' + cellHtml(r.by_type.classwork) + '</td>' +
-      '<td>' + cellHtml(r.by_type.homework) + '</td>' +
-      '<td>' + cellHtml(r.by_type.test) + '</td>' +
-      '<td>' + cellHtml(r.by_type.exam) + '</td>' +
-      '<td><span class="a360-badge a360-badge-' + r.status + '">' + esc(r.status_label) + '</span></td>' +
-      '<td style="white-space:nowrap;">' + esc(r.last_seen) + '</td>' +
-      '<td style="text-align:right;"><a class="a360-btn a360-btn-sm" href="/assignments/create?task_number=' + r.task_number + '"><i class="ph-bold ph-plus"></i><span>Практика</span></a></td></tr>'
-    )).join('');
+    tbody.innerHTML = rows.map((r) => {
+      const ratioTxt = r.total > 0 ? (r.correct + ' / ' + r.total) : '—';
+      const pctCell = r.total > 0 ? cellHtml({ total: r.total, correct: r.correct, pct: Math.round(r.pct) }) : '<span class="a360-cell-pct a360-cell-none">—</span>';
+      const lrTxt = r.lesson_review_count > 0 ? ('<span class="a360-cw-chip">' + r.lesson_review_count + ' зад.</span>') : '—';
+      const activeTotal = (r.active_hw_count || 0) + (r.pending_review_count || 0);
+      const activeTxt = activeTotal > 0
+        ? ('<span class="a360-badge a360-badge-assigned">' + activeTotal + ' шт.</span>')
+        : '—';
+      const bt = r.by_type || {};
+      return (
+        '<tr class="is-clickable" data-open-matrix-row="' + r.task_number + '" data-course-key="' + esc(r.course_key) + '">' +
+        '<td><strong>' + esc(r.label) + '</strong></td>' +
+        '<td><span class="a360-badge a360-badge-course">' + esc(r.course_label) + '</span></td>' +
+        '<td>' + ratioTxt + '</td>' +
+        '<td>' + pctCell + '</td>' +
+        '<td>' + cellHtml(bt.homework) + '</td>' +
+        '<td>' + cellHtml(bt.test) + '</td>' +
+        '<td>' + cellHtml(bt.exam) + '</td>' +
+        '<td>' + lrTxt + '</td>' +
+        '<td>' + activeTxt + '</td>' +
+        '<td><span class="a360-badge a360-badge-' + r.status + '">' + esc(r.status_label) + '</span></td>' +
+        '<td style="white-space:nowrap;">' + esc(r.last_seen) + '</td>' +
+        '<td style="text-align:right;white-space:nowrap;">' +
+        '<button type="button" class="a360-btn a360-btn-sm a360-btn-soft" data-open-matrix-row="' + r.task_number + '" data-course-key="' + esc(r.course_key) + '">Детали →</button> ' +
+        '<a class="a360-btn a360-btn-sm" href="/assignments/create?task_number=' + r.task_number + '" onclick="event.stopPropagation();"><i class="ph-bold ph-plus"></i><span>Практика</span></a></td></tr>'
+      );
+    }).join('');
+  }
+
+  async function openMatrixDrilldown(taskNumber, courseKey) {
+    const titleEl = document.getElementById('a360-md-title');
+    const subEl = document.getElementById('a360-md-sub');
+    const bodyEl = document.getElementById('a360-md-body');
+    const pracBtn = document.getElementById('a360-md-practice-btn');
+    if (!bodyEl) return;
+    titleEl.textContent = 'Задание №' + taskNumber;
+    subEl.textContent = 'Загрузка деталей…';
+    bodyEl.innerHTML = '<div class="a360-empty">Загружаем работы и разборы…</div>';
+    if (pracBtn) {
+      pracBtn.href = '/assignments/create?task_number=' + taskNumber;
+      pracBtn.innerHTML = '<i class="ph-bold ph-plus"></i><span>Выдать практику по №' + taskNumber + '</span>';
+    }
+    openOverlay('a360-matrix-drawer');
+
+    const p = buildQueryParams();
+    p.set('task_number', String(taskNumber));
+    p.set('course_key', courseKey || 'all');
+    try {
+      const resp = await fetch('/api/teacher/analytics/matrix-detail?' + p.toString(), { credentials: 'same-origin' });
+      const json = await resp.json();
+      if (!resp.ok || !json.success) {
+        bodyEl.innerHTML = '<div class="a360-empty">' + esc(json.error || 'Не удалось загрузить детали') + '</div>';
+        return;
+      }
+      const d = json.data;
+      const sm = d.summary || {};
+      titleEl.textContent = 'Задание №' + d.task_number + ' · ' + (d.course_label || '');
+      subEl.textContent = 'Самостоятельно: ' + sm.indep_correct + ' из ' + sm.indep_total +
+        (sm.indep_pct !== null ? (' (' + sm.indep_pct + '%)') : '') +
+        ' · На уроках: ' + sm.lesson_reviews_count + ' · В акт. ДЗ: ' + sm.active_count;
+
+      const sumCards =
+        '<div class="a360-md-summary">' +
+        '<div class="a360-md-stat"><div class="a360-md-stat-lbl">Самостоятельно</div><div class="a360-md-stat-val">' +
+        (sm.indep_total > 0 ? (sm.indep_correct + '/' + sm.indep_total + ' (' + sm.indep_pct + '%)') : '—') + '</div></div>' +
+        '<div class="a360-md-stat"><div class="a360-md-stat-lbl">Разбор на уроке</div><div class="a360-md-stat-val">' + sm.lesson_reviews_count + ' зад.</div></div>' +
+        '<div class="a360-md-stat"><div class="a360-md-stat-lbl">В активных ДЗ</div><div class="a360-md-stat-val">' + sm.active_count + ' шт.</div></div>' +
+        '</div>';
+
+      const indepHtml =
+        '<div class="a360-drawer-section"><h4><i class="ph-bold ph-check-square-offset"></i><span>Самостоятельные проверки (' + (d.independent || []).length + ')</span></h4>' +
+        ((d.independent && d.independent.length)
+          ? d.independent.map((it) => (
+            '<div class="a360-md-row">' +
+            '<div style="min-width:0;">' +
+            '<div style="font-size:13px;font-weight:700;">' + esc(it.title) + '</div>' +
+            '<div class="a360-list-meta">' + esc(it.work_type_label) + (it.student_name ? (' · ' + esc(it.student_name)) : '') + ' · ' + esc(it.date_label) + (it.task_id ? (' · task #' + it.task_id) : '') + '</div>' +
+            ((it.student_answer || it.correct_answer) ? ('<div class="a360-md-ans">Ответ: ' + esc(it.student_answer || '—') + ' · Эталон: ' + esc(it.correct_answer || '—') + '</div>') : '') +
+            '</div>' +
+            '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0;">' +
+            '<span class="a360-badge ' + (it.is_correct ? 'a360-badge-strong' : 'a360-badge-gap') + '">' + esc(it.status_label) + '</span>' +
+            (it.link_url ? '<a class="a360-btn a360-btn-sm" href="' + esc(it.link_url) + '">Открыть</a>' : '') +
+            '</div></div>'
+          )).join('')
+          : '<div class="a360-list-meta">Проверенных самостоятельных попыток по этому номеру за период нет.</div>') +
+        '</div>';
+
+      const activeHtml = (d.active_assignments && d.active_assignments.length)
+        ? ('<div class="a360-drawer-section"><h4><i class="ph-bold ph-hourglass"></i><span>В активных работах (' + d.active_assignments.length + ')</span></h4>' +
+          d.active_assignments.map((it) => (
+            '<div class="a360-md-row">' +
+            '<div style="min-width:0;"><div style="font-size:13px;font-weight:700;">' + esc(it.title) + '</div>' +
+            '<div class="a360-list-meta">' + esc(it.work_type_label) + (it.student_name ? (' · ' + esc(it.student_name)) : '') + (it.is_deadline ? (' · дедлайн ' + esc(it.date_label)) : (' · ' + esc(it.date_label))) + (it.task_id ? (' · task #' + it.task_id) : '') + '</div></div>' +
+            '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0;">' +
+            '<span class="a360-badge a360-badge-assigned">' + esc(it.status_label) + '</span>' +
+            (it.link_url ? '<a class="a360-btn a360-btn-sm" href="' + esc(it.link_url) + '">Открыть</a>' : '') +
+            '</div></div>'
+          )).join('') + '</div>')
+        : '';
+
+      const lrHtml = (d.lesson_reviews && d.lesson_reviews.length)
+        ? ('<div class="a360-drawer-section"><h4><i class="ph-bold ph-chalkboard-teacher"></i><span>Совместный разбор на уроках (' + d.lesson_reviews.length + ' · не влияет на %)</span></h4>' +
+          d.lesson_reviews.map((it) => (
+            '<div class="a360-md-row">' +
+            '<div style="min-width:0;"><div style="font-size:13px;font-weight:700;">' + esc(it.topic) + '</div>' +
+            '<div class="a360-list-meta">' + (it.student_name ? (esc(it.student_name) + ' · ') : '') + esc(it.date_label) + (it.task_id ? (' · task #' + it.task_id) : '') + '</div>' +
+            (it.teacher_comment ? ('<div style="font-size:12px;color:#475569;margin-top:3px;">' + esc(it.teacher_comment) + '</div>') : '') + '</div>' +
+            '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0;">' +
+            '<span class="a360-badge a360-badge-lesson">' + esc(it.status_label) + '</span>' +
+            (it.link_url ? '<a class="a360-btn a360-btn-sm" href="' + esc(it.link_url) + '">К уроку</a>' : '') +
+            '</div></div>'
+          )).join('') + '</div>')
+        : '';
+
+      const evHtml = (d.trainer_events && d.trainer_events.length)
+        ? ('<div class="a360-drawer-section"><h4><i class="ph-bold ph-lightning"></i><span>Тренажёр / события (' + d.trainer_events.length + ')</span></h4>' +
+          d.trainer_events.map((it) => (
+            '<div class="a360-md-row"><div><div style="font-size:13px;font-weight:600;">' + esc(it.source) + (it.task_id ? (' · task #' + it.task_id) : '') + '</div>' +
+            '<div class="a360-list-meta">' + esc(it.date_label) + '</div></div>' +
+            '<span class="a360-badge ' + (it.is_correct ? 'a360-badge-strong' : 'a360-badge-gap') + '">' + esc(it.status_label) + '</span></div>'
+          )).join('') + '</div>')
+        : '';
+
+      bodyEl.innerHTML = sumCards + indepHtml + activeHtml + lrHtml + evHtml;
+    } catch (e) {
+      bodyEl.innerHTML = '<div class="a360-empty">Ошибка сети при загрузке разбора</div>';
+    }
   }
 
   function renderCheckpoints() {
@@ -542,6 +695,7 @@
     if (!tbody) return;
     let rows = data.lesson_history || [];
     if (state.lessonsFilter === 'completed') rows = rows.filter((l) => l.status === 'completed');
+    else if (state.lessonsFilter === 'cancelled') rows = rows.filter((l) => (l.status || '').includes('cancel') || l.status === 'missed');
     else if (state.lessonsFilter === 'rescheduled') rows = rows.filter((l) => l.is_rescheduled);
     else if (state.lessonsFilter === 'with_outcome') rows = rows.filter((l) => l.has_outcome);
     else if (state.lessonsFilter === 'no_outcome') rows = rows.filter((l) => !l.has_outcome && l.status === 'completed');
@@ -579,7 +733,7 @@
         (l.outcome_preview ? '<div class="a360-outcome-preview">' + esc(l.outcome_preview) + '</div>' : '') + '</td>' +
         '<td><span class="a360-badge a360-badge-' + stMeta[1] + '">' + esc(stMeta[0]) + '</span></td>' +
         '<td>' + reschHtml + '</td>' +
-        '<td>' + esc(l.classwork_label || '—') + '</td>' +
+        '<td>' + (l.classwork_total > 0 ? ('<span class="a360-cw-chip">' + esc(l.classwork_label) + '</span>') : '—') + '</td>' +
         '</tr>'
       );
     }).join('');
@@ -594,7 +748,12 @@
 
     const od = l.outcome_detail || {};
     const body = document.getElementById('a360-drawer-body');
+    const roomLink = document.getElementById('a360-drawer-room-link');
+    if (roomLink) roomLink.href = l.room_url || ('/lesson/' + l.lesson_id);
     if (!body) return;
+
+    const visFamily = '<span class="a360-vis-badge a360-vis-family"><i class="ph-bold ph-eye"></i>Видно ученику и родителю</span>';
+    const visPrivate = '<span class="a360-vis-badge a360-vis-private"><i class="ph-bold ph-lock-simple"></i>Только вы</span>';
 
     const reschBlock = l.is_rescheduled ? (
       '<div class="a360-drawer-section"><h4><i class="ph-bold ph-arrows-clockwise"></i><span>История переносов (×' + l.reschedule_count + ')</span></h4>' +
@@ -605,49 +764,55 @@
     ) : '';
 
     const cwBlock = (l.classwork_items && l.classwork_items.length) ? (
-      '<div class="a360-drawer-section"><h4><i class="ph-bold ph-list-checks"></i><span>Классные задания (' + esc(l.classwork_label) + ')</span></h4>' +
+      '<div class="a360-drawer-section"><h4><i class="ph-bold ph-chalkboard-teacher"></i><span>Разобрано на уроке (' + esc(l.classwork_label) + ')</span></h4>' +
+      '<div class="a360-list-meta" style="margin-bottom:6px;">Совместный разбор с преподавателем — не влияет на % самостоятельных работ.</div>' +
       '<div class="a360-chips">' +
-      l.classwork_items.map((it) => {
-        const cls = it.is_checked ? (it.is_correct ? 'a360-badge-strong' : 'a360-badge-gap') : (it.is_done ? 'a360-badge-working' : 'a360-badge-muted');
-        const txt = it.is_checked ? (it.is_correct ? 'верно' : 'ошибка') : (it.is_done ? 'сдано' : 'выдано');
-        return '<span class="a360-badge ' + cls + '">' + (it.task_number ? ('№' + it.task_number + ' · ') : '') + txt + '</span>';
-      }).join('') +
+      l.classwork_items.map((it) => (
+        '<span class="a360-badge a360-badge-lesson">' + (it.task_number ? ('№' + it.task_number) : ('task #' + it.task_id)) + '</span>'
+      )).join('') +
       '</div></div>'
     ) : '';
 
-    const summaryItems = [];
-    if (od.covered_text) summaryItems.push('<div><strong>Пройдено:</strong> ' + esc(od.covered_text) + '</div>');
-    if (od.mastery_label || od.comprehension_score) summaryItems.push('<div><strong>Усвоение:</strong> ' + esc([od.mastery_label, od.comprehension_score ? (od.comprehension_score + '/5') : ''].filter(Boolean).join(' · ')) + '</div>');
-    if (od.next_action) summaryItems.push('<div><strong>Следующий шаг:</strong> ' + esc(od.next_action) + '</div>');
-    if (od.homework) summaryItems.push('<div><strong>ДЗ:</strong> ' + esc(od.homework) + '</div>');
-    if (od.homework_result_percent !== null && od.homework_result_percent !== undefined) summaryItems.push('<div><strong>Результат ДЗ на уроке:</strong> ' + od.homework_result_percent + '%</div>');
-    if (od.review_summary_text) summaryItems.push('<div><strong>Сводка проверки:</strong> ' + esc(od.review_summary_text) + '</div>');
-    if (od.teacher_note) summaryItems.push('<div><strong>Заметка итога:</strong> ' + esc(od.teacher_note) + '</div>');
-    if (od.lesson_notes) summaryItems.push('<div><strong>Личные заметки урока:</strong> ' + esc(od.lesson_notes) + '</div>');
-    if (od.homework_result_notes) summaryItems.push('<div><strong>Проверка ДЗ:</strong> ' + esc(od.homework_result_notes) + '</div>');
+    const currentRows = [];
+    if (od.completed_text) currentRows.push('<div class="a360-outcome-row"><div><strong>Освоено:</strong> ' + esc(od.completed_text) + '</div>' + visFamily + '</div>');
+    if (od.repeat_text) currentRows.push('<div class="a360-outcome-row"><div><strong>Повторить:</strong> ' + esc(od.repeat_text) + '</div>' + visFamily + '</div>');
+    if (od.homework) currentRows.push('<div class="a360-outcome-row"><div><strong>Домашнее задание:</strong> ' + esc(od.homework) + '</div>' + visFamily + '</div>');
+    if (od.homework_result_percent !== null && od.homework_result_percent !== undefined) {
+      currentRows.push('<div class="a360-outcome-row"><div><strong>Результат ДЗ на уроке:</strong> ' + od.homework_result_percent + '%</div>' + visFamily + '</div>');
+    }
+    if (od.review_summary_text) {
+      currentRows.push('<div class="a360-outcome-row"><div><strong>Сводка:</strong> ' + esc(od.review_summary_text) + '</div>' + visPrivate + '</div>');
+    }
+    if (od.private_note) {
+      currentRows.push('<div class="a360-outcome-row"><div><strong>Личная заметка:</strong> ' + esc(od.private_note) + '</div>' + visPrivate + '</div>');
+    }
+    if (od.lesson_notes) {
+      currentRows.push('<div class="a360-outcome-row"><div><strong>Заметки урока:</strong> ' + esc(od.lesson_notes) + '</div>' + visPrivate + '</div>');
+    }
+    if (od.homework_result_notes) {
+      currentRows.push('<div class="a360-outcome-row"><div><strong>Проверка ДЗ:</strong> ' + esc(od.homework_result_notes) + '</div>' + visPrivate + '</div>');
+    }
+    if (od.family_comments && od.family_comments.length) {
+      od.family_comments.forEach((fc) => {
+        currentRows.push('<div class="a360-outcome-row"><div><strong>Комментарий семье:</strong> ' + esc(fc.body) + '</div>' + visFamily + '</div>');
+      });
+    }
 
-    const summaryBlock = '<div class="a360-drawer-section"><h4><i class="ph-bold ph-notebook"></i><span>Текущие итоги и заметки</span></h4>' +
-      (summaryItems.length ? ('<div style="font-size:13px;line-height:1.5;display:flex;flex-direction:column;gap:5px;">' + summaryItems.join('') + '</div>')
-        : '<div class="a360-list-meta">Итог урока ещё не заполнен — добавьте его ниже.</div>') + '</div>';
+    const summaryBlock = '<div class="a360-drawer-section"><h4><i class="ph-bold ph-notebook"></i><span>Текущий итог урока</span></h4>' +
+      (currentRows.length ? currentRows.join('') : '<div class="a360-list-meta">Итог урока ещё не заполнен — заполните единый формат ниже.</div>') + '</div>';
 
     const editForm =
-      '<div class="a360-drawer-section"><h4><i class="ph-bold ph-pencil-simple"></i><span>Заполнить / обновить итог урока</span></h4>' +
-      '<div class="a360-form-grid">' +
-      '<div class="a360-field" style="grid-column:1/-1;"><label for="drw-covered">Что прошли (через запятую)</label>' +
-      '<input id="drw-covered" class="a360-input" value="' + esc(od.covered_text || '') + '" placeholder="Комбинаторика, №8, задачи с ограничениями"></div>' +
-      '<div class="a360-field"><label for="drw-mastery">Усвоение</label>' +
-      '<select id="drw-mastery" class="a360-select">' +
-      '<option value="">Не указано</option>' +
-      '<option value="high"' + (od.mastery === 'high' ? ' selected' : '') + '>Высокое</option>' +
-      '<option value="good"' + (od.mastery === 'good' ? ' selected' : '') + '>Хорошее</option>' +
-      '<option value="medium"' + (od.mastery === 'medium' ? ' selected' : '') + '>Среднее</option>' +
-      '<option value="low"' + (od.mastery === 'low' ? ' selected' : '') + '>Низкое</option></select></div>' +
-      '<div class="a360-field"><label for="drw-score">Понимание (1–5)</label>' +
-      '<input id="drw-score" type="number" min="1" max="5" class="a360-input" value="' + esc(od.comprehension_score || '') + '"></div>' +
-      '<div class="a360-field" style="grid-column:1/-1;"><label for="drw-teacher-note">Итог / рекомендация</label>' +
-      '<textarea id="drw-teacher-note" class="a360-textarea" placeholder="Что получилось хорошо, над чем поработать...">' + esc(od.teacher_note || '') + '</textarea></div>' +
-      '<div class="a360-field" style="grid-column:1/-1;"><label for="drw-lesson-notes">Личная заметка урока (не видна родителям)</label>' +
-      '<textarea id="drw-lesson-notes" class="a360-textarea" placeholder="Рабочие пометки...">' + esc(od.lesson_notes || '') + '</textarea></div>' +
+      '<div class="a360-drawer-section"><h4><i class="ph-bold ph-pencil-simple"></i><span>Единый итог урока</span></h4>' +
+      '<div class="a360-list-meta" style="margin-bottom:8px;">Тот же формат, что и при завершении урока в комнате — без дублирования.</div>' +
+      '<div style="display:flex;flex-direction:column;gap:10px;">' +
+      '<div class="a360-field"><label style="display:flex;justify-content:space-between;align-items:center;gap:6px;" for="drw-completed"><span>Освоено (через «;» или с новой строки)</span>' + visFamily + '</label>' +
+      '<textarea id="drw-completed" class="a360-textarea" style="min-height:60px;" placeholder="Правило произведения; задачи №8">' + esc(od.completed_text || '') + '</textarea></div>' +
+      '<div class="a360-field"><label style="display:flex;justify-content:space-between;align-items:center;gap:6px;" for="drw-repeat"><span>Повторить</span>' + visFamily + '</label>' +
+      '<textarea id="drw-repeat" class="a360-textarea" style="min-height:54px;" placeholder="Условия с ограничениями; перестановки">' + esc(od.repeat_text || '') + '</textarea></div>' +
+      '<div class="a360-field"><label style="display:flex;justify-content:space-between;align-items:center;gap:6px;" for="drw-homework"><span>Домашнее задание</span>' + visFamily + '</label>' +
+      '<textarea id="drw-homework" class="a360-textarea" style="min-height:54px;" placeholder="Решить вариант №5...">' + esc(od.homework || '') + '</textarea></div>' +
+      '<div class="a360-field"><label style="display:flex;justify-content:space-between;align-items:center;gap:6px;" for="drw-private-note"><span>Личная заметка преподавателя</span>' + visPrivate + '</label>' +
+      '<textarea id="drw-private-note" class="a360-textarea" style="min-height:60px;" placeholder="Рабочие наблюдения, которые видит только преподаватель...">' + esc(od.private_note || '') + '</textarea></div>' +
       '</div></div>';
 
     body.innerHTML = reschBlock + cwBlock + summaryBlock + editForm;
@@ -656,11 +821,10 @@
   async function saveLessonOutcome() {
     if (!state.activeLessonId) return;
     const payload = {
-      covered: document.getElementById('drw-covered')?.value || '',
-      mastery: document.getElementById('drw-mastery')?.value || '',
-      comprehension_score: document.getElementById('drw-score')?.value || '',
-      teacher_note: document.getElementById('drw-teacher-note')?.value || '',
-      lesson_notes: document.getElementById('drw-lesson-notes')?.value || '',
+      completed: document.getElementById('drw-completed')?.value || '',
+      repeat: document.getElementById('drw-repeat')?.value || '',
+      homework: document.getElementById('drw-homework')?.value || '',
+      private_note: document.getElementById('drw-private-note')?.value || '',
     };
     try {
       const resp = await fetch('/api/teacher/analytics/lessons/' + state.activeLessonId + '/outcome', {
@@ -717,12 +881,13 @@
         ? feed.map((f) => (
           '<div class="a360-note-item is-clickable" data-open-lesson="' + f.lesson_id + '">' +
           '<div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;" class="a360-list-meta">' +
-          '<span><strong>' + esc(f.topic) + '</strong> · ' + esc(f.student_name) + ' · ' + esc(f.date_formatted) + '</span>' +
-          (f.mastery_label ? '<span class="a360-badge a360-badge-info">' + esc(f.mastery_label) + '</span>' : '') + '</div>' +
-          (f.covered_text ? '<div style="font-size:12.5px;"><strong>Пройдено:</strong> ' + esc(f.covered_text) + '</div>' : '') +
-          (f.teacher_note ? '<div style="font-size:12.5px;">' + esc(f.teacher_note) + '</div>' : '') +
+          '<span><strong>' + esc(f.topic) + '</strong> · ' + esc(f.student_name) + ' · ' + esc(f.date_formatted) + '</span></div>' +
+          (f.completed_text ? '<div style="font-size:12.5px;"><strong>Освоено:</strong> ' + esc(f.completed_text) + '</div>' : '') +
+          (f.repeat_text ? '<div style="font-size:12.5px;"><strong>Повторить:</strong> ' + esc(f.repeat_text) + '</div>' : '') +
+          (f.homework ? '<div style="font-size:12.5px;color:#475569;"><strong>ДЗ:</strong> ' + esc(f.homework) + '</div>' : '') +
+          (f.private_note ? '<div style="font-size:12.5px;color:#92400E;">' + esc(f.private_note) + '</div>' : '') +
           (f.lesson_notes ? '<div style="font-size:12.5px;color:#475569;">' + esc(f.lesson_notes) + '</div>' : '') +
-          (f.hw_result_notes ? '<div style="font-size:12.5px;color:#475569;"><strong>ДЗ:</strong> ' + esc(f.hw_result_notes) + '</div>' : '') +
+          (f.hw_result_notes ? '<div style="font-size:12.5px;color:#475569;"><strong>Проверка ДЗ:</strong> ' + esc(f.hw_result_notes) + '</div>' : '') +
           '</div>'
         )).join('')
         : '<div class="a360-empty"><i class="ph ph-notebook"></i><span>Заполненных итогов уроков за выбранный период нет</span></div>';
@@ -966,11 +1131,36 @@
       return;
     }
 
+    const courseOpt = e.target.closest('[data-course-opt]');
+    if (courseOpt) {
+      state.courseKey = courseOpt.dataset.courseOpt;
+      document.querySelectorAll('.a360-dd.is-open').forEach((d) => d.classList.remove('is-open'));
+      refreshData();
+      return;
+    }
+
+    const mdOpen = e.target.closest('[data-open-matrix-row]');
+    if (mdOpen) {
+      e.stopPropagation();
+      openMatrixDrilldown(Number(mdOpen.dataset.openMatrixRow), mdOpen.dataset.courseKey || 'all');
+      return;
+    }
+
+    const cancelHint = e.target.closest('#kpi-cancelled-alltime-hint');
+    if (cancelHint) {
+      e.stopPropagation();
+      state.period = 'all';
+      state.lessonsFilter = 'cancelled';
+      switchTab('lessons');
+      refreshData();
+      return;
+    }
+
     const tabBtn = e.target.closest('[data-tab-btn]');
     if (tabBtn) { switchTab(tabBtn.dataset.tabBtn); return; }
 
     const kpiJump = e.target.closest('[data-kpi-jump]');
-    if (kpiJump && !e.target.closest('.a360-help')) {
+    if (kpiJump && !e.target.closest('.a360-help') && !e.target.closest('#kpi-cancelled-alltime-hint')) {
       const target = kpiJump.dataset.kpiJump;
       if (target === 'matrix-problem') { state.matrixFilter = 'problem'; renderMatrix(); switchTab('matrix'); }
       else if (target === 'lessons') switchTab('lessons');
