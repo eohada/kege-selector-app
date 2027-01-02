@@ -105,7 +105,9 @@
     loadingMore: false,
     activeIndex: -1,
     timer: 0,
+    fetchSeq: 0,
     abortCtrl: null,
+    appendAbortCtrl: null,
     returnFocus: null,
   };
 
@@ -517,6 +519,15 @@
       if (oldMore) oldMore.remove();
     }
 
+    const existingKeys = new Set();
+    if (append) {
+      state.items.forEach(function (it) {
+        if (it && it.type !== undefined && it.id !== undefined) {
+          existingKeys.add(String(it.type) + ':' + String(it.id));
+        }
+      });
+    }
+
     if (!append && payload.is_empty_query && !state.drillType && state.category === 'all' && state.mode === 'navigate') {
       const flat = [];
       const recents = loadRecents();
@@ -556,6 +567,9 @@
 
     if (state.drillType || state.category !== 'all') {
       newItems.forEach(function (it) {
+        const key = String(it.type) + ':' + String(it.id);
+        if (existingKeys.has(key)) return;
+        existingKeys.add(key);
         dom.body.appendChild(buildRow(it, state.items.length));
         state.items.push(it);
       });
@@ -566,6 +580,9 @@
         if (!arr || !arr.length) return;
         if (!append) dom.body.appendChild(el('p', 'bus-group-title', GROUP_LABELS[gKey] || gKey));
         arr.forEach(function (it) {
+          const key = String(it.type) + ':' + String(it.id);
+          if (existingKeys.has(key)) return;
+          existingKeys.add(key);
           dom.body.appendChild(buildRow(it, state.items.length));
           state.items.push(it);
         });
@@ -630,15 +647,25 @@
 
   function doFetch(append) {
     if (!state.open || !dom) return;
-    if (append && state.loadingMore) return;
-    if (!append && state.abortCtrl) state.abortCtrl.abort();
+    if (append && (state.loadingMore || !state.hasMore)) return;
+    const seq = append ? state.fetchSeq : (state.fetchSeq += 1);
     const ctrl = new AbortController();
     if (!append) {
+      if (state.abortCtrl) state.abortCtrl.abort();
+      if (state.appendAbortCtrl) {
+        state.appendAbortCtrl.abort();
+        state.appendAbortCtrl = null;
+      }
       state.abortCtrl = ctrl;
+      state.hasMore = false;
       state.nextOffset = 0;
+      state.total = 0;
+      state.loadingMore = false;
       dom.body.innerHTML = '';
       dom.body.appendChild(el('div', 'bus-status is-loading', 'Загружаем…'));
     } else {
+      if (state.appendAbortCtrl) state.appendAbortCtrl.abort();
+      state.appendAbortCtrl = ctrl;
       state.loadingMore = true;
       appendLoadMoreButton();
     }
@@ -669,6 +696,8 @@
     })
       .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
       .then(function (res) {
+        if (!state.open || seq !== state.fetchSeq) return;
+        if (append) state.appendAbortCtrl = null;
         if (!res.ok || !res.d.success) throw new Error(res.d.error || 'Search error');
         state.loadingMore = false;
         if (res.d.facets) state.facets = res.d.facets;
@@ -687,6 +716,8 @@
         renderResults(res.d, Boolean(append));
       })
       .catch(function (err) {
+        if (append && state.appendAbortCtrl === ctrl) state.appendAbortCtrl = null;
+        if (!state.open || seq !== state.fetchSeq) return;
         state.loadingMore = false;
         if (err && err.name === 'AbortError') return;
         if (!append) {
@@ -738,8 +769,13 @@
     if (!state.open || !dom) return;
     state.open = false;
     state.loadingMore = false;
+    state.fetchSeq += 1;
     window.clearTimeout(state.timer);
     if (state.abortCtrl) state.abortCtrl.abort();
+    if (state.appendAbortCtrl) {
+      state.appendAbortCtrl.abort();
+      state.appendAbortCtrl = null;
+    }
     dom.overlay.hidden = true;
     if (window.BooModalScrollLock) window.BooModalScrollLock.unlock();
     const prev = state.returnFocus;
