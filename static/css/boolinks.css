@@ -124,9 +124,20 @@
   color: #0f172a;
   line-height: 1.4;
 }
+.bus-input::-webkit-search-cancel-button,
+.bus-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
 .bus-input::placeholder {
   color: #94a3b8;
   font-weight: 500;
+}
+.bus-mode-badge[hidden],
+.bus-count[hidden],
+.bus-icon-btn[hidden] {
+  display: none !important;
 }
 .bus-mode-badge {
   flex: 0 0 auto;
